@@ -251,6 +251,20 @@ namespace Vcd
     s.ok = !s.bad && s.p.sel >= 0 && s.p.sel < s.p.nVars && s.p.level >= 0 && s.n > 0;
   }
 
+  // short pauses: a capture holds the idle time before the first edge and
+  // after the last one (a capture of 2 ms of edges lasts 2 s); it is cut to
+  // a tenth of the time between them, at least 40 samples (10 us at x1)
+  inline void Trim(TScan& s)
+  {
+    if (!s.ok) return;
+    uint32_t a = s.e[0], b = s.e[s.n - 1], m = (b - a) / 10;
+    if (m < 40) m = 40;
+    uint32_t lead = a > m ? a - m : 0;
+    for (uint32_t i = 0; i < s.n; i++) s.e[i] -= lead;
+    s.total -= lead;
+    if (s.total > b - lead + m) s.total = b - lead + m;
+  }
+
   // the level after the last edge
   inline int LevelEnd(const TScan& s) { return s.lv0 ^ (int)(s.n & 1); }
 

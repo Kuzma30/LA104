@@ -35,7 +35,7 @@ namespace Gen
     int8_t vcdRun;            // 0 single, 1 cyclic
     int8_t vcdChan;           // variable of the file (0 .. Vcd::MaxVars - 1)
     int8_t vcdSweep;          // index of Vcd::SweepTab
-    int8_t vcdPad;
+    int8_t vcdIdle;           // 0 short pauses before / after the edges, 1 as in the file
     uint32_t vcdCount;        // cyclic: repeats, 0 = endless
     char vcdFile[13];         // name of the file in the root, "" none
   };

@@ -239,13 +239,15 @@ The setup is kept in `LOGICGEN.CFG`.
 | burst | 1 .. 1000 pulses, frequency, duty, polarity | n pulses, then idle (tests of counters, the Counter / Pulse decoders) |
 | test of the decoder | the protocol and settings of the decoder (Dec); the interface settings (baud / bit rate, bits, parity, stop bits, polarity) are also on the page of the generator: the same values | one frame or message: UART (text "Hello DS203!" or the 4 bytes of Value, bits, parity, stop, polarity and baud rate of the decoder; auto: 115200), LIN (break, sync, PID = Value & 3F, 2 data bytes from Value, enhanced checksum), CAN (ID = Value, 29 bit when > 7FF, 4 data bytes, CRC, stuffing, ACK; auto: 125 k), 1-Wire (reset, presence, Skip ROM, function command = Value), NEC IR (address, command from Value), WS2812 (1 .. 14 LEDs: 7 test colors or Value 0xRRGGBB for all, color order of the decoder), Pulse / Counter (burst) |
 
-| VCD playback (`Play`) | File: the next / previous `*.VCD` of the root (Left / Right); Channel: the variable of the file; Sweep: the time scale; Run: single / cyclic; Repeats: cycles of a cyclic run, 0 = endless | one signal of a VCD file (this application, GTKWave, PulseView; scalar variables, any `$timescale`) on Wave Out; **F4** plays, any key stops (see below) |
+| VCD playback (`Play`) | File: the next / previous `*.VCD` of the root (Left / Right); Channel: the variable of the file; Sweep: the time scale; Pauses: short / as in file; Run: single / cyclic; Repeats: cycles of a cyclic run, 0 = endless | one signal of a VCD file (this application, GTKWave, PulseView; scalar variables, any `$timescale`) on Wave Out; **F4** plays, any key stops (see below) |
 
 **VCD playback.** The setup page shows the number of edges and the length
 of the cycle (`412 edges 1.20ms`); `cut` when the file has more edges than
-fit (about 3900 per channel: the rest is not played). The cycle lasts from the
-first time stamp of the file to the last one, so a pause at the end of the
-file is kept. The playback is exact to the sample of 250 ns (the DMA writes at
+fit (about 3900 per channel: the rest is not played). **Pauses** `short`
+(default): a capture keeps the idle time before the first edge and after the
+last one (2 ms of edges in a capture of 2 s), it is cut to a tenth of the time
+between the first and the last edge (at least 40 samples, 10 us at x1); `as in
+file`: the cycle lasts from the first time stamp of the file to the last one. The playback is exact to the sample of 250 ns (the DMA writes at
 most 4 MS/s): the edges are rounded to the nearest sample, two edges in one
 sample cancel (a pulse shorter than 250 ns is lost; the setup line does not
 warn about it). **Sweep** is the time scale: `x10 slower` stretches the time of

@@ -213,6 +213,32 @@ int main()
     }
     Check(bad == 0, "random signals match the model");
   }
+  // ---- short pauses (Trim): 0.2 s idle, edges over 2 ms, 2 s idle (a capture of the device)
+  {
+    std::string t =
+      "$timescale 1ps $end\n$var wire 1 ! A $end\n$enddefinitions $end\n#0\n1!\n"
+      "#202718288400\n0!\n#203198292240\n1!\n#203267292792\n0!\n#204782304912\n1!\n#2278057557648\n";
+    Result r; Load(r, t, 0, 0);
+    Check(r.s.ok && r.s.n == 4, "trim: 4 edges");
+    Check(r.s.total > 9000000, "trim: 2.28 s as in the file");
+    uint32_t span = r.s.e[3] - r.s.e[0];
+    std::vector<uint32_t> gaps;
+    for (int i = 1; i < 4; i++) gaps.push_back(r.s.e[i] - r.s.e[i - 1]);
+    Vcd::Trim(r.s);
+    Check(r.s.e[0] == span / 10, "trim: a tenth of the span before the first edge");
+    Check(r.s.total == r.s.e[3] + span / 10, "trim: a tenth after the last edge");
+    bool same = true;
+    for (int i = 1; i < 4; i++) same &= r.s.e[i] - r.s.e[i - 1] == gaps[i - 1];
+    Check(same, "trim: the edges keep their distances");
+    std::vector<int> o = Play(r, 1, 0);
+    Check(o[0] == 1 && o[r.s.e[0]] == 0 && o[r.s.total - 1] == 1, "trim: levels");
+    // short leading pause is kept, at least 40 samples after the last edge
+    std::string u = "$timescale 1ns $end\n$var wire 1 ! A $end\n$enddefinitions $end\n#0\n0!\n#1000\n1!\n#2000\n0!\n#900000\n";
+    Result q; Load(q, u, 0, 0);
+    uint32_t e0 = q.s.e[0];
+    Vcd::Trim(q.s);
+    Check(q.s.e[0] == e0 && q.s.total == q.s.e[1] + 40, "trim: short signal, 40 samples after");
+  }
   printf(fails ? "%d FAILED\n" : "all vcd tests passed\n", fails);
   return fails != 0;
 }

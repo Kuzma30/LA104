@@ -72,6 +72,10 @@ namespace
   int gEvents = 0;
   uint32_t gEnd = 0, gTrig = 0;         // samples
   float gRate = 1;                      // samples per second of the capture
+  uint32_t gDiv = 1;                    // its divider of 72 MHz
+  // samples of the capture to ps, exact (a sample is div / 72 us; the float
+  // 1e12 / rate was a few ppm off)
+  uint64_t SamplesToPs(uint64_t n) { uint64_t q = n * gDiv; return q / 9u * 125000u + q % 9u * 125000u / 9u; }
   bool gHave = false;
 
   // ------------------------------------------------------------ decoders
@@ -979,7 +983,8 @@ namespace
     gEvents = La::Decode(gEv, m, gPreWords + 1 - skip, gEv, gEnd, trig);
     // the triggering edge is one sample before the trigger word
     gTrig = gPreWords > 0 && trig > 0 ? trig - 1 : 0;
-    gRate = 72e6f / arrDiv[nRate];
+    gDiv = arrDiv[nRate];
+    gRate = 72e6f / gDiv;
     gHave = true;
     // a signal: the display stays on
     if (gEvents > 2)
@@ -1165,14 +1170,13 @@ namespace
     char name[16];
     if (!OpenNew(name, "LA", "VCD")) { Status(clrTrig, "file error"); return; }
     TWriter w;
-    uint64_t ps = (uint64_t)(1e12f / gRate + 0.5f);
     w.Str("$comment LA104 logic analyzer, DS203 $end\n$comment ");
     if (part) w.Str("fragment X1 .. X2, ");
     w.Str("trigger at #");
     // the file starts at t0: the trigger may be before it (a signed number in a comment)
     int64_t trel = (int64_t)gTrig - (int64_t)t0;
     if (trel < 0) { w.Put('-'); trel = -trel; }
-    w.U64(ps * (uint64_t)trel);
+    w.U64(SamplesToPs((uint64_t)trel));
     w.Str(" $end\n$timescale 1ps $end\n$scope module la $end\n");
     const char ids[4] = { '!', '"', '#', '$' };
     for (int l = 0; l < 4; l++)
@@ -1190,7 +1194,7 @@ namespace
       if (i > i0 && t > t1) break;
       uint32_t rel = i == i0 ? 0 : t - t0;
       int s = La::State(gEv[i]);
-      w.Put('#'); w.U64(ps * rel); w.Put('\n');
+      w.Put('#'); w.U64(SamplesToPs(rel)); w.Put('\n');
       for (int l = 0; l < 4; l++)
       {
         int b = bitLane[l];
@@ -1204,7 +1208,7 @@ namespace
     }
     if (lastRel != t1 - t0 || last < 0)
     {
-      w.Put('#'); w.U64(ps * (uint64_t)(t1 - t0)); w.Put('\n');
+      w.Put('#'); w.U64(SamplesToPs(t1 - t0)); w.Put('\n');
     }
     bool ok = Finish(w);
     char s[40];
@@ -1219,13 +1223,12 @@ namespace
     if (!OpenNew(name, "LA", "CSV")) { strcpy(status, "file error"); return false; }
     TWriter w;
     w.Str("time_ns,lane,role,frame\n");
-    uint64_t ps = (uint64_t)(1e12f / gRate + 0.5f);
     for (int i = 0; i < gFrameN && w.ok; i++)
     {
       const Dec::TFrame& f = gFrames[i];
       int64_t d = (int64_t)f.t0 - gTrig;
       if (d < 0) { w.Put('-'); d = -d; }
-      w.U64((uint64_t)d * ps / 1000);
+      w.U64(SamplesToPs((uint64_t)d) / 1000);
       w.Put(','); w.Str(nameLane[f.lane]); w.Put(','); w.Str(Role(f.lane)); w.Put(',');
       char s[64];
       FrameText(i, s, sizeof(s), true);
@@ -1513,6 +1516,7 @@ namespace
   const char* const GenFile = "LOGICGEN.CFG";
   const char* const lstGenMode[] = { "off", "single pulse", "square wave", "burst", "test of the decoder", "VCD playback" };
   const char* const lstVcdRun[] = { "single", "cyclic" };
+  const char* const lstVcdIdle[] = { "short", "as in file" };
   const char* const lstPol[] = { "active high", "active low" };
 
   void VcdPrepare();
@@ -1591,6 +1595,7 @@ namespace
       add("File", PkVcdFile, nullptr, 0, 0);
       add("Channel", PkVcdChan, &gc.vcdChan, 0, Vcd::MaxVars - 1);
       add("Sweep", PkList, &gc.vcdSweep, 0, Vcd::Sweeps - 1, Vcd::SweepName);
+      add("Pauses", PkList, &gc.vcdIdle, 0, 1, lstVcdIdle);
       add("Run", PkList, &gc.vcdRun, 0, 1, lstVcdRun);
       if (gc.vcdRun) add32("Repeats 0=endless", PkDec, &gc.vcdCount);
     }
@@ -1611,7 +1616,7 @@ namespace
   {
     Vcd::TScan scan;                  // the header and the edges of the signal
     char file[13];
-    int8_t chan, sweep, state;        // the scan is of this file / channel / sweep: 0 none, 1 ok, 2 error
+    int8_t chan, sweep, idle, state;  // the scan is of this file / channel / sweep / pauses: 0 none, 1 ok, 2 error
     const char* err;
   };
   static_assert(sizeof(TVcdWork) < 2048, "the work area of the VCD playback");
@@ -1682,6 +1687,7 @@ namespace
     if (!sc.p.nVars) return "no signals in the file";
     if (gc.vcdChan >= sc.p.nVars) { gc.vcdChan = 0; return VcdLoad(sc); }
     if (sc.bad) return "too long: faster sweep";
+    if (!gc.vcdIdle) Vcd::Trim(sc);
     return sc.ok ? nullptr : "no edges in the channel";
   }
 
@@ -1691,11 +1697,12 @@ namespace
   {
     TVcdWork& w = VcdWork();
     if (!gVcdWorkOk) { memset(&w, 0, sizeof(w)); gVcdWorkOk = true; }
-    if (w.state && w.chan == gc.vcdChan && w.sweep == gc.vcdSweep && Vcd::Eq(w.file, gc.vcdFile))
+    if (w.state && w.chan == gc.vcdChan && w.sweep == gc.vcdSweep && w.idle == gc.vcdIdle && Vcd::Eq(w.file, gc.vcdFile))
       return;
     strcpy(w.file, gc.vcdFile);
     w.chan = gc.vcdChan;
     w.sweep = gc.vcdSweep;
+    w.idle = gc.vcdIdle;
     w.state = 2;
     w.err = "no VCD file: Left / Right on File";
     if (!gc.vcdFile[0]) return;
@@ -2069,7 +2076,7 @@ namespace
     if (dc.tNth < 1 || dc.tNth > 99) { dc.tNth = 1; fixed = true; }
     cl(gc.mode, 0, Gen::GModes - 1, 0); cl(gc.pol, 0, 1, 0); cl(gc.autoFire, 0, 1, 0);
     cl(gc.payload, 0, 1, 0); cl(gc.duty, 1, 99, 50);
-    cl(gc.vcdRun, 0, 1, 0); cl(gc.vcdChan, 0, Vcd::MaxVars - 1, 0); cl(gc.vcdSweep, 0, Vcd::Sweeps - 1, 0);
+    cl(gc.vcdRun, 0, 1, 0); cl(gc.vcdIdle, 0, 1, 0); cl(gc.vcdChan, 0, Vcd::MaxVars - 1, 0); cl(gc.vcdSweep, 0, Vcd::Sweeps - 1, 0);
     if (gc.vcdCount > 99999999) { gc.vcdCount = 0; fixed = true; }
     gc.vcdFile[12] = 0;
     if (gc.vcdFile[0] && !Vcd::IsVcdName(gc.vcdFile)) { gc.vcdFile[0] = 0; fixed = true; }
