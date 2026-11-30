@@ -3,11 +3,11 @@ MEMORY
   null (rwx): ORIGIN = 0x00001000, LENGTH = 4K
   /* above the oscilloscope (0x08040000..0x08067FFF), below 67_freq: no flashing of the
      other application when switching between them; 512 KB flash (VE) */
-  rom (rx) : ORIGIN = 0x08068000, LENGTH = 58K
+  rom (rx) : ORIGIN = 0x08068000, LENGTH = 72K
   /* the compiled translation (common/lang.h), written by the application
-     (LOGIC.TXT takes about 5.8 KB; 12 KB at 0x08075000 before the USB decoder, 8 KB
-     at 0x08076000 before the VCD playback; a flash page is 2 KB) */
-  lang (r) : ORIGIN = 0x08076800, LENGTH = 6K
+     (LOGIC.TXT takes about 6 KB; a flash page is 2 KB; 0x08076800, 6 KB before the
+     VCD view, 67_freq then moved from 0x08078000 to 0x0807C000) */
+  lang (r) : ORIGIN = 0x0807A000, LENGTH = 8K
   /* as the other applications: 0x20004400.., >= 1.5 KB stack below the OS */
   ram (rwx) : ORIGIN = 0x20004400, LENGTH = 0x6200
   /* RAM above the OS (64 KB RAM of the STM32F103VE), zeroed by the loader */

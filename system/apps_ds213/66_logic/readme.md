@@ -78,7 +78,7 @@ View Zoom X1 X2 UART List BMP             status        view
 | F1 | run / stop |
 | F2 | exit |
 | F3 | X1 / X2: next edge of any channel; **Zoom: the data between X1 and X2 on the whole screen, again: the whole capture**; Dec: decoder setup; List: list of the frames; otherwise the whole capture |
-| F4 | save VCD; BMP: screenshot; Dec / List: the list of the frames; **X1 / X2: X1 .. X2 on the whole screen / the whole capture**; **VCD: Left / Right chooses the whole capture (`VCD`) or only the fragment between the cursors (`VCD:X`), F4 saves it** |
+| F4 | save VCD; BMP: screenshot; Dec / List: the list of the frames; **X1 / X2: X1 .. X2 on the whole screen / the whole capture**; **VCD: Left / Right chooses the whole capture (`VCD`), only the fragment between the cursors (`VCD:X`, chosen by itself when X1 .. X2 is on the whole screen) or `Open`; F4 saves it / lists the `*.VCD` files (Up / Down, F4 opens, F2 back)** |
 
 Settings: sample rate 72 MS/s .. 30 S/s (right: faster), trigger, pretrigger,
 thresholds of A and B (-0.5 .. 30 V; 1, 2 or 5 V/div is chosen for the
@@ -298,8 +298,13 @@ with the decoders of the analyzer.
   protection is weak: keep them below 5 V. A and B take up to 80 V (x1).
 - The time resolution is one sample; an edge is seen one sample after it
   happens (the trigger time is corrected for it).
-- VCD time unit is 1 ps (the sample period rounded to ps), the trigger time
+- VCD time unit is 1 ps (exact: the sample is div / 72 us), the trigger time
   is written as a comment.
+- An opened VCD file is shown as a capture: up to 4 scalar variables (named
+  A .. D on those lanes, the others on the free lanes), at 72 MS/s or slower
+  for files longer than 3.7 s (28 bits of samples), at most 4096 changes,
+  the trigger from the comment of this application. When the edges cover less
+  than a tenth of the file, X1 .. X2 (first and last edge) is shown.
 
 ## Language
 

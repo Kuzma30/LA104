@@ -13,7 +13,7 @@
 //                 otherwise: whole capture
 //   F4            save VCD (BMP: screenshot, List / Dec: decoded frames,
 //                 X1 / X2: X1..X2 on the screen / whole capture;
-//                 VCD item: the whole capture or only X1 .. X2;
+//                 VCD item: the whole capture, only X1 .. X2 or open a file;
 //                 Gen item: fire, in the mode Play the VCD playback)
 //
 // Protocol decoders (decode.h), those of the oscilloscope: UART, LIN, I2C,
@@ -93,7 +93,8 @@ namespace
   // generator (Wave Out): defined with the generator setup
   extern Gen::TCfg gc;
   bool gSqOn = false;                   // square wave running
-  bool gVcdPart = false;                // VCD item: only X1 .. X2 (else the whole capture)
+  char gViewFile[13] = "";              // the capture is this VCD file ("" a capture of the device)
+  int8_t gVcdMode = 0;                  // VCD item, F4: 0 save the whole capture, 1 only X1 .. X2, 2 open a file
   uint32_t gFireAt = 0;                 // tick of the automatic shot (0: none)
 
   // protocol trigger: the capture matched (gTrig is the frame), retries
@@ -279,6 +280,7 @@ namespace
     if (scale > ScaleMax) scale = ScaleMax;
     viewLeft = 0;
     gZoomX = false;
+    if (gVcdMode == 1) gVcdMode = 0;    // the whole capture on the screen: saved whole
   }
 
   int SampleToX(uint32_t s)
@@ -320,6 +322,14 @@ namespace
     Bar(0, 0, W, TitleH, clrBar);
     char s[120], *p = s;
     p = Put(p, "Logic ");
+    if (gHave && gViewFile[0])
+    {
+      // a file: its name instead of the settings of a capture
+      strcpy(p, gViewFile);
+      p += strlen(p);
+    }
+    else
+    {
     p = PutSI(p, 72e6f / arrDiv[nRate], "S/s");
     strcpy(p, "  "); p += 2;
     if (nTrig == TrigDec && dc.proto > Dec::POff)
@@ -329,6 +339,7 @@ namespace
     }
     else
       p = Put(p, nameTrig[nTrig]);
+    }
     // the generator is working or fires with every capture
     if (gSqOn || (gc.autoFire && Gen::IsShot(gc.mode)))
     {
@@ -731,7 +742,7 @@ namespace
       case ItDec: strcpy(p, Dec::ProtoName[(int)dc.proto]); break;
       case ItList: Put(p, "List"); break;
       case ItGen: strcpy(p, gc.mode == Gen::GSquare && gSqOn ? Lang::T("Sq ON") : TrCtx("gen", Gen::ModeName[(int)gc.mode])); break;
-      case ItVcd: Put(p, gVcdPart ? "VCD:X" : "VCD"); break;
+      case ItVcd: Put(p, gVcdMode == 2 ? "Open" : gVcdMode ? "VCD:X" : "VCD"); break;
       case ItBmp: Put(p, "BMP"); break;
     }
   }
@@ -986,6 +997,7 @@ namespace
     gDiv = arrDiv[nRate];
     gRate = 72e6f / gDiv;
     gHave = true;
+    gViewFile[0] = 0;
     // a signal: the display stays on
     if (gEvents > 2)
       Sleep::Activity();
@@ -1017,6 +1029,7 @@ namespace
     }
     ShowRange(a, b);
     gZoomX = true;
+    if (gVcdMode == 0) gVcdMode = 1;    // what is shown is saved (Left / Right on VCD: the whole)
     DrawAll();
     Status(clrOk, "X1-X2  F3: all");
   }
@@ -1659,8 +1672,8 @@ namespace
     gc.vcdChan = 0;
   }
 
-  // the whole file through the scan; false: the file cannot be read
-  bool VcdReadFile(const char* name, Vcd::TScan& sc)
+  // the whole file through a parser; false: the file cannot be read
+  bool VcdFeed(const char* name, Vcd::TParser& p, Vcd::TEdgeFn fn, void* ctx)
   {
     if (FAT::Open(name, FAT::IoRead) != FAT::EOk)
       return false;
@@ -1670,10 +1683,17 @@ namespace
     {
       if (FAT::Read(gSector) != FAT::EOk) { ok = false; break; }
       uint32_t n = size - done < 512 ? size - done : 512;
-      Vcd::ScanFeed(sc, gSector, (int)n);
+      p.Feed(gSector, (int)n, fn, ctx);
       done += n;
     }
     FAT::Close();
+    p.End(fn, ctx);
+    return ok;
+  }
+
+  bool VcdReadFile(const char* name, Vcd::TScan& sc)
+  {
+    bool ok = VcdFeed(name, sc.p, Vcd::OnEdge, &sc);
     Vcd::ScanEnd(sc);
     return ok;
   }
@@ -2339,6 +2359,150 @@ namespace
     DrawAll();
   }
 
+  // ------------------------------------------------------------ VCD view
+  // A VCD file (this application, GTKWave, PulseView) as a capture: up to 4
+  // scalar variables on the lanes (named A .. D: on that lane, the others on
+  // the free lanes in order), the samples at the fastest rate of 72 MHz / div
+  // that holds the whole file (28 bits of samples), the trigger from the
+  // "#time" of a $comment (this application) or at the start.
+  struct TVcdView
+  {
+    uint64_t per;                     // ps * 72 / per = sample
+    int8_t lane[Vcd::MaxVars];
+    int state;
+    bool cut;
+  };
+
+  uint32_t VcdSample(const TVcdView& v, uint64_t ps) { return (uint32_t)((ps * 72 + v.per / 2) / v.per); }
+
+  void VcdViewEdge(void* ctx, uint64_t t, int code)
+  {
+    TVcdView& v = *(TVcdView*)ctx;
+    int l = v.lane[code >> 1];
+    if (l < 0) return;
+    int st = (code & 1) ? v.state | bitLane[l] : v.state & ~bitLane[l];
+    v.state = st;
+    uint32_t m = VcdSample(v, t);
+    uint32_t& last = gEv[gEvents - 1];
+    if (La::Time(last) == m)
+    {
+      // the same sample: the state of the last event, which goes away when
+      // it equals the one before it
+      last = La::Event(st, m);
+      if (gEvents > 1 && La::State(gEv[gEvents - 2]) == st) gEvents--;
+    }
+    else if (La::State(last) != st)
+    {
+      if (gEvents < La::MaxEvents) gEv[gEvents++] = La::Event(st, m);
+      else v.cut = true;
+    }
+  }
+
+  const char* VcdView(const char* name)
+  {
+    Vcd::TParser p;
+    TVcdView v;
+    // 1: the header and the length
+    p.Reset(-1);
+    if (!VcdFeed(name, p, nullptr, nullptr)) return "file error";
+    if (!p.nVars) return "no signals in the file";
+    uint64_t len = p.haveT ? p.tMax - p.tStart : 0;
+    int r = 0;
+    while (r + 1 < Rates && len * 72 / (arrDiv[r] * 1000000ull) > La::TimeMask - 1) r++;
+    v.per = arrDiv[r] * 1000000ull;
+    // lanes: the names A .. D, then the free ones
+    uint8_t used = 0;
+    for (int k = 0; k < Vcd::MaxVars; k++)
+    {
+      v.lane[k] = -1;
+      const char* n = p.vars[k].name;
+      if (k < p.nVars && n[1] == 0 && (n[0] | 32) >= 'a' && (n[0] | 32) <= 'd' && !(used & (1 << ((n[0] | 32) - 'a'))))
+      {
+        v.lane[k] = (int8_t)((n[0] | 32) - 'a');
+        used |= 1 << v.lane[k];
+      }
+    }
+    for (int k = 0; k < p.nVars; k++)
+      for (int l = 0; l < 4 && v.lane[k] < 0; l++)
+        if (!(used & (1 << l))) { v.lane[k] = (int8_t)l; used |= 1 << l; }
+    // 2: the changes
+    uint64_t trigPs = p.haveTrig ? p.trigRaw * p.unitPs : 0;
+    p.Reset(Vcd::AllVars);
+    gHave = false;
+    gEvents = 1;
+    gEv[0] = La::Event(0, 0);
+    v.state = 0;
+    v.cut = false;
+    if (!VcdFeed(name, p, VcdViewEdge, &v)) return "file error";
+    gEnd = VcdSample(v, len);
+    uint32_t lastT = La::Time(gEv[gEvents - 1]);
+    if (gEnd <= lastT) gEnd = lastT + 1;
+    gTrig = trigPs > p.tStart ? VcdSample(v, trigPs - p.tStart) : 0;
+    if (gTrig >= gEnd) gTrig = 0;
+    gDiv = arrDiv[r];
+    gRate = 72e6f / gDiv;
+    gHave = true;
+    strcpy(gViewFile, name);
+    return v.cut ? "cut: 4096 changes" : nullptr;
+  }
+
+  // the list of the *.VCD of the root: Up / Down, F4 opens, F2 back
+  void VcdOpenPage()
+  {
+    char name[16];
+    int n = VcdList(-1, nullptr, nullptr, nullptr);
+    if (!n) { Status(clrWarn, "no VCD files"); return; }
+    const int rows = (H - 34) / 14;
+    int sel = 0, top = 0;
+    bool open = false;
+    while (true)
+    {
+      LCD::Clear(clrBack);
+      Bar(0, 0, W, 16, clrBar);
+      Text(4, 1, clrText, RGBTRANS, Lang::T("Open VCD: F4 open, F2 back"));
+      for (int i = top; i < n && i < top + rows; i++)
+      {
+        VcdList(i, name, nullptr, nullptr);
+        int y = 20 + (i - top) * 14;
+        if (i == sel) Bar(0, y, W, y + 14, clrSel);
+        Text(8, y, i == sel ? clrText : clrDim, RGBTRANS, name);
+      }
+      KEY::EKey key;
+      while ((key = Key()) == KEY::None) {}
+      if (key == KEY::Escape) break;
+      if (key == KEY::F4) { open = true; break; }
+      if (key == KEY::Up && sel > 0) sel--;
+      if (key == KEY::Down && sel + 1 < n) sel++;
+      if (sel < top) top = sel;
+      if (sel >= top + rows) top = sel - rows + 1;
+    }
+    LCD::Clear(clrBack);
+    status[0] = 0;
+    if (open)
+    {
+      VcdList(sel, name, nullptr, nullptr);
+      Bar(0, H - 34, W, H, clrBar);
+      Text(4, H - 33, clrWarn, RGBTRANS, "reading the file...");
+      const char* err = VcdView(name);
+      if (gHave)
+      {
+        Fit();
+        cur[0] = gEvents >= 2 ? La::Time(gEv[1]) : gTrig;
+        cur[1] = gEvents >= 2 ? La::Time(gEv[gEvents - 1]) : gTrig;
+        DecodeAndShow();
+        // long idle time around the edges: the edges on the screen (F3: all)
+        uint32_t m = (cur[1] - cur[0]) / 8 + 1;
+        if (cur[1] > cur[0] && (uint64_t)(cur[1] - cur[0]) * 10 < gEnd)
+        {
+          ShowRange(cur[0] > m ? cur[0] - m : 0, cur[1] + m);
+          gZoomX = true;
+        }
+      }
+      Status(err ? clrWarn : clrOk, err ? err : name);
+    }
+    DrawAll();
+  }
+
   // ------------------------------------------------------------ keys
   KEY::EKey lastKey = KEY::None;
   uint32_t lastTick = 0;
@@ -2438,9 +2602,12 @@ namespace
         DrawTitle();
         return;
       case ItVcd:
-        gVcdPart = !gVcdPart;
-        Status(clrText, gVcdPart ? "F4: only X1 .. X2" : "F4: whole capture");
+      {
+        static const char* const hint[3] = { "F4: whole capture", "F4: only X1 .. X2", "F4: open a VCD file" };
+        gVcdMode = (int8_t)((gVcdMode + d + 3) % 3);
+        Status(clrText, hint[(int)gVcdMode]);
         break;
+      }
       case ItDec:
         dc.proto = (int8_t)((dc.proto + d + Dec::Protos) % Dec::Protos);
         Status(clrText, "");
@@ -2521,7 +2688,7 @@ namespace
           if (gZoomX) { Fit(); DrawPlot(); Status(clrText, ""); }
           else ZoomX1X2();
         }
-        else if (nItem == ItVcd) SaveVcd(gVcdPart);
+        else if (nItem == ItVcd) { if (gVcdMode == 2) VcdOpenPage(); else SaveVcd(gVcdMode == 1); }
         else if (nItem == ItBmp) SaveBmp();
         else if (nItem == ItList || nItem == ItDec) { if (gHave) ListPage(); }
         else if (nItem == ItGen)
@@ -2545,7 +2712,7 @@ namespace
           Status(clrOk, s);
           DrawTitle();
         }
-        else SaveVcd();
+        else SaveVcd(gVcdMode == 1);
         break;
       case KEY::Escape:
         return false;

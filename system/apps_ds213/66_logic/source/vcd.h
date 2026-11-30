@@ -16,7 +16,7 @@
 
 namespace Vcd
 {
-  enum { MaxVars = 8, NameLen = 12, IdLen = 8 };
+  enum { MaxVars = 8, NameLen = 12, IdLen = 8, AllVars = 127 };
 
   struct TVar { char name[NameLen]; char id[IdLen]; };
 
@@ -51,7 +51,9 @@ namespace Vcd
     // body
     bool inBody, haveT, wide, skipEnd, overflow;
     uint8_t skipTok, cmd, argc, tl;
-    int8_t sel;                     // variable to follow (-1: header only)
+    int8_t sel;                     // variable to follow (-1: header only, AllVars: all, level = index * 2 + value)
+    bool haveTrig;                  // "#time" in a $comment (this application: the trigger)
+    uint64_t trigRaw;               // its value in the units of $timescale
     int8_t level, startLevel;       // its level (-1 before the first value)
     uint64_t tStart, tNow, tMax;    // ps
     char ts[2][8];
@@ -139,6 +141,16 @@ namespace Vcd
       if ((c == '0' || c == '1' || c == 'x' || c == 'X' || c == 'z' || c == 'Z' || c == 'u' || c == 'U' ||
            c == 'w' || c == 'W' || c == 'l' || c == 'L' || c == 'h' || c == 'H' || c == '-') && s[1])
       {
+        if (sel == AllVars)
+        {
+          for (int k = 0; k < nVars; k++)
+            if (Eq(s + 1, vars[k].id))
+            {
+              if (!haveT) Time(0);
+              if (fn) fn(ctx, tNow - tStart, k * 2 + (c == '1' || c == 'h' || c == 'H'));
+            }
+          return;
+        }
         if (sel < 0 || sel >= nVars || !Eq(s + 1, vars[sel].id)) return;
         if (!haveT) Time(0);
         int v = (c == '1' || c == 'h' || c == 'H') ? 1 : 0;
@@ -153,7 +165,12 @@ namespace Vcd
 
     void Token(TEdgeFn fn, void* ctx)
     {
-      if (skipEnd) { if (Eq(tok, "$end")) skipEnd = false; return; }
+      if (skipEnd)
+      {
+        if (Eq(tok, "$end")) skipEnd = false;
+        else if (tok[0] == '#' && tok[1] >= '0' && tok[1] <= '9') { trigRaw = ParseU(tok + 1); haveTrig = true; }
+        return;
+      }
       if (skipTok) { skipTok--; return; }
       if (!inBody) Header(tok);
       else Body(tok, fn, ctx);
