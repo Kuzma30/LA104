@@ -55,6 +55,11 @@ Freq response A/B cal                                   [SWEEP]
 F1 sweep  F3 cal  F4 CSV  F2 exit                    status
 ```
 
+The gain axis has 8 divisions. After a sweep it is fitted to the measured
+values: 1, 2, 5, 10, 20 or 30 dB per division, the values in the middle of
+the plot. During a sweep it stays as it was, unless a point is outside: then
+10 dB per division under the maximum.
+
 | Key | |
 |---|---|
 | Up / Down | item |

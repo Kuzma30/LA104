@@ -202,25 +202,48 @@ namespace
   bool HasPhase() { return bModeAB; }
 
   // ------------------------------------------------------------ drawing
-  // gain axis: top in dB (multiple of 10), 80 dB over the plot
-  int gTopDb = 10;
+  // gain axis: top in dB, 8 divisions of gStepDb. After a sweep the axis is
+  // fitted to the measured values (1, 2, 5, 10, 20 or 30 dB per division,
+  // the values in the middle); during a sweep it stays, unless a point is
+  // outside (then 10 dB per division under the maximum)
+  int gTopDb = 10, gStepDb = 10;
 
   void UpdateScale()
   {
-    float mx = -1000;
+    float mn = 1000, mx = -1000;
     for (int i = 0; i < gCount; i++)
-      if (gPt[i].ok) { float g = GainDb(i); if (g > mx) mx = g; }
-    if (mx < -900) { gTopDb = bModeAB || CalValid() ? 10 : 10; return; }
-    int top = (int)((mx + 2) / 10);
-    if (mx + 2 > 0) top++;
-    gTopDb = top * 10;
-    if (gTopDb > 60) gTopDb = 60;
-    if (gTopDb < -40) gTopDb = -40;
+      if (gPt[i].ok) { float g = GainDb(i); if (g > mx) mx = g; if (g < mn) mn = g; }
+    if (mx < -900) { gTopDb = 10; gStepDb = 10; return; }
+    if (eRun != Idle)
+    {
+      if (mx <= gTopDb && mn >= gTopDb - 8 * gStepDb) return;
+      gStepDb = 10;
+      int top = (int)((mx + 2) / 10);
+      if (mx + 2 > 0) top++;
+      gTopDb = top * 10;
+      if (gTopDb > 60) gTopDb = 60;
+      if (gTopDb < -40) gTopDb = -40;
+      return;
+    }
+    static const uint8_t steps[] = { 1, 2, 5, 10, 20, 30 };
+    for (int k = 0; k < (int)sizeof(steps); k++)
+    {
+      int st = steps[k];
+      // a little room above and below the values
+      float a = mx / st + 0.15f, b = mn / st - 0.15f;
+      int t = (int)a; if (t < a) t++;           // ceil
+      int u = (int)b; if (u > b) u--;           // floor
+      if (t - u > 8 && k + 1 < (int)sizeof(steps)) continue;
+      t += (8 - (t - u) + 1) / 2;               // the values in the middle
+      gStepDb = st;
+      gTopDb = t * st;
+      return;
+    }
   }
 
   int YGain(float db)
   {
-    float y = PlotY + (gTopDb - db) * PlotH / 80.0f;
+    float y = PlotY + (gTopDb - db) * PlotH / (8.0f * gStepDb);
     return (int)y;
   }
   int YPhase(float deg) { return (int)(PlotY + (180 - deg) * PlotH / 360.0f); }
@@ -257,7 +280,7 @@ namespace
       for (int x = PlotX; x < PlotX + PlotW; x += 3)
         LCD::PutPixel(x, y, clrGrid);
       char s[12];
-      int db = gTopDb - d * 10;
+      int db = gTopDb - d * gStepDb;
       char* p = s;
       if (db < 0) { *p++ = '-'; PutU(p, -db); } else PutU(p, db);
       Text(PlotX - 4 - strlen(s) * 8, y - 7, clrGain, s);
