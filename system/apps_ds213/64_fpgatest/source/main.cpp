@@ -485,7 +485,13 @@ namespace
     {2e-6f, 14400000, "14M"}, {1e-6f, 24000000, "24M"}, {500e-9f, 36000000, "36M"},
     {200e-9f, 72000000, "72M"}};
 
-  uint8_t trigBuf[400];      // samples of the trigger channel from the FIFO start
+  uint8_t trigBuf[600];      // samples of the trigger channel from the FIFO start
+
+  // Unconditional (0x20): the start address is taken right at the restart,
+  // not after the 150 samples before the trigger, so the 151 samples (pairs)
+  // read first are from the previous acquisition (another rate, another
+  // mode). The measurements of unconditional captures start after them.
+  enum { StaleSamples = 151 };
 
   // one acquisition; true when the FIFO got full (trigger found)
   bool TrigAcquire(int ch, uint8_t mode, uint8_t level, uint16_t tt, uint32_t fs,
@@ -524,8 +530,8 @@ namespace
   int TrigHalfPeriod(uint8_t level, int hys)
   {
     int first = -1, last = -1, n = 0;
-    bool high = trigBuf[16] > level;
-    for (int i = 17; i < (int)COUNT(trigBuf); i++)
+    bool high = trigBuf[StaleSamples + 4] > level;
+    for (int i = StaleSamples + 5; i < (int)COUNT(trigBuf); i++)
     {
       bool h = high ? trigBuf[i] > level - hys : trigBuf[i] > level + hys;
       if (h != high)
@@ -674,6 +680,8 @@ namespace
       return 0;
     badMarks = 0;
     ADC::Get();                               // the old read pointer
+    for (int i = 0; i < 2 * StaleSamples; i++)
+      ADC::Get();                             // pairs of the previous acquisition
     for (int i = 0; i < (int)COUNT(trigMax); i++)
     {
       uint32_t lo = ADC::Get(), hi = ADC::Get();
