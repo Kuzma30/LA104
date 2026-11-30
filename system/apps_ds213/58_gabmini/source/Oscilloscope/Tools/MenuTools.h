@@ -3,11 +3,14 @@
 #include <Settings.h>
 
 // LA104: tab Tools
-//   Math     Off, A+B, A-B, B-A, A*B (A = CH1, B = CH2, in volts), Left / Right
+//   Math     Off, A+B, A-B, B-A, A*B, A+R, A-R, R-A, A*R, B+R, B-R, R-B, B*R
+//            (A = CH1, B = CH2, R = the reference, in volts), Left / Right
 //   Math V/d scale of the math trace (V/div, for A*B V^2/div)
 //   FFT      Off, CH1, CH2: spectrum of 1024 samples from the screen start
 //            (256 with the buffer Buf:Scr), the peak interpolated between bins
-//   Ref      Off / On; Enter stores the CH1 trace as the reference
+//   Ref      Off / CH1 / CH2; Enter stores the whole buffer of that channel
+//            as the reference (in volts: shown at the V/div and position of
+//            its channel now, at its time scale; also an operand of Math)
 //   CSV      Enter saves the samples to WAVnnn.CSV
 //   BMP      Enter saves the screen to SCRnnn.BMP
 //   Zero     Enter twice: zero calibration of CH1 / CH2 for all V/div
@@ -64,13 +67,29 @@ public:
 
 namespace Tools
 {
-	enum { RefWidth = 300 };
-	// y of the reference trace (pixels) for every second column, 0xff none
-	extern uint8_t arrRef[RefWidth / 2];
+	// the reference: the samples of the whole buffer of a channel (raw ADC)
+	// and their scale when stored
+	enum { RefLen = Sampler::Samples };
+	struct TRef
+	{
+		bool bValid;
+		uint8_t nCh;            // 0 CH1, 1 CH2: its V/div and position show it
+		int nFirst, nCount;     // buffer indices with samples
+		float fA, fB;           // volts = fA + fB * raw (probe included)
+		float fDt;              // seconds per sample
+	};
+	extern TRef Ref;
+	extern uint8_t arrRef[RefLen];
+
+	// before a paint: the ratio of the sample periods now / stored
+	void RefBegin();
+	// the reference at the buffer index nIndex of now, in volts
+	bool RefVolts( int nIndex, float& fVolts );
+	bool RefShown();
 
 	bool SaveCsv( char* pName );        // pName gets the file name
 	bool SaveBmp( char* pName );
-	void StoreRef();
+	void StoreRef( int nCh );
 
 	// zero of CH1 / CH2 for every V/div: the ADC value of 0 V at two
 	// positions gives the offset curve (Calibrator Q); K is kept

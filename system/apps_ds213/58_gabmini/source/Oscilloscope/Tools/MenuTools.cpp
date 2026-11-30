@@ -5,7 +5,9 @@
 
 namespace Tools
 {
-	uint8_t arrRef[RefWidth / 2];
+	TRef Ref;
+	uint8_t arrRef[RefLen];
+	static float s_fRefRatio = 1;
 
 	// ------------------------------------------------------------ file output
 	// sector buffer: the averaging buffer of the graph (600 bytes, cleared after)
@@ -495,24 +497,72 @@ namespace Tools
 		return bSaved && !nFails;
 	}
 
-	void StoreRef()
+	// volts = fA + fB * raw of a channel now (as the math trace)
+	static void ChannelVolts( int nCh, float& fA, float& fB )
 	{
 		CSettings::Calibrator::FastCalc fast;
-		Settings.CH1Calib.Prepare( &Settings.CH1, fast );
-		int nIndex = Settings.Time.Shift;
-		for ( int x = 0; x < RefWidth / 2; x++, nIndex += 2 )
+		CSettings::AnalogChannel& ch = nCh ? Settings.CH2 : Settings.CH1;
+		( nCh ? Settings.CH2Calib : Settings.CH1Calib ).Prepare( &ch, fast );
+		float fP = CSettings::AnalogChannel::pfValueProbe[ ch.Probe ];
+		fA = fast.Q * fast.fMultiplier / 65536.0f * fP;
+		fB = fast.K * fast.fMultiplier / 65536.0f * fP;
+	}
+
+	static float SamplePeriod()
+	{
+		return CSettings::TimeBase::pfValueResolution[ Settings.Time.Resolution ] / 30.0f;
+	}
+
+	void StoreRef( int nCh )
+	{
+		int nValid = Sampler::GetValid();
+		if ( nValid > RefLen ) nValid = RefLen;
+		Ref.bValid = false;
+		Ref.nFirst = -1;
+		Ref.nCount = 0;
+		uint8_t nLast = 0x80;
+		for ( int i = 0; i < nValid; i++ )
 		{
-			uint32_t v = Sampler::GetAt( nIndex );
+			uint32_t v = Sampler::GetAt( i );
 			if ( v == BIOS::ADC::NoData )
 			{
-				arrRef[x] = 0xff;
+				arrRef[i] = nLast;              // a gap keeps the level
 				continue;
 			}
-			int y = Settings.CH1Calib.Correct( fast, (int)( v & 0xff ) );
-			if ( y < 0 ) y = 0;
-			if ( y > 255 ) y = 255;
-			arrRef[x] = ( y * ( CWndGraph::DivsY * CWndGraph::BlkY ) ) >> 8;
+			BIOS::ADC::TSample s;
+			s.value = v;
+			nLast = arrRef[i] = nCh ? s.CH2 : s.CH1;
+			if ( Ref.nFirst < 0 ) Ref.nFirst = i;
+			Ref.nCount = i + 1;
 		}
+		if ( Ref.nFirst < 0 )
+			return;
+		Ref.nCh = nCh;
+		ChannelVolts( nCh, Ref.fA, Ref.fB );
+		Ref.fDt = SamplePeriod();
+		Ref.bValid = true;
+	}
+
+	bool RefShown()
+	{
+		return Settings.Extra.nRef && Ref.bValid;
+	}
+
+	void RefBegin()
+	{
+		s_fRefRatio = Ref.bValid ? SamplePeriod() / Ref.fDt : 1;
+	}
+
+	bool RefVolts( int nIndex, float& fVolts )
+	{
+		if ( !Ref.bValid )
+			return false;
+		// the same time from the start of the buffer (another time base: scaled)
+		int j = s_fRefRatio == 1 ? nIndex : (int)( nIndex * s_fRefRatio + 0.5f );
+		if ( j < Ref.nFirst || j >= Ref.nCount )
+			return false;
+		fVolts = Ref.fA + Ref.fB * arrRef[j];
+		return true;
 	}
 }
 
@@ -520,7 +570,9 @@ namespace Tools
 #include "../../../../common/battery.h"
 
 // ---------------------------------------------------------------- item
-static const char* const s_arrMath[] = { "Off", "A+B", "A-B", "B-A", "A*B" };
+static const char* const s_arrMath[] = { "Off", "A+B", "A-B", "B-A", "A*B",
+	"A+R", "A-R", "R-A", "A*R", "B+R", "B-R", "R-B", "B*R" };
+static const char* const s_arrRef[] = { "Off", "CH1", "CH2" };
 static const char* const s_arrFft[] = { "Off", "CH1", "CH2" };
 static const char* const s_arrIds[CItemTools::Count] = { "Math", "V/d", "FFT", "Ref", "Save CSV", "Save BMP", "Zero cal" };
 // rows of a tool: label above the value, or both on one row
@@ -558,7 +610,7 @@ void CItemTools::OnPaint()
 			case Math: p = s_arrMath[ Settings.Extra.nMath ]; break;
 			case MathRes: p = CSettings::AnalogChannel::ppszTextResolution[ Settings.Extra.nMathRes ]; break;
 			case Fft: p = s_arrFft[ Settings.Extra.nFft ]; break;
-			case Ref: p = Settings.Extra.nRef ? "On" : "Off"; break;
+			case Ref: p = s_arrRef[ Settings.Extra.nRef ]; break;
 			case Zero:
 				p = m_bArmed ? "sure? F4" : m_strInfo[2][0] ? m_strInfo[2] : "F4";
 				break;
@@ -599,7 +651,7 @@ void CItemTools::OnKey( int nKey )
 		case Math:
 			if ( bLeft || bRight )
 			{
-				e.nMath = ( e.nMath + ( bRight ? 1 : 4 ) ) % 5;
+				e.nMath = ( e.nMath + ( bRight ? 1 : 12 ) ) % 13;
 				bGraph = true;
 			}
 			break;
@@ -618,13 +670,15 @@ void CItemTools::OnKey( int nKey )
 		case Ref:
 			if ( bLeft || bRight )
 			{
-				e.nRef = !e.nRef;
+				e.nRef = ( e.nRef + ( bRight ? 1 : 2 ) ) % 3;
 				bGraph = true;
 			}
 			if ( bEnter )
 			{
-				Tools::StoreRef();
-				e.nRef = 1;
+				// the channel chosen (Off: CH1) is stored and shown
+				if ( !e.nRef )
+					e.nRef = 1;
+				Tools::StoreRef( e.nRef - 1 );
 				bGraph = true;
 			}
 			break;
@@ -677,7 +731,7 @@ void CItemTools::OnKey( int nKey )
 {
 	CWnd::Create( "CWndMenuTools", dwFlags, CRect( 320 - CWndMenuItem::MarginLeft, 20, 400, 240 ), pParent );
 	CSettings::TExtra& e = Settings.Extra;
-	if ( e.nMath > 4 ) e.nMath = 0;
+	if ( e.nMath > 12 ) e.nMath = 0;
 	if ( e.nMathRes > CSettings::AnalogChannel::_ResolutionMax ) e.nMathRes = CSettings::AnalogChannel::_1V;
 	if ( e.nFft > 2 ) e.nFft = 0;
 	e.nRef = 0;     // the reference trace is not stored

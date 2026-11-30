@@ -670,7 +670,20 @@ void CWndOscGraph::OnPaintTY()
 		// volts -> pixels (25 per division)
 		fMathK = BlkY / CSettings::AnalogChannel::pfValueResolution[ Settings.Extra.nMathRes ];
 	}
-	bool bRef = Settings.Extra.nRef != 0;
+	// the reference (Tools): volts at the V/div and position of its channel now
+	bool bRef = Tools::RefShown();
+	bool bUseRef = bRef || nMath >= 5;
+	float fRefK = 0;
+	int nRefZero = 0, nPrevRef = -1;
+	if ( bUseRef )
+	{
+		Tools::RefBegin();
+		CSettings::AnalogChannel& rc = Tools::Ref.nCh ? Settings.CH2 : Settings.CH1;
+		int nZero = Tools::Ref.nCh ? Settings.CH2Calib.GetZero( Ch2fast ) : Settings.CH1Calib.GetZero( Ch1fast );
+		nRefZero = ( nZero * H ) >> 8;
+		fRefK = BlkY / ( CSettings::AnalogChannel::pfValueResolution[ rc.Resolution ] *
+			CSettings::AnalogChannel::pfValueProbe[ rc.Probe ] );
+	}
 	int nIndex = Settings.Time.Shift;
 	bool bDecode = DecodeUi::BeginFrame( nIndex, nMax );
 
@@ -843,17 +856,21 @@ void CWndOscGraph::OnPaintTY()
 				nPrev4 = nSampleY4;
 			}
 		}
-		if ( bRef && x < Tools::RefWidth && Tools::arrRef[x >> 1] != 0xff )
+		float fRef = 0;
+		bool bHaveRef = bUseRef && Tools::RefVolts( nIndex, fRef );
+		if ( bRef && bHaveRef )
 		{
-			// stored for every second column: the gap is filled by a line
-			int nA = Tools::arrRef[x >> 1];
-			int nB = ( x & 1 ) && ( x >> 1 ) + 1 < Tools::RefWidth / 2 && Tools::arrRef[( x >> 1 ) + 1] != 0xff ?
-				Tools::arrRef[( x >> 1 ) + 1] : nA;
-			for ( int _y = min( nA, nB ); _y <= max( nA, nB ); _y++ )
+			int nY = nRefZero + (int)( fRef * fRefK );
+			CUtils::Clamp<int>( nY, 0, H - 1 );
+			if ( nPrevRef < 0 )
+				nPrevRef = nY;
+			for ( int _y = min( nY, nPrevRef ); _y <= max( nY, nPrevRef ); _y++ )
 				column[_y] = RGB565(a0a0a0);
-		}
+			nPrevRef = nY;
+		} else
+			nPrevRef = -1;
 
-		if ( nMath && Sample.value != BIOS::ADC::NoData )
+		if ( nMath && Sample.value != BIOS::ADC::NoData && ( nMath < 5 || bHaveRef ) )
 		{
 			float v1 = fA1 + fB1 * Sample.CH1, v2 = fA2 + fB2 * Sample.CH2, m;
 			switch ( nMath )
@@ -861,7 +878,15 @@ void CWndOscGraph::OnPaintTY()
 				case 1: m = v1 + v2; break;
 				case 2: m = v1 - v2; break;
 				case 3: m = v2 - v1; break;
-				default: m = v1 * v2; break;
+				case 4: m = v1 * v2; break;
+				case 5: m = v1 + fRef; break;
+				case 6: m = v1 - fRef; break;
+				case 7: m = fRef - v1; break;
+				case 8: m = v1 * fRef; break;
+				case 9: m = v2 + fRef; break;
+				case 10: m = v2 - fRef; break;
+				case 11: m = fRef - v2; break;
+				default: m = v2 * fRef; break;
 			}
 			int nY = H / 2 + (int)( m * fMathK );
 			CUtils::Clamp<int>( nY, 0, H - 1 );

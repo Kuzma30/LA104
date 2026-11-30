@@ -136,7 +136,8 @@ keeps the previous sweep only when it was taken with the same settings.
   come from the whole sample buffer. Stat: Left / Right on / off, F4
   reset; shows count, min, max, mean of the selected measurement.
 - **Tools**:
-  - Math: A+B, A-B, B-A, A*B of CH1 and CH2 in volts, magenta trace,
+  - Math: A+B, A-B, B-A, A*B of CH1 and CH2 and A+R, A-R, R-A, A*R,
+    B+R, B-R, R-B, B*R with the reference R, in volts, magenta trace,
     scale "Math V/d", zero in the middle of the screen
   - FFT: spectrum of CH1 or CH2 (1024 samples from the screen start, 256
     with Buf:Scr; Hann window, bins to fs/2, 10 dB grid, 0 dB = full scale
@@ -146,7 +147,10 @@ keeps the previous sweep only when it was taken with the same settings.
     (floor about 0.2 %, quantization of the 8 bit ADC). Cursors X1 / X2 of
     the Cursor tab are frequency lines: frequency and level of each, the
     difference (Hz, dB) on the graph and in the Cursor tab
-  - Ref: F4 stores the CH1 trace as a gray reference, Left / Right on / off
+  - Ref: Off / CH1 / CH2, F4 stores the whole buffer of that channel (up to
+    4096 samples, raw ADC with the scale in volts, 4 KB RAM) as a gray
+    reference: shown at the V/div and position of its channel now, scrolls
+    with the buffer, scaled in time at another time base; an operand of Math
   - Save CSV (WAVnnn.CSV: sample, CH1 V, CH2 V, CH3, CH4) and Save BMP
     (SCRnnn.BMP, the screen, 16 bit) on the disk of the device
   - Zero cal: zero of CH1 and CH2 for every V/div. Disconnect the probes
