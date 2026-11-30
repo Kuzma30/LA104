@@ -128,7 +128,11 @@ static uint32_t s_nConfigGeneration = 0;
 #endif
 //	BIOS::ADC::ConfigureBuffer( arrLen[ (NATIVEENUM)Settings.Time.Resolution ] );
 	ApplyBuffer();
-	BIOS::ADC::Restart(0);
+	Sampler::Restart();
+	// running: the samples taken with other settings are not shown (MainWnd
+	// does the same in its timer, here before the change is painted)
+	if ( Settings.Trig.State != CSettings::Trigger::_Stop && ( Sampler::Scaled() || Sampler::VScaled() ) )
+		Sampler::Discard();
 
 	UpdateConstants();
 	s_nConfigGeneration++;
@@ -150,7 +154,7 @@ static uint32_t s_nConfigGeneration = 0;
 	// FPGA uses the new trigger condition only for a new acquisition. Without the
 	// restart (Norm/Single waiting for the old condition) the change appeared only
 	// after some other setting restarted the ADC
-	BIOS::ADC::Restart(0);
+	Sampler::Restart();
 	s_nConfigGeneration++;
 }
 

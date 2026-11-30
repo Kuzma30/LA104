@@ -1,6 +1,7 @@
 #include <library.h>
 #include "Sampler.h"
 #include <Settings.h>
+#include "../Oscilloscope/Core/FpgaBus.h"
 
 namespace Sampler
 {
@@ -250,8 +251,53 @@ namespace Sampler
 		memcpy( pMax, pMax + BytesPerSample, BytesPerSample );
 	}
 
-	void Copy(bool bNew)
+	// ------------------------------------------------- unfinished buffers
+	// Auto without a trigger reads the buffer before the FPGA filled it. The
+	// write pointer of the FPGA is not reset by a restart, so the buffer read
+	// from address 0 was a mix of the new samples and of the old ones, also
+	// of samples taken with the previous time base or V/div (slow time
+	// bases). Restart() reads the FIFO up to the write pointer (status
+	// Empty), the reading then starts with the first sample taken after the
+	// restart; Copy(.., true) stops at the write pointer (the status of every
+	// word has Empty) and keeps the older part of the screen only when it was
+	// taken with the same settings.
+	static bool bSynced = false;            // the read pointer was at the write pointer after the restart
+	const uint32_t StatusEmpty = 1u << 20;  // Empty in the status word (bits 31..16 of ADC::Get)
+
+	// slow time bases (at least 50 ms for the 4096 samples): only there the
+	// write pointer is behind the reading for long
+	static bool _Slow()
 	{
+		return _Period( (int)Settings.Time.Resolution ) * BIOS::ADC::NumSamples >= 72000000LL / 20;
+	}
+
+	void Restart()
+	{
+		BIOS::ADC::Restart(0);
+		bSynced = false;
+#ifdef DS203
+		if ( !_Slow() || bPeakMode )
+			return;
+		// read up to the write pointer (FIFO empty), not when the trigger
+		// started (its first read sets the read pointer)
+		bSynced = FpgaBus::SkipToWrite();
+#endif
+	}
+
+	void Discard()
+	{
+		_Captured();
+		nValid = nValidAll = 0;
+		nSequence++;
+	}
+
+	void Copy(bool bNew, bool bPartial)
+	{
+		// the screen beyond the write pointer may stay: the same settings
+		bool bSame = nCapRes == (int)Settings.Time.Resolution && bCapPeak == bPeakMode &&
+			arrCapVRes[0] == (int)Settings.CH1.Resolution && arrCapPos[0] == Settings.CH1.u16Position &&
+			arrCapVRes[1] == (int)Settings.CH2.Resolution && arrCapPos[1] == Settings.CH2.u16Position;
+		int nOldValid = nValid;
 		_Captured();
 		uint8_t* p = memory;
 		int nCap = _CaptureLen();
@@ -266,12 +312,32 @@ namespace Sampler
 				nValid = nLength;
 			return;
 		}
+		bool bFresh = bPartial && bSynced && BIOS::ADC::GetPointer() < BIOS::ADC::NumSamples;
+		int nFresh = nCap;
 		for (int i=0; i<nCap; i++, p += BytesPerSample)
 		{
 			uint32_t value = BIOS::ADC::Get();
+			if ( bFresh && nFresh == nCap && i > 0 && ( value & StatusEmpty ) )
+				nFresh = i;
 			if ( value == BIOS::ADC::NoData && nValid == nCap )
 				nValid = i;
-			_Store( p, value );
+			if ( i < nFresh )
+				_Store( p, value );
+		}
+		if ( bPartial )
+		{
+			// the read pointer back where it was: the next copy reads the
+			// same samples again (4096 words in all)
+			for ( int i = nCap; i < BIOS::ADC::NumSamples; i++ )
+				BIOS::ADC::Get();
+		}
+		if ( nFresh < nCap )
+		{
+			// the older samples of the screen when they were taken with the
+			// same settings, nothing otherwise
+			int n = bSame && nOldValid > nFresh ? nOldValid : nFresh;
+			if ( n < nValid )
+				nValid = n;
 		}
 		nValidAll = nValid;
 		if ( nValid > nLength )

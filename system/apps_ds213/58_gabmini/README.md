@@ -1,7 +1,9 @@
-# gabmini (58gmin03.elf): oscilloscope + generator for the DS203 / DS213
+# gabmini (miniosc.elf): oscilloscope + generator for the DS203 / DS213
 
 Keys: F1 run / stop, F2 back, F3 automatic setup (oscilloscope tabs), F4 enter.
-F2 on the Input menu: the full screen; F2 held for a second: exit.
+F2 on the Input menu: the full screen (T-Y, FFT, X-Y); F2 held for a second:
+exit, from any window. A short F2 on the tool bar does nothing (it used to
+close the application).
 
 ## Full screen
 
@@ -22,16 +24,37 @@ is the triangle at the top.
 |---|---|
 | F1 | run / stop, as always |
 | F3 | automatic setup, as in the menus |
-| F4 | the other channel that is on |
+| F4 | the other channel that is on (FFT: the spectrum of the other channel) |
 | `-` / `+` | time per division, shorter / longer |
 | `<` / `>` | V/div of the active channel, smaller / larger |
 | F2 | back to the menu (the same item is focused) |
 | F2 held for 1 s | exit the application (from the menus as well) |
 
-The F2 key repeats while it is held, a repeat is not a new press, so two
-presses closer than 0.5 s count as one. The full screen is for the T-Y
-picture: with FFT or X-Y on, F2 does not open it. The persistence history
-(the phosphor) is kept for 300 x 200 and is off in the full screen.
+Whether F2 is still held is read from the key mask of the OS (its timer
+interrupt scans the keys), not from the timing of the key repeats: the long
+press works also when the program is busy (FFT, slow time bases), and two
+short presses are two presses. The repeats of a held F2 are ignored.
+
+FFT and X-Y have the full screen as well: FFT on 320 x 240 (32 columns per
+division, the frequency per division at the bottom), X-Y in a square of
+240 x 240 with the label of the channel. (Before, F2 on the Input menu
+with FFT or X-Y on moved the focus from the menu to the tool bar.) The
+persistence history of T-Y (the phosphor) is kept for 300 x 200 and is off
+in the full screen.
+
+## Slow time bases: no old samples with new settings
+
+A new time base, V/div or position while the acquisition runs clears the
+picture: the stored samples were taken with the old settings (stopped,
+they are converted to the new ones). Auto without a trigger shows the
+buffer before the FPGA filled it; the write pointer of the FPGA is not
+reset by a restart, so the old reading from address 0 mixed new samples
+with older ones, also with samples of the previous time base or V/div. At
+time bases of 500 us/div and slower the restart reads the FIFO up to the
+write pointer (status Empty), the reading starts with the first new sample,
+and a copy stops where the FPGA is (Empty in the status of the word): the
+screen is drawn from the left as the samples come, the rest of the screen
+keeps the previous sweep only when it was taken with the same settings.
 
 ## Oscilloscope tabs
 

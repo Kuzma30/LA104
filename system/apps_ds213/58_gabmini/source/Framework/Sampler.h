@@ -35,8 +35,15 @@ namespace Sampler
 	uint8_t* HistoryArea(int& nBytes);
 
 	// bNew: a new acquisition, false when the same (unfinished) acquisition
-	// is read again
-	void Copy(bool bNew = true);
+	// is read again; bPartial: the FPGA has not filled the buffer (Auto
+	// without a trigger): only the samples up to its write pointer are new
+	void Copy(bool bNew = true, bool bPartial = false);
+	// restart of the acquisition; at slow time bases the reading is moved to
+	// the write pointer, so an unfinished buffer has only new samples
+	void Restart();
+	// the stored samples are no longer valid (time base / V/div changed while
+	// the acquisition runs): nothing is shown until new samples come
+	void Discard();
 	// sample in the BIOS::ADC::TSample layout, NoData after the valid part
 	BIOS::ADC::TSample::SampleType GetAt(int);
 	// moves the level crossing nearest to the trigger position (edge trigger

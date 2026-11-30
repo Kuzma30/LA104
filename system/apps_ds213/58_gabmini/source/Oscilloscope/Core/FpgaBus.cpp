@@ -76,6 +76,22 @@ namespace FpgaBus
         return true;
     }
 
+    bool SkipToWrite()
+    {
+        for ( int i = 0; i < 4096; i++ )
+        {
+            uint16_t nStatus = Status();
+            if ( nStatus & StEmpty )
+                return true;
+            if ( nStatus & StStart )
+                return false;
+            Reg(GPIOC_BSRR) = H_L;
+            _Sync();
+            (void)Bus();
+        }
+        return false;
+    }
+
     uint16_t ReadSelected(uint8_t nSelect)
     {
         SetParam( 5, nSelect );
@@ -116,6 +132,7 @@ namespace FpgaBus
     void SetParam(uint8_t, uint8_t) {}
     void SetDepth(int) {}
     uint16_t Status() { return 0; }
+    bool SkipToWrite() { return false; }
     bool ReadSample(uint32_t&) { return false; }
     uint16_t ReadSelected(uint8_t) { return 0; }
 #endif
