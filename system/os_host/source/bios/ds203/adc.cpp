@@ -127,9 +127,13 @@ namespace BIOS
       volatile uint32_t* const gpiocBrr = (volatile uint32_t*)(0x40011000 + 0x14);
       volatile uint32_t* const gpiocBsrr = (volatile uint32_t*)(0x40011000 + 0x10);
       volatile uint16_t* const fifo = (volatile uint16_t*)0x64000000;
+      // dsb: the H_L pin is set (APB2) before the FSMC read of the FPGA, else
+      // the read may see the previous level (status instead of data)
       *gpiocBrr = 0x20;
+      __asm volatile ("dsb" ::: "memory");
       uint32_t high = *fifo;
       *gpiocBsrr = 0x20;
+      __asm volatile ("dsb" ::: "memory");
       uint32_t low = *fifo;
       return (high << 16) + low;
     }
@@ -243,12 +247,23 @@ namespace BIOS
 	void* pValue = (void*)&timePerDiv;
 	int nI = _binary_search( (uint32_t*)pArray, *(uint32_t*)pValue, 0, (int)COUNT(arrTime)-1 );
 
-	_ASSERT( nI >= 0 || nI < (int)COUNT(arrPsc) );
-	if ( nI == -1 )
+	if ( nI < 0 )
 	{
-		_ASSERT(0);
-		return;
+		// not one of the values of the table (a computed value): the
+		// nearest one instead of stopping the OS on an assertion
+		float fBest = 1e30f;
+		for ( int i = 0; i < (int)COUNT(arrTime); i++ )
+		{
+			float d = timePerDiv > arrTime[i] ? timePerDiv / arrTime[i] : arrTime[i] / timePerDiv;
+			if ( d < fBest )
+			{
+				fBest = d;
+				nI = i;
+			}
+		}
+		timePerDiv = arrTime[nI];
 	}
+	_ASSERT( nI >= 0 && nI < (int)COUNT(arrPsc) );
 
 	gTimePerDiv = timePerDiv;
 

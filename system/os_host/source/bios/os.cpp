@@ -55,29 +55,20 @@ namespace BIOS
       g_pfnRamVectorTable[i] = handler;
     }
 
+    // DisableInterrupts returns PRIMASK before (0: they were on), the
+    // EnableInterrupts gets it back: nested guards keep them off until the
+    // outer one ends (EnableInterrupts(0) enables them as before)
     void EnableInterrupts(uint32_t mask)
     {
-      __asm volatile ("cpsie i");
-/*
-      __asm volatile (
-      "	msr primask, %0\n"
-      :: "r" (mask) 
-      );
-*/
+      __asm volatile ("msr primask, %0" :: "r" (mask) : "memory");
     }
 
     uint32_t DisableInterrupts()
     {
-      __asm volatile ("cpsid i");
-      return 0;
-/*
       uint32_t mask;
-      __asm volatile (			   \
-      "	mrs %0, primask\n"
-      : "=r" (mask) 
-      );
+      __asm volatile ("mrs %0, primask" : "=r" (mask));
+      __asm volatile ("cpsid i" ::: "memory");
       return mask;
-*/
     }
   }
 }
