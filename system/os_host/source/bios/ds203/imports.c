@@ -253,17 +253,96 @@ uint32_t GetKeys()
 #define DISK_SECTOR_SIZE 512
 #endif
 
+// The USB disk of SYS reads and writes the SPI flash in its interrupt. When
+// it comes in the middle of a page write of the OS, the SPI commands of both
+// mix: SYS writes its page again (Clash), but the data of the PC may be
+// broken, and after 7 clashes the page of the OS is lost. The USB interrupts
+// are held for the time of one page (a few ms; the host retries / waits).
+#define NVIC_ISER0 (*((volatile uint32_t *)0xE000E100))
+#define NVIC_ICER0 (*((volatile uint32_t *)0xE000E180))
+#define USB_IRQS   ((1u << 19) | (1u << 20))    // USB_HP_CAN_TX, USB_LP_CAN_RX0
+
+static uint32_t UsbHold(void)
+{
+  uint32_t enabled = NVIC_ISER0 & USB_IRQS;
+  NVIC_ICER0 = enabled;
+  __asm volatile ("dsb\n isb" ::: "memory");
+  return enabled;
+}
+
+static void UsbRelease(uint32_t enabled)
+{
+  NVIC_ISER0 = enabled;
+}
+
+// the results of SYS (0 = ok) are returned: false = the sector was not
+// written / read (fat.cpp retries and then reports a disk error)
 bool ExtFlashSecWr(uint8_t* pBuffer, uint32_t WriteAddr)
 {
+  bool ok = true;
   for (int i = 0; i < DISK_SECTOR_SIZE; i += DISK_PAGE_SIZE)
-    __ProgDiskPage(pBuffer + i, WriteAddr + i);
-  return 1;
+  {
+    uint32_t usb = UsbHold();
+    if (__ProgDiskPage(pBuffer + i, WriteAddr + i) != 0)
+      ok = false;
+    UsbRelease(usb);
+  }
+  return ok;
 }
 
 bool ExtFlashDataRd(uint8_t* pBuffer, uint32_t ReadAddr, uint16_t Length)
 {
-  __ReadDiskData(pBuffer, ReadAddr, Length);
-  return 1;
+  uint32_t usb = UsbHold();
+  bool ok = __ReadDiskData(pBuffer, ReadAddr, Length) == 0;
+  UsbRelease(usb);
+  return ok;
+}
+
+// Battery voltage in mV: PC2 through the divider 1:2 (HW 2.6x), ADC1 channel
+// 12 against the internal reference (channel 17, 1.20 V typical), as
+// apps_ds213/common/battery.h. Above ~4.35 V the node is fed by the charger.
+#define R32(a) (*((volatile uint32_t *)(a)))
+#define ADC1_BASE_ 0x40012400
+
+static uint32_t AdcSum(int ch)
+{
+  R32(ADC1_BASE_ + 0x34) = ch;                 // SQR3
+  uint32_t sum = 0;
+  for (int n = 0; n < 16; n++)
+  {
+    R32(ADC1_BASE_ + 0x00) = 0;                // SR
+    R32(ADC1_BASE_ + 0x08) |= 1;               // ADON: start
+    for (int i = 0; i < 100000 && !(R32(ADC1_BASE_ + 0x00) & 2); i++) {}
+    sum += R32(ADC1_BASE_ + 0x4C) & 0xfff;     // DR
+  }
+  return sum;
+}
+
+static uint32_t BatteryMv(void)
+{
+  static bool init = false;
+  if (!init)
+  {
+    init = true;
+    R32(0x40021018) |= (1 << 9) | (1 << 4);    // RCC_APB2ENR: ADC1, GPIOC
+    uint32_t cfgr = R32(0x40021004);           // ADC clock <= 14 MHz: PCLK2 / 6
+    if (((cfgr >> 14) & 3) < 2)
+      R32(0x40021004) = (cfgr & ~(3u << 14)) | (2u << 14);
+    R32(0x40011000) &= ~(0xfu << 8);           // PC2 analog input
+    R32(ADC1_BASE_ + 0x04) = 0;                // CR1
+    R32(ADC1_BASE_ + 0x08) = 1 | (1u << 23);   // ADON, TSVREFE
+    for (volatile int i = 0; i < 2000; i++) {}
+    R32(ADC1_BASE_ + 0x08) |= 1 << 3;          // RSTCAL
+    for (int i = 0; i < 100000 && (R32(ADC1_BASE_ + 0x08) & (1 << 3)); i++) {}
+    R32(ADC1_BASE_ + 0x08) |= 1 << 2;          // CAL
+    for (int i = 0; i < 100000 && (R32(ADC1_BASE_ + 0x08) & (1 << 2)); i++) {}
+    R32(ADC1_BASE_ + 0x0C) |= (7u << 6) | (7u << 21);   // SMPR1: ch 12, 17 239.5 cycles
+    R32(ADC1_BASE_ + 0x2C) = 0;                // SQR1: one conversion
+  }
+  uint32_t ref = AdcSum(17), bat = AdcSum(12);
+  if (ref == 0)
+    return 0;
+  return (uint32_t)((uint64_t)bat * 1224 * 2 / ref);
 }
 
 uintptr_t GetAttribute(enum EAttribute attribute)
@@ -280,8 +359,11 @@ uintptr_t GetAttribute(enum EAttribute attribute)
     case LicenseValid: return (uintptr_t)0;
     case DisplayType: return (uintptr_t)0;
     case DiskType: return (uintptr_t)0;
-    case BatteryVoltage: return (uintptr_t)__Get(V_BATTERY, 0);
-    case Charging: return (uintptr_t)__Get(USB_POWER, 0);
+    // SYS V_BATTERY reads a conversion of ADC3 that nobody starts under this
+    // OS (and scales it wrongly): PC2 with ADC1 against the internal reference
+    case BatteryVoltage: return (uintptr_t)BatteryMv();
+    // CHARGE: the charger works, USB_POWER only says USB is connected
+    case Charging: return (uintptr_t)__Get(CHARGE, 0);
     case FlashReadRange: return (uintptr_t)0; // Uses native usb interface
     case FlashWriteRange: return (uintptr_t)0;
     case FlashAlertRange: return (uintptr_t)0;

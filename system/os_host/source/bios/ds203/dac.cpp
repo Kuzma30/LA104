@@ -88,9 +88,12 @@ namespace BIOS
     int ccr = 1;
     int samples = 1;
     int duty = 50;
+    bool square = true;     // TIM4 drives the square output (not logic high/low)
 
     void SetFrequency(int freqHz) 
     {
+		if ( freqHz < 1 )
+			freqHz = 1;
 		if ( !wave )
 		{
 			psc = 1;
@@ -103,6 +106,10 @@ namespace BIOS
 			//Settings.Gen.nPsc = nPsc - 1; ?????
 
 			//arr = (int)((CPUCLOCK) / ( psc * freqHz )) - 1;
+			// below ~4.6 Hz the table gives arr > 0xffff (it was cut to
+			// 0xffff: the frequency stayed at 4.6 Hz): a greater prescaler
+			if ( 72000000UL / (psc + 1) / freqHz > 0x10000 )
+				psc = (72000000UL + (uint32_t)freqHz * 0x10000 - 1) / ((uint32_t)freqHz * 0x10000) - 1;
 			arr = 72000000UL / (psc + 1) / freqHz - 1;
 			if (arr<2)
                           arr = 2;
@@ -129,6 +136,8 @@ namespace BIOS
     void SetDuty(int dutyPercent) 
     {
       duty = dutyPercent;
+      if (wave || !square)
+        return;             // used by the next square (it was written to TIM4 in any mode)
       ccr = arr * (100-duty) / 100;
       __Set(DIGTAL_CCR, ccr);
     }
@@ -144,7 +153,8 @@ namespace BIOS
 
     int GetDuty() 
     {
-      return ccr * 100 / arr;
+      // ccr is the low part (100-duty): the value set (was 100-duty)
+      return duty;
     }
 
     void SetMode(EMode mode, uint16_t* buffer, int length)
@@ -154,6 +164,7 @@ namespace BIOS
         case EMode::Square:
           wave = nullptr;
           samples = 0;
+          square = true;
           break;
         case EMode::Buffer:
           if (wave != buffer || length != samples)
@@ -168,12 +179,14 @@ namespace BIOS
         case EMode::LogicHigh:
           wave = nullptr;
           samples = 0;
+          square = false;
           SetLogic();
           SetLogicHigh();
         break;
         case EMode::LogicLow:
           wave = nullptr;
           samples = 0;
+          square = false;
           SetLogic();
           SetLogicLow();
         break;

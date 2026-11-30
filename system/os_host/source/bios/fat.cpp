@@ -26,8 +26,17 @@ extern "C"
   DRESULT disk_read(BYTE drv, BYTE *buff, DWORD sector, BYTE count)
   {
       if (drv != 0 || count == 0) return RES_PARERR;
-      // Operation could be interrupted by USB isr calling the same function
-      while (!ExtFlashDataRd(buff, sector * BIOS::FAT::SectorSize, count * BIOS::FAT::SectorSize));
+      // sector by sector: the length of ExtFlashDataRd has 16 bits (more
+      // than 127 sectors of 512 B wrapped to a short read). A failed read is
+      // tried again a few times (USB of the PC on the same flash), then it
+      // is a disk error instead of a loop for ever.
+      for (BYTE i = 0; i < count; i++)
+      {
+          int tries = 0;
+          while (!ExtFlashDataRd(buff + i * BIOS::FAT::SectorSize, (sector + i) * BIOS::FAT::SectorSize, BIOS::FAT::SectorSize))
+              if (++tries >= 4)
+                  return RES_ERROR;
+      }
 
       return RES_OK;
   }
@@ -36,9 +45,15 @@ extern "C"
   {
       if (drv != 0 || count == 0) return RES_PARERR;
 
-      _ASSERT(count == 1);
-      // Operation could be interrupted by USB isr calling the same function
-      while (!ExtFlashSecWr((BYTE*)buff, sector * BIOS::FAT::SectorSize));
+      // each sector (FatFs writes one at a time); a failed write is tried
+      // again a few times, then it is a disk error (was a loop for ever)
+      for (BYTE i = 0; i < count; i++)
+      {
+          int tries = 0;
+          while (!ExtFlashSecWr((BYTE*)buff + i * BIOS::FAT::SectorSize, (sector + i) * BIOS::FAT::SectorSize))
+              if (++tries >= 4)
+                  return RES_ERROR;
+      }
 
       return RES_OK;
   }
