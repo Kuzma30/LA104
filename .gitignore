@@ -14,3 +14,14 @@ system/os_platform/win32_sdl/_build/
 /tools/prerender/screenshots/
 output
 output.tar
+
+# built by the build scripts / the local tools (not sources)
+/*.patch
+/tools/elfstrip/elfstrip
+/tools/crc32/forcecrc32
+/tools/dfuload/dfuload
+/tools/dfuload/fat12tool
+/tools/dfuload/*.hex
+# symbols of the local OS / gabuino builds (build_*.sh copies them here);
+# the files already in the repository stay tracked
+/system/apps_featured/117_gabuino/symbols/*.js
