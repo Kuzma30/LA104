@@ -1,0 +1,1295 @@
+diff --git a/system/apps_ds213/66_logic/readme.md b/system/apps_ds213/66_logic/readme.md
+index eaff991..b9e3a37 100644
+--- a/system/apps_ds213/66_logic/readme.md
++++ b/system/apps_ds213/66_logic/readme.md
+@@ -54,7 +54,7 @@ changes, at the sample rate of the time base up to **72 MS/s**:
+   used for the thresholds of A and B.
+ 
+ Needs the STM32F103VE (512 KB flash, 64 KB RAM) of the DS203 HW 2.6x / 2.7x:
+-code at 0x08068000 (56 KB, then 8 KB for the compiled translation), the
++code at 0x08068000 (58 KB, then 6 KB for the compiled translation), the
+ capture (16 KB) in the RAM at 0x2000C000.
+ 
+ ## Screen and keys
+@@ -78,7 +78,7 @@ View Zoom X1 X2 UART List BMP             status        view
+ | F1 | run / stop |
+ | F2 | exit |
+ | F3 | X1 / X2: next edge of any channel; **Zoom: the data between X1 and X2 on the whole screen, again: the whole capture**; Dec: decoder setup; List: list of the frames; otherwise the whole capture |
+-| F4 | save VCD; BMP: screenshot; Dec / List: the list of the frames; **X1 / X2: X1 .. X2 on the whole screen / the whole capture** |
++| F4 | save VCD; BMP: screenshot; Dec / List: the list of the frames; **X1 / X2: X1 .. X2 on the whole screen / the whole capture**; **VCD: Left / Right chooses the whole capture (`VCD`) or only the fragment between the cursors (`VCD:X`), F4 saves it** |
+ 
+ Settings: sample rate 72 MS/s .. 30 S/s (right: faster), trigger, pretrigger,
+ thresholds of A and B (-0.5 .. 30 V; 1, 2 or 5 V/div is chosen for the
+@@ -239,6 +239,25 @@ The setup is kept in `LOGICGEN.CFG`.
+ | burst | 1 .. 1000 pulses, frequency, duty, polarity | n pulses, then idle (tests of counters, the Counter / Pulse decoders) |
+ | test of the decoder | the protocol and settings of the decoder (Dec); the interface settings (baud / bit rate, bits, parity, stop bits, polarity) are also on the page of the generator: the same values | one frame or message: UART (text "Hello DS203!" or the 4 bytes of Value, bits, parity, stop, polarity and baud rate of the decoder; auto: 115200), LIN (break, sync, PID = Value & 3F, 2 data bytes from Value, enhanced checksum), CAN (ID = Value, 29 bit when > 7FF, 4 data bytes, CRC, stuffing, ACK; auto: 125 k), 1-Wire (reset, presence, Skip ROM, function command = Value), NEC IR (address, command from Value), WS2812 (1 .. 14 LEDs: 7 test colors or Value 0xRRGGBB for all, color order of the decoder), Pulse / Counter (burst) |
+ 
++| VCD playback (`Play`) | File: the next / previous `*.VCD` of the root (Left / Right); Channel: the variable of the file; Sweep: the time scale; Run: single / cyclic; Repeats: cycles of a cyclic run, 0 = endless | one signal of a VCD file (this application, GTKWave, PulseView; scalar variables, any `$timescale`) on Wave Out; **F4** plays, any key stops (see below) |
++
++**VCD playback.** The setup page shows the number of edges and the length
++of the cycle (`412 edges 1.20ms`); `cut` when the file has more edges than
++fit (about 3900 per channel: the rest is not played). The cycle lasts from the
++first time stamp of the file to the last one, so a pause at the end of the
++file is kept. The playback is exact to the sample of 250 ns (the DMA writes at
++most 4 MS/s): the edges are rounded to the nearest sample, two edges in one
++sample cancel (a pulse shorter than 250 ns is lost; the setup line does not
++warn about it). **Sweep** is the time scale: `x10 slower` stretches the time of
++the file ten times (a capture of 24 MS/s needs at least `x6`, the next
++`x10`), `x10 faster` compresses it. Up to 1073 s of the replay time fit
++(`too long: faster sweep`). Run `single` plays the file once and holds the
++last level, `cyclic` repeats it without a gap (Repeats 0: until a key is
++pressed). While playing the screen is not updated (the table of the DMA must
++be filled in time) and the decoded frames are decoded again afterwards; if the
++playback is too slow for it the status says `underrun`. The memory of the
++decoded frames holds the edges while the setup page is open.
++
+ The line at the bottom of the generator page shows what will be generated
+ and, when the sample rate of the analyzer is too low to see it, the rate
+ needed (`rate>=922kS/s`: 8 samples per bit, per period of a burst, per
+diff --git a/system/apps_ds213/66_logic/source/app_ds203.lds b/system/apps_ds213/66_logic/source/app_ds203.lds
+index bb49286..8c92aa2 100644
+--- a/system/apps_ds213/66_logic/source/app_ds203.lds
++++ b/system/apps_ds213/66_logic/source/app_ds203.lds
+@@ -3,10 +3,11 @@ MEMORY
+   null (rwx): ORIGIN = 0x00001000, LENGTH = 4K
+   /* above the oscilloscope (0x08040000..0x08067FFF), below 67_freq: no flashing of the
+      other application when switching between them; 512 KB flash (VE) */
+-  rom (rx) : ORIGIN = 0x08068000, LENGTH = 56K
++  rom (rx) : ORIGIN = 0x08068000, LENGTH = 58K
+   /* the compiled translation (common/lang.h), written by the application
+-     (LOGIC.TXT takes about 5 KB; 12 KB at 0x08075000 before the USB decoder) */
+-  lang (r) : ORIGIN = 0x08076000, LENGTH = 8K
++     (LOGIC.TXT takes about 5.8 KB; 12 KB at 0x08075000 before the USB decoder, 8 KB
++     at 0x08076000 before the VCD playback; a flash page is 2 KB) */
++  lang (r) : ORIGIN = 0x08076800, LENGTH = 6K
+   /* as the other applications: 0x20004400.., >= 1.5 KB stack below the OS */
+   ram (rwx) : ORIGIN = 0x20004400, LENGTH = 0x6200
+   /* RAM above the OS (64 KB RAM of the STM32F103VE), zeroed by the loader */
+diff --git a/system/apps_ds213/66_logic/source/gen.h b/system/apps_ds213/66_logic/source/gen.h
+index 6484b15..f4f6cd1 100644
+--- a/system/apps_ds213/66_logic/source/gen.h
++++ b/system/apps_ds213/66_logic/source/gen.h
+@@ -11,8 +11,11 @@
+ 
+ namespace Gen
+ {
+-  enum EMode { GOff, GPulse, GSquare, GBurst, GTest, GModes };
+-  static const char* const ModeName[GModes] = { "Gen off", "Pulse", "Square", "Burst", "Test" };
++  enum EMode { GOff, GPulse, GSquare, GBurst, GTest, GVcd, GModes };
++  static const char* const ModeName[GModes] = { "Gen off", "Pulse", "Square", "Burst", "Test", "Play" };
++  // modes of one shot by the table (fired by F4 or with a capture); the square
++  // wave runs by itself, the VCD playback streams the table (vcd.h)
++  inline bool IsShot(int m) { return m == GPulse || m == GBurst || m == GTest; }
+ 
+   struct TCfg
+   {
+@@ -28,6 +31,13 @@ namespace Gen
+     uint32_t freqHz;          // square, burst
+     uint32_t count;           // burst; WS2812: LEDs
+     uint32_t value;           // test: UART bytes, LIN id / data, CAN id, 1-Wire function, NEC address / command
++    // VCD playback (appended: an older LOGICGEN.CFG has zeros here = the defaults)
++    int8_t vcdRun;            // 0 single, 1 cyclic
++    int8_t vcdChan;           // variable of the file (0 .. Vcd::MaxVars - 1)
++    int8_t vcdSweep;          // index of Vcd::SweepTab
++    int8_t vcdPad;
++    uint32_t vcdCount;        // cyclic: repeats, 0 = endless
++    char vcdFile[13];         // name of the file in the root, "" none
+   };
+   const uint32_t CfgMagic = 0x4c474e31;   // "LGN1"
+ 
+diff --git a/system/apps_ds213/66_logic/source/main.cpp b/system/apps_ds213/66_logic/source/main.cpp
+index 3dbb3a9..665fdef 100644
+--- a/system/apps_ds213/66_logic/source/main.cpp
++++ b/system/apps_ds213/66_logic/source/main.cpp
+@@ -12,7 +12,9 @@
+ //                 capture; Dec: decoder setup; List: decoded frames;
+ //                 otherwise: whole capture
+ //   F4            save VCD (BMP: screenshot, List / Dec: decoded frames,
+-//                 X1 / X2: X1..X2 on the screen / whole capture)
++//                 X1 / X2: X1..X2 on the screen / whole capture;
++//                 VCD item: the whole capture or only X1 .. X2;
++//                 Gen item: fire, in the mode Play the VCD playback)
+ //
+ // Protocol decoders (decode.h), those of the oscilloscope: UART, LIN, I2C,
+ // SPI, 1-Wire, CAN, WS2812, NEC IR, PS/2, pulses, counter, encoder on any
+@@ -25,6 +27,7 @@
+ #include "la.h"
+ #include "decode.h"
+ #include "gen.h"
++#include "vcd.h"
+ #include "../../65_minical/source/calib.h"
+ #include "../../common/lang.h"
+ #include "../../common/system.h"
+@@ -73,7 +76,7 @@ namespace
+ 
+   // ------------------------------------------------------------ decoders
+   enum { MaxFrames = 1024 };
+-  Dec::TFrame gFrames[MaxFrames];
++  alignas(8) Dec::TFrame gFrames[MaxFrames];
+   int gFrameN = 0;
+   Dec::TStats gStats;
+   bool gFrameOvf = false;
+@@ -86,6 +89,7 @@ namespace
+   // generator (Wave Out): defined with the generator setup
+   extern Gen::TCfg gc;
+   bool gSqOn = false;                   // square wave running
++  bool gVcdPart = false;                // VCD item: only X1 .. X2 (else the whole capture)
+   uint32_t gFireAt = 0;                 // tick of the automatic shot (0: none)
+ 
+   // protocol trigger: the capture matched (gTrig is the frame), retries
+@@ -150,7 +154,7 @@ namespace
+   bool gZoomX = false;                  // the view is X1 .. X2 (Zoom F3 again: all)
+   uint32_t cur[2] = { 0, 0 };           // cursors, samples
+ 
+-  enum { ItRate, ItTrig, ItPre, ItThrA, ItThrB, ItMode, ItLanes, ItView, ItZoom, ItX1, ItX2, ItDec, ItList, ItGen, ItBmp, Items };
++  enum { ItRate, ItTrig, ItPre, ItThrA, ItThrB, ItMode, ItLanes, ItView, ItZoom, ItX1, ItX2, ItDec, ItList, ItGen, ItVcd, ItBmp, Items };
+   int nItem = ItView;
+ 
+   enum { Idle, Waiting, Filling } eRun = Idle;
+@@ -322,7 +326,7 @@ namespace
+     else
+       p = Put(p, nameTrig[nTrig]);
+     // the generator is working or fires with every capture
+-    if (gSqOn || (gc.autoFire && gc.mode != Gen::GOff && gc.mode != Gen::GSquare))
++    if (gSqOn || (gc.autoFire && Gen::IsShot(gc.mode)))
+     {
+       strcpy(p, " +Gen");
+       p += 5;
+@@ -723,6 +727,7 @@ namespace
+       case ItDec: strcpy(p, Dec::ProtoName[(int)dc.proto]); break;
+       case ItList: Put(p, "List"); break;
+       case ItGen: strcpy(p, gc.mode == Gen::GSquare && gSqOn ? Lang::T("Sq ON") : TrCtx("gen", Gen::ModeName[(int)gc.mode])); break;
++      case ItVcd: Put(p, gVcdPart ? "VCD:X" : "VCD"); break;
+       case ItBmp: Put(p, "BMP"); break;
+     }
+   }
+@@ -927,7 +932,7 @@ namespace
+     // the shot of the generator when the trigger is armed: after the
+     // pretrigger words or the arm time, whichever comes first (a quiet line)
+     gFireAt = 0;
+-    if (gc.autoFire && gc.mode != Gen::GOff && gc.mode != Gen::GSquare)
++    if (gc.autoFire && Gen::IsShot(gc.mode))
+     {
+       uint32_t ms = (uint32_t)((float)arm * 1024.0f * 1000.0f / rate) + 3;
+       gFireAt = SYS::GetTick() + ms;
+@@ -1142,16 +1147,32 @@ namespace
+     return FAT::Close(len) == FAT::EOk && w.ok;
+   }
+ 
+-  // Value Change Dump: time in ps, the trigger at 0 ns is marked by $comment
+-  void SaveVcd()
++  // Value Change Dump: time in ps, the trigger is marked by $comment. part:
++  // only the fragment X1 .. X2 (cursors), its start is the time 0 of the file
++  // (the state of the lanes at X1 is written there, the edges up to X2 and an
++  // end mark at X2 follow); else the whole capture
++  void SaveVcd(bool part = false)
+   {
+     if (!gHave) { Status(clrWarn, "no capture"); return; }
++    uint32_t t0 = 0, t1 = gEnd;
++    if (part)
++    {
++      t0 = cur[0] < cur[1] ? cur[0] : cur[1];
++      t1 = cur[0] < cur[1] ? cur[1] : cur[0];
++      if (t1 > gEnd) t1 = gEnd;
++      if (t1 <= t0) { Status(clrWarn, "X1 = X2"); return; }
++    }
+     char name[16];
+     if (!OpenNew(name, "LA", "VCD")) { Status(clrTrig, "file error"); return; }
+     TWriter w;
+     uint64_t ps = (uint64_t)(1e12f / gRate + 0.5f);
+-    w.Str("$comment LA104 logic analyzer, DS203 $end\n$comment trigger at #");
+-    w.U64(ps * gTrig);
++    w.Str("$comment LA104 logic analyzer, DS203 $end\n$comment ");
++    if (part) w.Str("fragment X1 .. X2, ");
++    w.Str("trigger at #");
++    // the file starts at t0: the trigger may be before it (a signed number in a comment)
++    int64_t trel = (int64_t)gTrig - (int64_t)t0;
++    if (trel < 0) { w.Put('-'); trel = -trel; }
++    w.U64(ps * (uint64_t)trel);
+     w.Str(" $end\n$timescale 1ps $end\n$scope module la $end\n");
+     const char ids[4] = { '!', '"', '#', '$' };
+     for (int l = 0; l < 4; l++)
+@@ -1159,11 +1180,17 @@ namespace
+       w.Str("$var wire 1 "); w.Put(ids[l]); w.Put(' '); w.Str(nameLane[l]); w.Str(" $end\n");
+     }
+     w.Str("$upscope $end\n$enddefinitions $end\n");
++    // the first event is the state at t0 (the event that holds sample t0)
++    int i0 = La::Find(gEv, gEvents, t0);
+     int last = -1;
+-    for (int i = 0; i < gEvents && w.ok; i++)
++    uint32_t lastRel = 0;
++    for (int i = i0; i < gEvents && w.ok; i++)
+     {
++      uint32_t t = La::Time(gEv[i]);
++      if (i > i0 && t > t1) break;
++      uint32_t rel = i == i0 ? 0 : t - t0;
+       int s = La::State(gEv[i]);
+-      w.Put('#'); w.U64(ps * La::Time(gEv[i])); w.Put('\n');
++      w.Put('#'); w.U64(ps * rel); w.Put('\n');
+       for (int l = 0; l < 4; l++)
+       {
+         int b = bitLane[l];
+@@ -1173,8 +1200,12 @@ namespace
+         }
+       }
+       last = s;
++      lastRel = rel;
++    }
++    if (lastRel != t1 - t0 || last < 0)
++    {
++      w.Put('#'); w.U64(ps * (uint64_t)(t1 - t0)); w.Put('\n');
+     }
+-    w.Put('#'); w.U64(ps * gEnd); w.Put('\n');
+     bool ok = Finish(w);
+     char s[40];
+     strcpy(s, ok ? name : "save error");
+@@ -1334,7 +1365,8 @@ namespace
+   }
+ 
+   // ------------------------------------------------------------ decoder setup page
+-  enum { PkProto, PkLane, PkLaneOpt, PkNum, PkList, PkCond, PkHex, PkDec, PkHead };
++  enum { PkProto, PkLane, PkLaneOpt, PkNum, PkList, PkCond, PkHex, PkDec, PkHead, PkVcdFile, PkVcdChan };
++  void VcdParamText(int kind, char* s);
+   struct TParam
+   {
+     const char* name;
+@@ -1453,6 +1485,7 @@ namespace
+   void ParamText(const TParam& q, char* s)
+   {
+     if (q.kind == PkHead) { s[0] = 0; return; }
++    if (q.kind == PkVcdFile || q.kind == PkVcdChan) { VcdParamText(q.kind, s); return; }
+     if (q.kind == PkHex) { strcpy(s, "0x"); char* p = s + 2; for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[(*q.v32 >> (i * 4)) & 15]; *p = 0; return; }
+     if (q.kind == PkDec)
+     {
+@@ -1478,9 +1511,12 @@ namespace
+   // ------------------------------------------------------------ generator setup
+   Gen::TCfg gc;
+   const char* const GenFile = "LOGICGEN.CFG";
+-  const char* const lstGenMode[] = { "off", "single pulse", "square wave", "burst", "test of the decoder" };
++  const char* const lstGenMode[] = { "off", "single pulse", "square wave", "burst", "test of the decoder", "VCD playback" };
++  const char* const lstVcdRun[] = { "single", "cyclic" };
+   const char* const lstPol[] = { "active high", "active low" };
+ 
++  void VcdPrepare();
++
+   int GenParams(TParam* p)
+   {
+     int n = 0;
+@@ -1549,7 +1585,16 @@ namespace
+         }
+         break;
+     }
+-    if (gc.mode != Gen::GOff && gc.mode != Gen::GSquare)
++    if (gc.mode == Gen::GVcd)
++    {
++      VcdPrepare();
++      add("File", PkVcdFile, nullptr, 0, 0);
++      add("Channel", PkVcdChan, &gc.vcdChan, 0, Vcd::MaxVars - 1);
++      add("Sweep", PkList, &gc.vcdSweep, 0, Vcd::Sweeps - 1, Vcd::SweepName);
++      add("Run", PkList, &gc.vcdRun, 0, 1, lstVcdRun);
++      if (gc.vcdRun) add32("Repeats 0=endless", PkDec, &gc.vcdCount);
++    }
++    if (Gen::IsShot(gc.mode))
+       add("With capture", PkList, &gc.autoFire, 0, 1, lstOnOff);
+     return n;
+   }
+@@ -1558,6 +1603,148 @@ namespace
+ 
+   bool GenBusy();
+ 
++  // ------------------------------------------------------------ VCD playback: file, scan
++  // the work area: the memory of the decoded frames (16 KB). It is not needed
++  // while the setup page of the generator is open or a playback runs; the
++  // frames are decoded again afterwards (SetupPage, VcdPlay).
++  struct TVcdWork
++  {
++    Vcd::TScan scan;                  // the header and the edges of the signal
++    char file[13];
++    int8_t chan, sweep, state;        // the scan is of this file / channel / sweep: 0 none, 1 ok, 2 error
++    const char* err;
++  };
++  static_assert(sizeof(TVcdWork) < 2048, "the work area of the VCD playback");
++  const uint32_t VcdHdr = (sizeof(TVcdWork) + 7) & ~7u;
++  TVcdWork& VcdWork() { return *(TVcdWork*)gFrames; }
++  uint32_t* VcdEdges() { return (uint32_t*)((uint8_t*)gFrames + VcdHdr); }
++  uint32_t VcdCap() { return (uint32_t)(sizeof(gFrames) - VcdHdr) / 4; }
++  bool gVcdWorkOk = false;              // gFrames holds the scan of the setup page
++  bool gSetupOpen = false;              // the setup page is open (SetupPage)
++
++  // the files *.VCD of the root: their number; the name of entry want (>= 0)
++  // is copied to name, *curIdx: the index of the file cur
++  int VcdList(int want, char* name, const char* cur, int* curIdx)
++  {
++    char path[2] = "";
++    int n = 0;
++    if (curIdx) *curIdx = -1;
++    if (FAT::OpenDir(path) != FAT::EOk)
++      return 0;
++    FAT::TFindFile f;
++    while (FAT::FindNext(&f) == FAT::EOk)
++    {
++      if ((f.nAtrib & FAT::EDirectory) || !Vcd::IsVcdName(f.strName))
++        continue;
++      if (n == want && name) strcpy(name, f.strName);
++      if (cur && curIdx && Vcd::Eq(cur, f.strName)) *curIdx = n;
++      n++;
++    }
++    return n;
++  }
++
++  // the next / previous file of the root
++  void VcdStepFile(int d)
++  {
++    int ci = -1;
++    int n = VcdList(-1, nullptr, gc.vcdFile, &ci);
++    if (!n) { gc.vcdFile[0] = 0; return; }
++    int i = ci < 0 ? (d > 0 ? 0 : n - 1) : (ci + d + n) % n;
++    VcdList(i, gc.vcdFile, nullptr, nullptr);
++    gc.vcdChan = 0;
++  }
++
++  // the whole file through the scan; false: the file cannot be read
++  bool VcdReadFile(const char* name, Vcd::TScan& sc)
++  {
++    if (FAT::Open(name, FAT::IoRead) != FAT::EOk)
++      return false;
++    uint32_t size = FAT::GetFileSize(), done = 0;
++    bool ok = true;
++    while (done < size)
++    {
++      if (FAT::Read(gSector) != FAT::EOk) { ok = false; break; }
++      uint32_t n = size - done < 512 ? size - done : 512;
++      Vcd::ScanFeed(sc, gSector, (int)n);
++      done += n;
++    }
++    FAT::Close();
++    Vcd::ScanEnd(sc);
++    return ok;
++  }
++
++  // the file through the scan: the edges of the channel in the work area;
++  // nullptr, or why not
++  const char* VcdLoad(Vcd::TScan& sc)
++  {
++    Vcd::ScanStart(sc, gc.vcdChan, VcdEdges(), VcdCap(), gc.vcdSweep);
++    if (!VcdReadFile(gc.vcdFile, sc)) return "file error";
++    if (!sc.p.nVars) return "no signals in the file";
++    if (gc.vcdChan >= sc.p.nVars) { gc.vcdChan = 0; return VcdLoad(sc); }
++    if (sc.bad) return "too long: faster sweep";
++    return sc.ok ? nullptr : "no edges in the channel";
++  }
++
++  // for the setup page (once per file / channel / sweep): the variables of
++  // the file and the length of the signal
++  void VcdEnsureScan()
++  {
++    TVcdWork& w = VcdWork();
++    if (!gVcdWorkOk) { memset(&w, 0, sizeof(w)); gVcdWorkOk = true; }
++    if (w.state && w.chan == gc.vcdChan && w.sweep == gc.vcdSweep && Vcd::Eq(w.file, gc.vcdFile))
++      return;
++    strcpy(w.file, gc.vcdFile);
++    w.chan = gc.vcdChan;
++    w.sweep = gc.vcdSweep;
++    w.state = 2;
++    w.err = "no VCD file: Left / Right on File";
++    if (!gc.vcdFile[0]) return;
++    Bar(0, H - 34, W, H, clrBar);
++    Text(4, H - 33, clrWarn, RGBTRANS, "reading the file...");
++    w.err = VcdLoad(w.scan);
++    w.chan = gc.vcdChan;
++    if (!w.err) w.state = 1;
++  }
++
++  void VcdPrepare()
++  {
++    if (gSetupOpen) VcdEnsureScan();
++  }
++
++  void VcdParamText(int kind, char* s)
++  {
++    if (kind == PkVcdFile)
++    {
++      strcpy(s, gc.vcdFile[0] ? gc.vcdFile : "-");
++      return;
++    }
++    s = PutU(s, gc.vcdChan + 1);
++    if (gVcdWorkOk && VcdWork().scan.p.sel == gc.vcdChan && gc.vcdChan < VcdWork().scan.p.nVars)
++    {
++      *s++ = ' ';
++      strcpy(s, VcdWork().scan.p.vars[(int)gc.vcdChan].name);
++    }
++  }
++
++  // the line under the setup page / the status line
++  void VcdInfo(char* s)
++  {
++    *s = 0;
++    if (!gc.vcdFile[0]) { Put(s, "no VCD file: Left / Right on File"); return; }
++    if (!(gSetupOpen && gVcdWorkOk))
++    {
++      strcpy(s, gc.vcdFile);
++      return;
++    }
++    VcdEnsureScan();
++    TVcdWork& w = VcdWork();
++    if (w.state != 1) { Put(s, w.err ? w.err : "?"); return; }
++    char* p = PutU(s, w.scan.n);
++    p = Put(p, " edges ");
++    p = PutSI(p, (float)w.scan.total * 250e-9f, "s");
++    if (w.scan.trunc) Put(p, " cut");
++  }
++
+   void SeqInfo(const Gen::TSeq& q, char* s)
+   {
+     char* p = s;
+@@ -1602,6 +1789,9 @@ namespace
+         strcpy(p, " (TIM4)");
+         return;
+       }
++      case Gen::GVcd:
++        VcdInfo(s);
++        return;
+       default:
+       {
+         // the table is in use while a shot runs
+@@ -1649,6 +1839,7 @@ namespace
+ #endif
+   enum : uint32_t {
+     RCC_AHBENR = 0x40021014, RCC_APB1ENR = 0x4002101C,
++    DMA2_ISR = 0x40020400, DMA2_IFCR = 0x40020404, GPIOB_ODR = 0x40010C0C,
+     DMA2_CCR4 = 0x40020444, DMA2_CNDTR4 = 0x40020448, DMA2_CPAR4 = 0x4002044C, DMA2_CMAR4 = 0x40020450,
+     TIM7_CR1 = 0x40001400, TIM7_DIER = 0x4000140C, TIM7_SR = 0x40001410, TIM7_EGR = 0x40001414,
+     TIM7_CNT = 0x40001424, TIM7_PSC = 0x40001428, TIM7_ARR = 0x4000142C,
+@@ -1707,35 +1898,23 @@ namespace
+     return true;
+   }
+ 
+-  // one shot: the table to GPIOB_BSRR by DMA2 channel 4, paced by TIM7;
+-  // s: what was generated or why not
+-  bool GenFire(char* s)
++  // the table gGenTab (n words) to GPIOB_BSRR by DMA2 channel 4, paced by TIM7
++  // (div ticks of 72 MHz per word), once or circular (circ = 0x20). PB6 is an
++  // output at the idle level (the end of the table) and the first level is
++  // set right before the timer starts
++  void GenStart(uint32_t n, uint32_t div, uint32_t circ, int idle, int first)
+   {
+-    Gen::TSeq q;
+-    if (gc.mode == Gen::GOff || gc.mode == Gen::GSquare)
+-    {
+-      strcpy(s, "no shot in this mode");
+-      return false;
+-    }
+-    if (!Gen::Build(gc, dc, gGenTab, q))
+-    {
+-      strcpy(s, q.err);
+-      return false;
+-    }
+-    for (int i = 0; i < q.n; i++)
+-      gGenTab[i] = gGenTab[i] ? Pb6Set : Pb6Reset;
+     gSqOn = false;
+-    // PB6 an output at the idle level (the end of the table); the first level
+-    // (a pulse: the active one) is set right before the timer starts
+-    GenLevel(gGenTab[q.n - 1] == Pb6Set ? 1 : 0);
++    GenLevel(idle);
+     Reg(RCC_AHBENR) |= 2;               // DMA2
+     Reg(RCC_APB1ENR) |= 0x20;           // TIM7
+     Reg(DMA2_CPAR4) = GPIOB_BSRR;
+     Reg(DMA2_CMAR4) = (uint32_t)(uintptr_t)gGenTab;
+-    Reg(DMA2_CNDTR4) = q.n;
++    Reg(DMA2_CNDTR4) = n;
++    Reg(DMA2_IFCR) = 0xF000;
+     // priority very high, 32 bit to 32 bit, memory increment, to the peripheral
+-    Reg(DMA2_CCR4) = 0x3A90;
+-    uint32_t psc = (q.div - 1) / 65536 + 1, arr = (q.div + psc / 2) / psc;
++    Reg(DMA2_CCR4) = 0x3A90 | circ;
++    uint32_t psc = (div - 1) / 65536 + 1, arr = (div + psc / 2) / psc;
+     Reg(TIM7_CR1) = 0x84;               // stopped, update request only by overflow
+     Reg(TIM7_PSC) = psc - 1;
+     Reg(TIM7_ARR) = arr - 1;
+@@ -1744,12 +1923,125 @@ namespace
+     Reg(TIM7_SR) = 0;
+     Reg(TIM7_DIER) |= 0x100;            // DMA request on update
+     Reg(DMA2_CCR4) |= 1;
+-    Reg(GPIOB_BSRR) = q.first ? Pb6Set : Pb6Reset;
++    Reg(GPIOB_BSRR) = first ? Pb6Set : Pb6Reset;
+     Reg(TIM7_CR1) = 0x85;
++  }
++
++  // one shot; s: what was generated or why not
++  bool GenFire(char* s)
++  {
++    Gen::TSeq q;
++    if (!Gen::IsShot(gc.mode))
++    {
++      strcpy(s, "no shot in this mode");
++      return false;
++    }
++    if (!Gen::Build(gc, dc, gGenTab, q))
++    {
++      strcpy(s, q.err);
++      return false;
++    }
++    for (int i = 0; i < q.n; i++)
++      gGenTab[i] = gGenTab[i] ? Pb6Set : Pb6Reset;
++    GenStart(q.n, q.div, 0, gGenTab[q.n - 1] == Pb6Set ? 1 : 0, q.first);
+     SeqInfo(q, s);
+     return true;
+   }
+ 
++  // ------------------------------------------------------------ VCD playback
++  // One signal of a VCD file on Wave Out. The edges are converted to the
++  // numbers of the samples of one cycle (vcd.h); the table of the DMA (gGenTab,
++  // 1024 levels, circular) is filled half by half from them: DMA2 channel 4
++  // writes it to GPIOB_BSRR paced by TIM7 (as a shot of the generator), the
++  // flags half transfer / transfer complete of the channel say which half is
++  // free again. The whole screen belongs to the playback (no drawing: the
++  // halves must be filled in time); any key stops. The frames (their memory
++  // holds the edges) are decoded again at the end.
++  bool VcdPlay(char* msg)
++  {
++    const uint32_t HT = 1u << 14, TC = 1u << 13;        // DMA2 channel 4: ISR / IFCR bits
++    if (!gc.vcdFile[0]) { Put(msg, "no VCD file: F3"); return false; }
++    gFrameN = 0;
++    gVcdWorkOk = false;                 // gFrames are the work area now
++    TVcdWork& w = VcdWork();
++    memset(&w, 0, sizeof(w));
++    Text(4, MenuY, clrWarn, RGBTRANS, "reading the file...");
++
++    const char* err = VcdLoad(w.scan);
++    if (err)
++    {
++      LCD::Clear(clrBack);
++      RunDecoder();
++      DrawAll();
++      Put(msg, err);
++      return false;
++    }
++    int lv0 = w.scan.lv0;
++    int lvEnd = Vcd::LevelEnd(w.scan);
++
++    LCD::Clear(clrBack);
++    Text(8, 20, clrText, RGBTRANS, "VCD playback, any key: stop");
++    Text(8, 50, clrDim, RGBTRANS, gc.vcdFile);
++
++    // the table: both halves, then the hardware as a shot of the generator
++    uint32_t cycles = gc.vcdRun ? gc.vcdCount : 1;
++    Vcd::TStream st;
++    st.Init(VcdEdges(), w.scan.n, w.scan.total, lv0, cycles);
++    int stopAfter = -1;                 // flags of the DMA left until all data is out
++    Vcd::Fill(st, gGenTab, 512, Pb6Set, Pb6Reset);
++    if (st.done) stopAfter = 1;
++    Vcd::Fill(st, gGenTab + 512, 512, Pb6Set, Pb6Reset);
++    if (st.done && stopAfter < 0) stopAfter = 2;
++
++    GenStart(1024, Vcd::Div, 0x20, lv0, lv0);
++
++    uint32_t t0 = SYS::GetTick(), lastTick = t0;
++    bool stopped = false, under = false, byKey = false;
++    while (!stopped)
++    {
++      uint32_t isr = Reg(DMA2_ISR);
++      if (isr & (HT | TC))
++      {
++        if ((isr & HT) && (isr & TC)) under = true;     // a half was missed
++        for (int h = 0; h < 2 && !stopped; h++)
++        {
++          uint32_t flag = h ? TC : HT;
++          if (!(isr & flag)) continue;
++          Reg(DMA2_IFCR) = flag;
++          if (stopAfter > 0 && --stopAfter == 0) { stopped = true; break; }
++          Vcd::Fill(st, gGenTab + h * 512, 512, Pb6Set, Pb6Reset);
++          if (st.done && stopAfter < 0) stopAfter = 2;
++        }
++        continue;
++      }
++      uint32_t now = SYS::GetTick();
++      if (now == lastTick)
++        continue;
++      lastTick = now;
++      // a key (not in the first 300 ms: the F4 that started it)
++      if (now - t0 > 300 && KEY::GetKey() != KEY::None)
++        stopped = byKey = true;
++    }
++    // the level where the signal stopped
++    int level = byKey ? (int)((Reg(GPIOB_ODR) >> 6) & 1) : lvEnd;
++    uint32_t played = st.cyc;
++    GenLevel(level);
++
++    LCD::Clear(clrBack);
++    RunDecoder();
++    DrawAll();
++    char* p = msg;
++    if (under) p = Put(p, "underrun: slower sweep");
++    else if (byKey) p = Put(p, "stopped");
++    else
++    {
++      p = Put(p, "played ");
++      p = PutU(p, played);
++      p = Put(p, " x");
++    }
++    return !under;
++  }
++
+   // every setting in its range (a damaged LOGICDEC.CFG / LOGICGEN.CFG or
+   // RAM must not lead to a table index out of range); true: repaired
+   bool Sanitize()
+@@ -1777,6 +2069,10 @@ namespace
+     if (dc.tNth < 1 || dc.tNth > 99) { dc.tNth = 1; fixed = true; }
+     cl(gc.mode, 0, Gen::GModes - 1, 0); cl(gc.pol, 0, 1, 0); cl(gc.autoFire, 0, 1, 0);
+     cl(gc.payload, 0, 1, 0); cl(gc.duty, 1, 99, 50);
++    cl(gc.vcdRun, 0, 1, 0); cl(gc.vcdChan, 0, Vcd::MaxVars - 1, 0); cl(gc.vcdSweep, 0, Vcd::Sweeps - 1, 0);
++    if (gc.vcdCount > 99999999) { gc.vcdCount = 0; fixed = true; }
++    gc.vcdFile[12] = 0;
++    if (gc.vcdFile[0] && !Vcd::IsVcdName(gc.vcdFile)) { gc.vcdFile[0] = 0; fixed = true; }
+     return fixed;
+   }
+ 
+@@ -1845,6 +2141,8 @@ namespace
+   void SetupPage(int page)
+   {
+     gPage = page;
++    gSetupOpen = true;
++    gVcdWorkOk = false;
+     Dec::TCfg old = dc;
+     Gen::TCfg oldGen = gc;
+     int sel = 0, top = 0;
+@@ -1881,6 +2179,13 @@ namespace
+           *q.v32 = *q.v32 - ((*q.v32 / step) % base) * step + digit * step;
+           if (q.kind == PkDec && *q.v32 > 99999999) *q.v32 = 99999999;
+         }
++        else if (q.kind == PkVcdFile)
++          VcdStepFile(d);
++        else if (q.kind == PkVcdChan)
++        {
++          int nv = gVcdWorkOk ? VcdWork().scan.p.nVars : 0;
++          if (nv > 1) gc.vcdChan = (int8_t)((gc.vcdChan + d + nv) % nv);
++        }
+         else if (q.kind == PkNum && q.lo == 1 && q.hi == 99)
+         {
+           int v = *(uint8_t*)q.v + d;
+@@ -1901,6 +2206,9 @@ namespace
+       if (top > 0 && p[top - 1].kind == PkHead && sel == top) top--;   // keep the heading
+       DrawSetup(sel, top);
+     }
++    // the work area of the VCD playback (the frames) is free again
++    gSetupOpen = false;
++    gVcdWorkOk = false;
+     if (memcmp(&old, &dc, sizeof(dc)) != 0)
+       SaveDecoder();
+     if (memcmp(&oldGen, &gc, sizeof(gc)) != 0)
+@@ -2122,6 +2430,10 @@ namespace
+         }
+         DrawTitle();
+         return;
++      case ItVcd:
++        gVcdPart = !gVcdPart;
++        Status(clrText, gVcdPart ? "F4: only X1 .. X2" : "F4: whole capture");
++        break;
+       case ItDec:
+         dc.proto = (int8_t)((dc.proto + d + Dec::Protos) % Dec::Protos);
+         Status(clrText, "");
+@@ -2202,6 +2514,7 @@ namespace
+           if (gZoomX) { Fit(); DrawPlot(); Status(clrText, ""); }
+           else ZoomX1X2();
+         }
++        else if (nItem == ItVcd) SaveVcd(gVcdPart);
+         else if (nItem == ItBmp) SaveBmp();
+         else if (nItem == ItList || nItem == ItDec) { if (gHave) ListPage(); }
+         else if (nItem == ItGen)
+@@ -2214,6 +2527,13 @@ namespace
+             else strcpy(s, "frequency out of range");
+           }
+           else if (gc.mode == Gen::GOff) strcpy(s, "generator off: F3");
++          else if (gc.mode == Gen::GVcd)
++          {
++            bool ok = VcdPlay(s);
++            Status(ok ? clrOk : clrWarn, s);
++            DrawTitle();
++            break;
++          }
+           else GenFire(s);
+           Status(clrOk, s);
+           DrawTitle();
+diff --git a/system/apps_ds213/66_logic/source/vcd.h b/system/apps_ds213/66_logic/source/vcd.h
+new file mode 100644
+index 0000000..a684b3b
+--- /dev/null
++++ b/system/apps_ds213/66_logic/source/vcd.h
+@@ -0,0 +1,315 @@
++#pragma once
++// VCD playback of the logic analyzer generator (Wave Out): one signal of a
++// VCD file (GTKWave, PulseView, LA000.VCD of this application), replayed at a
++// chosen time scale (sweep), once or in a cycle. No hardware access (host
++// test: test/test_vcd.cpp).
++//
++//   1. TParser  reads the text of the file byte by byte: header ($timescale,
++//               $var) and the changes of the selected variable.
++//   2. TScan    the edges of the variable as numbers of samples of the replay
++//               (250 ns, scaled by the sweep) and the length of the cycle.
++//   3. TStream  expands the edges to the table of levels the DMA of the
++//               generator writes to GPIOB_BSRR, half a table at a time.
++
++#include <stdint.h>
++#include <string.h>
++
++namespace Vcd
++{
++  enum { MaxVars = 8, NameLen = 12, IdLen = 8 };
++
++  struct TVar { char name[NameLen]; char id[IdLen]; };
++
++  typedef void (*TEdgeFn)(void* ctx, uint64_t t, int level);   // t: ps from the start
++
++  inline bool Eq(const char* a, const char* b)
++  {
++    while (*a && *a == *b) { a++; b++; }
++    return *a == *b;
++  }
++  inline void Copy(char* d, const char* s, int max)      // max chars + the end
++  {
++    while (max-- > 0 && *s) *d++ = *s++;
++    *d = 0;
++  }
++
++  inline uint64_t ParseU(const char* s)
++  {
++    uint64_t v = 0;
++    while (*s >= '0' && *s <= '9') v = v * 10 + (uint64_t)(*s++ - '0');
++    return v;
++  }
++
++  // ------------------------------------------------------------ parser
++  struct TParser
++  {
++    enum { TokMax = 40, CmdNone = 0, CmdTs, CmdVar };
++    // header
++    uint8_t nVars;
++    TVar vars[MaxVars];
++    uint64_t unitPs;                // $timescale in ps
++    // body
++    bool inBody, haveT, wide, skipEnd, overflow;
++    uint8_t skipTok, cmd, argc, tl;
++    int8_t sel;                     // variable to follow (-1: header only)
++    int8_t level, startLevel;       // its level (-1 before the first value)
++    uint64_t tStart, tNow, tMax;    // ps
++    char ts[2][8];
++    char tok[TokMax];
++
++    void Reset(int sel_)
++    {
++      memset(this, 0, sizeof(*this));
++      unitPs = 1;
++      sel = (int8_t)sel_;
++      level = startLevel = -1;
++    }
++
++    void EndCmd()
++    {
++      if (cmd == CmdTs)
++      {
++        // "1 ns" or "1ns"
++        const char* a = ts[0];
++        uint64_t n = ParseU(a);
++        const char* u = a;
++        while (*u >= '0' && *u <= '9') u++;
++        if (!*u) u = ts[1];
++        // s ms us ns ps (fs counts as ps)
++        int e = u[0] == 's' ? 12 : u[1] != 's' ? -1 : u[0] == 'm' ? 9 : u[0] == 'u' ? 6 : u[0] == 'n' ? 3 : 0;
++        if (n == 0 || e < 0) return;
++        uint64_t b = 1;
++        for (int i = 0; i < e; i++) b *= 10;
++        unitPs = n * b;
++      }
++      else if (cmd == CmdVar)
++      {
++        if (argc >= 4 && !wide && nVars < MaxVars && vars[nVars].id[0])
++          nVars++;
++      }
++    }
++
++    void Header(const char* s)
++    {
++      // inside $var an identifier may start with '$': only $end ends the command
++      if (s[0] == '$' && (!cmd || Eq(s, "$end")))
++      {
++        if (Eq(s, "$end")) { EndCmd(); cmd = CmdNone; return; }
++        if (Eq(s, "$timescale")) { cmd = CmdTs; argc = 0; ts[0][0] = ts[1][0] = 0; }
++        else if (Eq(s, "$var"))
++        {
++          cmd = CmdVar; argc = 0; wide = false;
++          if (nVars < MaxVars) memset(&vars[nVars], 0, sizeof(TVar));
++        }
++        else
++        {
++          if (Eq(s, "$enddefinitions")) inBody = true;
++          skipEnd = true;           // $comment, $date, $version, $scope ...
++        }
++        return;
++      }
++      if (cmd == CmdTs)
++      {
++        if (argc < 2) Copy(ts[argc], s, 7);
++        argc++;
++      }
++      else if (cmd == CmdVar)
++      {
++        // type size id name [bit select]
++        if (argc == 1) wide = s[0] != '1' || s[1] != 0;
++        else if (argc == 2 && nVars < MaxVars) Copy(vars[nVars].id, s, IdLen - 1);
++        else if (argc == 3 && nVars < MaxVars) Copy(vars[nVars].name, s, NameLen - 1);
++        argc++;
++      }
++    }
++
++    void Time(uint64_t t)
++    {
++      if (!haveT) { haveT = true; tStart = t; }
++      tNow = t;
++      if (t > tMax) tMax = t;
++    }
++
++    void Body(const char* s, TEdgeFn fn, void* ctx)
++    {
++      char c = s[0];
++      if (c == '#') { Time(ParseU(s + 1) * unitPs); return; }
++      if (c == '$') { if (Eq(s, "$comment")) skipEnd = true; return; }
++      if (c == 'b' || c == 'B' || c == 'r' || c == 'R') { skipTok = 1; return; }
++      if ((c == '0' || c == '1' || c == 'x' || c == 'X' || c == 'z' || c == 'Z' || c == 'u' || c == 'U' ||
++           c == 'w' || c == 'W' || c == 'l' || c == 'L' || c == 'h' || c == 'H' || c == '-') && s[1])
++      {
++        if (sel < 0 || sel >= nVars || !Eq(s + 1, vars[sel].id)) return;
++        if (!haveT) Time(0);
++        int v = (c == '1' || c == 'h' || c == 'H') ? 1 : 0;
++        if (level < 0) { level = startLevel = (int8_t)v; return; }
++        if (v != level)
++        {
++          level = (int8_t)v;
++          if (fn) fn(ctx, tNow - tStart, v);
++        }
++      }
++    }
++
++    void Token(TEdgeFn fn, void* ctx)
++    {
++      if (skipEnd) { if (Eq(tok, "$end")) skipEnd = false; return; }
++      if (skipTok) { skipTok--; return; }
++      if (!inBody) Header(tok);
++      else Body(tok, fn, ctx);
++    }
++
++    void Put(char c, TEdgeFn fn, void* ctx)
++    {
++      if ((unsigned char)c <= ' ')
++      {
++        if (tl)
++        {
++          tok[tl] = 0;
++          if (!overflow) Token(fn, ctx);
++          tl = 0;
++          overflow = false;
++        }
++      }
++      else if (tl < TokMax - 1) tok[tl++] = c;
++      else overflow = true;
++    }
++
++    void Feed(const uint8_t* p, int n, TEdgeFn fn, void* ctx)
++    {
++      for (int i = 0; i < n; i++) Put((char)p[i], fn, ctx);
++    }
++
++    void End(TEdgeFn fn, void* ctx) { Put(' ', fn, ctx); }
++  };
++
++  // ------------------------------------------------------------ scan
++  // replay time = file time * num / den (sweep); the sample period of the
++  // replay is always 18 ticks of 72 MHz = 250 ns (the DMA writes at most 4 MHz),
++  // an edge is rounded to the nearest sample
++  struct TSweep { uint16_t num, den; };
++  const TSweep SweepTab[] = {
++    { 1, 1 }, { 2, 1 }, { 5, 1 }, { 10, 1 }, { 20, 1 }, { 50, 1 }, { 100, 1 }, { 200, 1 }, { 500, 1 },
++    { 1000, 1 }, { 1, 2 }, { 1, 5 }, { 1, 10 }, { 1, 20 }, { 1, 50 }, { 1, 100 }, { 1, 1000 } };
++  enum { Sweeps = sizeof(SweepTab) / sizeof(SweepTab[0]) };
++  const char* const SweepName[Sweeps] = {
++    "x1 (as in file)", "x2 slower", "x5 slower", "x10 slower", "x20 slower", "x50 slower", "x100 slower",
++    "x200 slower", "x500 slower", "x1000 slower", "x2 faster", "x5 faster", "x10 faster", "x20 faster",
++    "x50 faster", "x100 faster", "x1000 faster" };
++  enum { Div = 18, MaxSamples = 0xFFFFFF00u };
++
++  struct TScan
++  {
++    TParser p;
++    uint32_t* e;                    // the edges: sample numbers, ascending, >= 1
++    uint32_t cap, n;                // room, edges
++    uint32_t total;                 // samples of one cycle
++    uint64_t K, per;                // sample = ps * K / per
++    int8_t lv0;                     // the level at the start
++    bool ok;                        // the signal is in the file and has edges
++    bool trunc, bad;                // more edges than the room, too long
++  };
++
++  // an edge at t ps from the start: two edges in one sample cancel (a pulse
++  // shorter than the sample is lost), an edge in sample 0 changes the start level
++  inline void OnEdge(void* ctx, uint64_t t, int)
++  {
++    TScan& s = *(TScan*)ctx;
++    if (t > 0xFFFFFFFFFFFFFFFFull / s.K) { s.bad = true; return; }
++    uint64_t v = (t * s.K + s.per / 2) / s.per;
++    if (v > MaxSamples) { s.bad = true; return; }
++    uint32_t m = (uint32_t)v;
++    if (s.n && s.e[s.n - 1] == m) s.n--;
++    else if (!s.n && !m) s.lv0 ^= 1;
++    else if (s.n < s.cap) s.e[s.n++] = m;
++    else s.trunc = true;
++  }
++
++  inline void ScanStart(TScan& s, int sel, uint32_t* store, uint32_t cap, int sweep)
++  {
++    memset(&s, 0, sizeof(s));
++    s.p.Reset(sel);
++    s.e = store;
++    s.cap = cap;
++    s.K = (uint64_t)SweepTab[sweep].num * 72;
++    s.per = (uint64_t)SweepTab[sweep].den * 1000000ull * Div;
++  }
++
++  inline void ScanFeed(TScan& s, const uint8_t* b, int n) { s.p.Feed(b, n, OnEdge, &s); }
++
++  inline void ScanEnd(TScan& s)
++  {
++    s.p.End(OnEdge, &s);
++    uint64_t L = s.p.haveT ? s.p.tMax - s.p.tStart : 0;
++    uint64_t v = L > 0xFFFFFFFFFFFFFFFFull / s.K ? 0 : (L * s.K + s.per / 2) / s.per;
++    uint32_t last = s.n ? s.e[s.n - 1] : 0;
++    if (s.trunc || v < last) v = (uint64_t)last + 1;
++    if (v < 1) v = 1;
++    if (v > MaxSamples) s.bad = true;
++    s.total = (uint32_t)v;
++    s.lv0 ^= s.p.startLevel > 0;
++    s.ok = !s.bad && s.p.sel >= 0 && s.p.sel < s.p.nVars && s.p.level >= 0 && s.n > 0;
++  }
++
++  // the level after the last edge
++  inline int LevelEnd(const TScan& s) { return s.lv0 ^ (int)(s.n & 1); }
++
++  // ------------------------------------------------------------ stream
++  struct TStream
++  {
++    const uint32_t* e;              // edges: sample numbers, ascending
++    uint32_t nE, S;                 // edges, samples per cycle
++    uint32_t target;                // cycles to play (0: endless)
++    int lv0;
++    uint32_t p, idx, cyc;
++    int lvl;
++    bool done;
++
++    void Init(const uint32_t* edges, uint32_t n, uint32_t total, int lv0_, uint32_t cycles)
++    {
++      e = edges; nE = n; S = total; target = cycles; lv0 = lv0_;
++      p = idx = cyc = 0;
++      lvl = lv0_;
++      done = false;
++    }
++  };
++
++  // n levels of the stream (hi / lo: the words of the table); after the last
++  // cycle the level of the end is repeated
++  inline void Fill(TStream& s, uint32_t* out, int n, uint32_t hi, uint32_t lo)
++  {
++    while (n > 0)
++    {
++      if (s.done)
++      {
++        uint32_t v = s.lvl ? hi : lo;
++        while (n-- > 0) *out++ = v;
++        return;
++      }
++      while (s.idx < s.nE && s.e[s.idx] <= s.p) { s.lvl ^= 1; s.idx++; }
++      uint32_t limit = s.idx < s.nE ? s.e[s.idx] : s.S;
++      uint32_t run = limit - s.p;
++      if (run > (uint32_t)n) run = (uint32_t)n;
++      uint32_t v = s.lvl ? hi : lo;
++      for (uint32_t i = 0; i < run; i++) out[i] = v;
++      out += run;
++      n -= (int)run;
++      s.p += run;
++      if (s.p >= s.S)
++      {
++        while (s.idx < s.nE) { s.lvl ^= 1; s.idx++; }
++        s.cyc++;
++        if (s.target && s.cyc >= s.target) s.done = true;
++        else { s.p = 0; s.idx = 0; s.lvl = s.lv0; }
++      }
++    }
++  }
++
++  inline bool IsVcdName(const char* n)
++  {
++    int k = (int)strlen(n);
++    if (k < 5) return false;
++    const char* e = n + k - 4;
++    return e[0] == '.' && (e[1] | 32) == 'v' && (e[2] | 32) == 'c' && (e[3] | 32) == 'd';
++  }
++}
+diff --git a/system/apps_ds213/66_logic/test/test_vcd.cpp b/system/apps_ds213/66_logic/test/test_vcd.cpp
+new file mode 100644
+index 0000000..d86a335
+--- /dev/null
++++ b/system/apps_ds213/66_logic/test/test_vcd.cpp
+@@ -0,0 +1,218 @@
++// Host test of the VCD playback (vcd.h): parser, scan, stream.
++//   g++ -std=c++17 -I../source test_vcd.cpp && ./a.out
++#include <algorithm>
++#include <cstdio>
++#include <string>
++#include <vector>
++#include "vcd.h"
++
++int fails = 0;
++void Check(bool c, const char* what) { if (!c) { printf("FAIL: %s\n", what); fails++; } }
++
++struct Result
++{
++  Vcd::TScan s;
++  std::vector<uint32_t> e;
++};
++
++// the text in odd pieces, as sectors are
++void Load(Result& r, const std::string& text, int sel, int sweep, uint32_t cap = 4000)
++{
++  r.e.assign(cap, 0);
++  Vcd::ScanStart(r.s, sel, r.e.data(), cap, sweep);
++  for (size_t i = 0; i < text.size(); i += 37)
++    Vcd::ScanFeed(r.s, (const uint8_t*)text.data() + i, (int)std::min<size_t>(37, text.size() - i));
++  Vcd::ScanEnd(r.s);
++}
++
++// the output of the generator for `cycles` (0: 3 cycles shown), in halves of 512 as the DMA refill does
++std::vector<int> Play(const Result& r, uint32_t cycles, uint32_t extra = 8)
++{
++  Vcd::TStream st;
++  st.Init(r.e.data(), r.s.n, r.s.total, r.s.lv0, cycles);
++  uint32_t len = (cycles ? cycles : 3) * r.s.total + extra;
++  std::vector<uint32_t> out(len);
++  for (uint32_t i = 0; i < len; i += 512)
++    Vcd::Fill(st, out.data() + i, (int)std::min<uint32_t>(512, len - i), 1, 0);
++  return std::vector<int>(out.begin(), out.end());
++}
++
++int main()
++{
++  // ---- a file of this application: 1 ps, 1 MS/s (1 us per sample), 4 lanes
++  std::string a =
++    "$comment LA104 logic analyzer, DS203 $end\n$comment trigger at #5000000 $end\n$timescale 1ps $end\n"
++    "$scope module la $end\n$var wire 1 ! A $end\n$var wire 1 \" B $end\n$var wire 1 # C $end\n$var wire 1 $ D $end\n"
++    "$upscope $end\n$enddefinitions $end\n"
++    "#0\n0!\n0\"\n1#\n0$\n"
++    "#3000000\n0#\n"
++    "#5000000\n1#\n1$\n"
++    "#9000000\n0#\n"
++    "#12000000\n";
++  {
++    Vcd::TScan s;
++    Vcd::ScanStart(s, -1, nullptr, 0, 0);
++    Vcd::ScanFeed(s, (const uint8_t*)a.data(), (int)a.size());
++    Vcd::ScanEnd(s);
++    Check(s.p.nVars == 4, "4 variables");
++    Check(!strcmp(s.p.vars[2].name, "C") && !strcmp(s.p.vars[2].id, "#"), "variable C, id #");
++    Check(!strcmp(s.p.vars[1].id, "\"") && !strcmp(s.p.vars[3].id, "$"), "ids \" and $");
++    Check(s.p.unitPs == 1, "timescale 1 ps");
++  }
++  {
++    Result r; Load(r, a, 2, 0);                   // C at x1: 250 ns samples
++    Check(r.s.ok && r.s.n == 3, "C: 3 edges");
++    Check(r.s.e[0] == 12 && r.s.e[1] == 20 && r.s.e[2] == 36, "edges at 12 20 36");
++    Check(r.s.total == 48 && r.s.lv0 == 1 && Vcd::LevelEnd(r.s) == 0, "48 samples, 1 -> 0");
++    std::vector<int> o = Play(r, 1);
++    bool same = true;
++    for (int i = 0; i < 48; i++)
++    {
++      int exp = i < 12 ? 1 : i < 20 ? 0 : i < 36 ? 1 : 0;
++      same &= o[i] == exp;
++    }
++    Check(same, "waveform of C");
++    Check(o[48] == 0 && o[55] == 0, "end level held");
++    std::vector<int> c = Play(r, 3);
++    same = true;
++    for (int i = 0; i < 144; i++) same &= c[i] == o[i % 48];
++    Check(same, "3 cycles");
++    std::vector<int> e = Play(r, 0);
++    same = true;
++    for (int i = 0; i < 152; i++) same &= e[i] == o[i % 48];
++    Check(same, "endless cycles");
++  }
++  {
++    Result r; Load(r, a, 3, 0);                   // D: one edge at 5 us
++    Check(r.s.ok && r.s.n == 1 && r.s.e[0] == 20 && r.s.lv0 == 0 && Vcd::LevelEnd(r.s) == 1, "D");
++  }
++  {
++    Result r; Load(r, a, 2, 3);                   // x10 slower
++    Check(r.s.e[0] == 120 && r.s.total == 480, "x10 slower: 10 us per sample of the file");
++  }
++  {
++    Result r; Load(r, a, 2, 10);                  // x2 faster
++    Check(r.s.e[0] == 6 && r.s.e[1] == 10 && r.s.total == 24, "x2 faster");
++  }
++  {
++    Result r; Load(r, a, 2, 15);                  // x100 faster: 3, 5, 9 us -> 30, 50, 90 ns in sample 0
++    Check(r.s.ok == false && r.s.n == 0, "all edges in the first sample: no edges left");
++    Check(r.s.lv0 == 0, "the start level flipped by 3 edges in sample 0 (1 -> 0)");
++  }
++  // ---- PulseView style: ns, $dumpvars, vectors, comments, CRLF
++  std::string b =
++    "$date today $end\r\n$version PulseView $end\r\n$timescale 1 ns $end\r\n$scope module top $end\r\n"
++    "$var wire 1 ! D0 $end\r\n$var wire 8 \" bus [7:0] $end\r\n$var wire 1 # D1 $end\r\n$upscope $end\r\n"
++    "$enddefinitions $end\r\n$dumpvars\r\n0!\r\nb00000000 \"\r\n0#\r\n$end\r\n"
++    "#1000\r\n1!\r\nb00000001 \"\r\n#3500\r\n0!\r\n1#\r\n$comment a comment with $dumpvars inside $end\r\n"
++    "#6000\r\nx!\r\n#8000\r\n1!\r\n#10000\r\n";
++  {
++    Result r; Load(r, b, 0, 0);
++    Check(r.s.p.nVars == 2 && r.s.p.unitPs == 1000, "the 8 bit bus is no channel; 1 ns");
++    Check(r.s.ok && r.s.n == 3, "D0: 3 edges (x counts as 0)");
++    Check(r.s.e[0] == 4 && r.s.e[1] == 14 && r.s.e[2] == 32 && r.s.total == 40, "edges 4 14 32 of 40");
++    Result q; Load(q, b, 1, 0);
++    Check(q.s.ok && q.s.n == 1 && q.s.e[0] == 14, "D1");
++  }
++  { Result r; Load(r, a, 5, 0); Check(!r.s.ok, "channel 5 does not exist"); }
++  // ---- a constant signal: no edges
++  {
++    std::string c = "$timescale 1us $end\n$var wire 1 ! A $end\n$enddefinitions $end\n#0\n0!\n#10\n";
++    Result r; Load(r, c, 0, 0);
++    Check(!r.s.ok, "no edges: not playable");
++  }
++  // ---- two edges in one sample cancel
++  {
++    std::string g =
++      "$timescale 1ns $end\n$var wire 1 ! A $end\n$enddefinitions $end\n"
++      "#0\n0!\n#1000\n1!\n#1010\n0!\n#5000\n1!\n#6000\n";
++    Result r; Load(r, g, 0, 0);
++    Check(r.s.ok && r.s.n == 1 && r.s.e[0] == 20 && r.s.total == 24, "the 10 ns pulse is lost");
++  }
++  // ---- more edges than the room
++  {
++    std::string t = "$timescale 1us $end\n$var wire 1 ! A $end\n$enddefinitions $end\n#0\n0!\n";
++    for (int i = 1; i <= 100; i++) t += "#" + std::to_string(i * 10) + "\n" + (i & 1 ? "1" : "0") + "!\n";
++    t += "#1100\n";
++    Result r; Load(r, t, 0, 0, 40);
++    Check(r.s.trunc && r.s.n == 40 && r.s.ok, "truncated to 40 edges");
++    Check(r.s.total == r.s.e[39] + 1, "the cycle ends after the last stored edge");
++  }
++  // ---- too long: 2000 s at 250 ns
++  {
++    std::string h = "$timescale 1ps $end\n$var wire 1 ! A $end\n$enddefinitions $end\n#0\n0!\n#1\n1!\n#2000000000000000\n";
++    Result r; Load(r, h, 0, 0);
++    Check(!r.s.ok && r.s.bad, "2000 s: too long");
++    Result q; Load(q, h, 0, 16);                  // x1000 faster
++    Check(q.s.bad == false, "x1000 faster: 2 s");
++  }
++  // ---- a value before any timestamp, no #0
++  {
++    std::string h = "$timescale 1us $end\n$var wire 1 ! A $end\n$enddefinitions $end\n1!\n#100\n0!\n#200\n";
++    Result r; Load(r, h, 0, 0);
++    Check(r.s.ok && r.s.n == 1 && r.s.lv0 == 1 && r.s.e[0] == 400 && r.s.total == 800, "values before the first #");
++  }
++  // ---- a long signal over many halves of the table, 2 cycles
++  {
++    std::string t = "$timescale 1us $end\n$var wire 1 ! A $end\n$enddefinitions $end\n#0\n0!\n#100\n1!\n#3000\n0!\n#5000\n";
++    Result r; Load(r, t, 0, 0);
++    Check(r.s.ok && r.s.total == 20000 && r.s.n == 2, "5000 us = 20000 samples");
++    std::vector<int> o = Play(r, 2);
++    bool same = true;
++    for (int i = 0; i < 40000; i++)
++    {
++      int p = i % 20000;
++      same &= o[i] == (p >= 400 && p < 12000);
++    }
++    Check(same, "2 cycles over many halves");
++  }
++  // ---- random signals against a direct model (parity of the edges per sample)
++  {
++    srand(1);
++    int bad = 0;
++    for (int it = 0; it < 300; it++)
++    {
++      int ne = 1 + rand() % 60;
++      uint64_t t = 0;
++      std::string t1 = "$timescale 1ns $end\n$var wire 1 ! A $end\n$enddefinitions $end\n#0\n";
++      int lv = rand() & 1, start = lv;
++      t1 += std::string(lv ? "1" : "0") + "!\n";
++      std::vector<uint64_t> ts;
++      for (int i = 0; i < ne; i++)
++      {
++        t += 1 + rand() % (rand() % 3 == 0 ? 3000 : 200);     // ns: glitches shorter than 250 ns included
++        lv ^= 1;
++        t1 += "#" + std::to_string(t) + "\n" + (lv ? "1" : "0") + "!\n";
++        ts.push_back(t);
++      }
++      uint64_t end = t + rand() % 500;
++      t1 += "#" + std::to_string(end) + "\n";
++      Result r; Load(r, t1, 0, 0);
++      uint32_t total = (uint32_t)((end * 1000ull * 72 + 9000000ull) / 18000000ull);   // round(ps / 250 ns)
++      std::vector<int> par(total + 2, 0);
++      int lv0 = start;
++      for (uint64_t x : ts)
++      {
++        uint32_t m = (uint32_t)((x * 1000ull * 72 + 9000000ull) / 18000000ull);
++        if (m == 0) lv0 ^= 1; else par[m] ^= 1;
++      }
++      if (r.s.n == 0) { if (r.s.ok) bad++; continue; }
++      uint32_t last = r.s.e[r.s.n - 1];
++      uint32_t tot = std::max<uint32_t>(total, last);
++      if (r.s.total != std::max<uint32_t>(tot, 1)) { bad++; continue; }
++      std::vector<int> o = Play(r, 2, 0);
++      for (int cyc = 0; cyc < 2 && !bad; cyc++)
++      {
++        int l = lv0;
++        for (uint32_t i = 0; i < r.s.total; i++)
++        {
++          if (i && i < par.size() && par[i]) l ^= 1;
++          if (o[cyc * r.s.total + i] != l) { bad++; break; }
++        }
++      }
++    }
++    Check(bad == 0, "random signals match the model");
++  }
++  printf(fails ? "%d FAILED\n" : "all vcd tests passed\n", fails);
++  return fails != 0;
++}
+diff --git a/system/apps_ds213/lang/README.md b/system/apps_ds213/lang/README.md
+index ac755b0..eeda9f1 100644
+--- a/system/apps_ds213/lang/README.md
++++ b/system/apps_ds213/lang/README.md
+@@ -23,7 +23,7 @@ conversions in the same order. Keys with a context (`"gen:Pulse"`) are for
+ words with two meanings.
+ 
+ At its start an application compiles its file into a table in its own flash
+-area (logic: 0x08076000, 8 KB; oscilloscope: 0x08064000, 16 KB); the area
++area (logic: 0x08076800, 6 KB; oscilloscope: 0x08064000, 16 KB); the area
+ is written again only when the file changed (size and checksum are kept),
+ so the flash is not worn. An error is shown in the status line
+ (`no LANG/UK/LOGIC.TXT`, `translation too long`).
+diff --git a/system/apps_ds213/lang/UK/LOGIC.TXT b/system/apps_ds213/lang/UK/LOGIC.TXT
+index ff0f331..f3d3f67 100644
+--- a/system/apps_ds213/lang/UK/LOGIC.TXT
++++ b/system/apps_ds213/lang/UK/LOGIC.TXT
+@@ -199,3 +199,20 @@
+ # ---- список кадрів
+ " frames" = " кадрів"
+ "F1 X1  F3 X2  F4 CSV  F2 back" = "F1 X1  F3 X2  F4 CSV  F2 назад"
++
++# відтворення VCD (режим генератора Play) і запис фрагмента X1..X2
++"gen:Play" = "Відтв"
++"VCD playback" = "відтворення VCD"
++"File" = "Файл"
++"Channel" = "Канал"
++"Sweep" = "Розгортка"
++"Run" = "Запуск"
++"single" = "одноразово"
++"cyclic" = "циклічно"
++"reading the file..." = "читання файлу..."
++"no edges in the channel" = "у каналі немає перепадів"
++" edges " = " перепадів "
++"underrun: slower sweep" = "збій: повільніша розгортка"
++"played " = "відтворено "
++"stopped" = "зупинено"
++"F4: only X1 .. X2" = "F4: лише X1 .. X2"
