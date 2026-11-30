@@ -116,4 +116,5 @@ public:
 
 	void ShowItem(int n);     // moves the view to decoded item n
 	void Refresh();           // after new decode
+	void Layout();            // Encoder: no Format, 6 lines of info in its place
 };

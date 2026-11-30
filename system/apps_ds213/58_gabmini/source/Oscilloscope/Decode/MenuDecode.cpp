@@ -554,9 +554,57 @@ static void FormatSpeed(float fSteps, bool bPerRev, int32_t nPerRev, char* buf)
 
 // the four lines of the info panel: total, in the revolution, steps of a
 // revolution, speed
+// duty of A and B in %, phase of B against A (medians of the periods of the
+// buffer: pauses and uneven speed do not spoil them); a good encoder: 50 %, 90
+static void ShapeText(int nLine, char* text)
+{
+    const TQuadStats& q = Decoder::Quad;
+    if ( !q.resolved )
+    {
+        // less than 8 samples per period (or less than 3 periods)
+        strcpy( text, nLine == 4 ? "duty ?" : "ph ?" );
+        return;
+    }
+    if ( nLine == 4 )
+    {
+        strcpy( text, "A" );
+        strcat( text, q.dutyA >= 0 ? CUtils::itoa( (q.dutyA + 5) / 10 ) : "?" );
+        strcat( text, " B" );
+        strcat( text, q.dutyB >= 0 ? CUtils::itoa( (q.dutyB + 5) / 10 ) : "?" );
+        return;
+    }
+    strcpy( text, "ph " );
+    if ( !q.havePhase )
+    {
+        strcat( text, "?" );
+        return;
+    }
+    int n = (q.phase * DecodeUi::QuadSign() + (q.phase < 0 ? -5 : 5)) / 10;
+    strcat( text, n < 0 ? "-" : "+" );
+    strcat( text, CUtils::itoa( n < 0 ? -n : n ) );
+}
+
+// P: '?' not confirmed (one revolution seen), '*' Z were missed (found from
+// the distances of the Z seen)
+static void PerRevMark(char* text, bool bConfirmed, uint32_t nMissed)
+{
+    int n = strlen( text );
+    if ( n >= 8 )
+        return;
+    if ( !bConfirmed )
+        strcpy( text + n, "?" );
+    else if ( nMissed )
+        strcpy( text + n, "*" );
+}
+
 static void EncoderText(int nLine, char* text)
 {
     text[0] = 0;
+    if ( nLine >= 4 )
+    {
+        ShapeText( nLine, text );
+        return;
+    }
     int nSign = DecodeUi::QuadSign();
     if ( QuadCounter::Active() )
     {
@@ -588,7 +636,10 @@ static void EncoderText(int nLine, char* text)
             int32_t n;
             strcpy( text, "P" );
             if ( QuadCounter::PerRev( n ) )
-                FormatSigned( QuadScale64( nSign * (int64_t)n ), text + 1, 7 );
+            {
+                FormatSigned( QuadScale64( nSign * (int64_t)n ), text + 1, 6 );
+                PerRevMark( text, QuadCounter::RevConfirmed(), QuadCounter::MissedZ() );
+            }
             else
                 strcat( text, " -" );
             break;
@@ -629,7 +680,10 @@ static void EncoderText(int nLine, char* text)
     case 2:
         strcpy( text, "P" );
         if ( q.havePerRev )
-            FormatSigned( QuadScale64( q.perRev ), text + 1, 7 );
+        {
+            FormatSigned( QuadScale64( q.perRev ), text + 1, 6 );
+            PerRevMark( text, q.confirmed, q.missedZ );
+        }
         else
             strcat( text, " -" );
         break;
@@ -743,8 +797,9 @@ void CItemDecodeInfo::Create(CWnd* pParent)
     text[0] = 0;
     if ( proto == Encoder )
     {
-        static const ui16 arrClr[4] = {RGB565(ffffff), RGB565(ffff00), RGB565(80e0ff), RGB565(b0b0b0)};
-        for ( int i = 0; i < 4; i++ )
+        static const ui16 arrClr[6] = {RGB565(ffffff), RGB565(ffff00), RGB565(80e0ff), RGB565(b0b0b0),
+            RGB565(ff80ff), RGB565(80ff80)};
+        for ( int i = 0; i < 6; i++ )
         {
             EncoderText( i, text );
             UI::Print( x, y + 16*i, arrClr[i], RGBTRANS, text );
@@ -982,6 +1037,19 @@ void CWndDecodeList::Create(CWnd* pParent)
     m_itmList.Create( "List", ToWord('d', 'l'), this );
     m_itmFormat.Create( "Format", RGB565(808080), &m_proFormat, this );
     m_itmInfo.Create( this );
+    Layout();
+}
+
+// the format of the values does not apply to the encoder: its place takes the
+// info (6 lines: total, revolution, steps of a revolution, speed, duty, phase)
+void CWndMenuDecode::Layout()
+{
+    bool bEnc = Settings.Decode.protocol == Encoder;
+    m_itmFormat.ShowWindow( !bEnc );
+    CRect rc = m_itmInfo.m_rcClient;
+    rc.top = bEnc ? m_itmFormat.m_rcClient.top : m_itmFormat.m_rcClient.bottom + CWndMenuItem::Space;
+    rc.bottom = bEnc ? m_rcClient.bottom : rc.top + 66;   // encoder: to the bottom (also over older text)
+    m_itmInfo.m_rcClient = rc;
 }
 
 void CWndMenuDecode::ShowItem(int n)
@@ -1011,6 +1079,13 @@ void CWndMenuDecode::Refresh()
     static uint32_t nLastRate = 0;
     static int nLastSel = -2;
     static int nLastPulse = -1;
+    // the protocol changed elsewhere (settings loaded, AutoSet): the layout
+    if ( m_itmFormat.IsVisible() == (Settings.Decode.protocol == Encoder) )
+    {
+        Layout();
+        if ( IsVisible() )
+            Invalidate();
+    }
     if ( nLastCount != Decoder::Count || nLastSel != DecodeUi::Selected() )
         m_itmBrowse.Invalidate();
     // the sample rate (fs) changes with the time base of a new capture
@@ -1036,7 +1111,7 @@ void CWndMenuDecode::Refresh()
         uint32_t nHash = 5381;
         char text[16];
         bool bEncoder = Settings.Decode.protocol == Encoder;
-        for ( int i = 0; i < (bEncoder ? 4 : 3); i++ )
+        for ( int i = 0; i < (bEncoder ? 6 : 3); i++ )
         {
             if ( bEncoder )
                 EncoderText( i, text );
@@ -1089,6 +1164,10 @@ void CWndMenuDecode::Refresh()
     {
         DecodeUi::Select(-1);
         DecodeUi::Update();
+        bool bWas = !m_itmFormat.IsVisible();
+        Layout();
+        if ( bWas != !m_itmFormat.IsVisible() )
+            Invalidate();       // Format shown / hidden: the whole menu
         m_itmInfo.Invalidate();
         m_itmBrowse.Invalidate();
         MainWnd.m_wndGraph.Invalidate();

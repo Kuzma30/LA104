@@ -123,6 +123,14 @@ namespace Decoder
         bool haveInRev;         // a Z in the buffer
         int32_t inRev;          // steps since the last Z (at the end of the buffer)
         float rate;             // steps per second (signed), 0 = unknown
+        // common/quadrev.h: revolution from the Z seen, Z missed / odd
+        bool confirmed;         // two revolutions of the same length
+        uint32_t missedZ, oddZ;
+        // duty of A / B (0.1 %, -1 unknown) and phase of B against A
+        // (0.1 deg, 900: A leads B), medians of the periods
+        int16_t dutyA, dutyB, phase;
+        bool havePhase;
+        bool resolved;          // at least 8 samples per period
     };
     extern TQuadStats Quad;
     // x4 steps in the units of the resolution setting (floor)

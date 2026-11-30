@@ -1370,6 +1370,20 @@ namespace
           p = Put(p, " rev ");
           int32_t r = Dec::QuadScale(gStats.perRev < 0 ? -gStats.perRev : gStats.perRev, dc);
           p = PutU(p, r);
+          // ? one revolution only, * Z missed (found from the distances)
+          if (!gStats.revConfirmed) *p++ = '?';
+          else if (gStats.missedZ) *p++ = '*';
+          *p = 0;
+        }
+        if (gStats.resolved && gStats.dutyA >= 0 && gStats.dutyB >= 0)
+        {
+          p = Put(p, " A"); p = PutU(p, (gStats.dutyA + 5) / 10);
+          p = Put(p, "% B"); p = PutU(p, (gStats.dutyB + 5) / 10); *p++ = '%'; *p = 0;
+        }
+        if (gStats.resolved && gStats.havePhase)
+        {
+          int ph = (gStats.phase * (dc.quadDir ? -1 : 1) + (gStats.phase < 0 ? -5 : 5)) / 10;
+          p = Put(p, " ph"); *p++ = ph < 0 ? '-' : '+'; p = PutU(p, ph < 0 ? -ph : ph); *p = 0;
         }
         if (gStats.qRate != 0)
         {
@@ -2306,7 +2320,10 @@ namespace
     char s[96], *p;
     strcpy(s, Dec::ProtoName[(int)dc.proto]);
     p = s + strlen(s);
-    strcpy(p, "  "); p = PutU(p + 2, gFrameN); Put(p, " frames");
+    strcpy(p, "  "); p = PutU(p + 2, gFrameN); p = Put(p, " frames");
+    // the summary of the decoder (Encoder: steps, revolution, duty, phase)
+    if (gDecNote[0]) { strcpy(p, "  "); Lang::Copy(p + 2, gDecNote, (int)(sizeof(s) - (p + 2 - s))); }
+    Lang::Cut(s, 49);
     Text(4, 0, clrText, clrBar, s);
     Bar(0, TitleH, W, H - 16, clrBack);
     for (int r = 0; r < ListRows; r++)

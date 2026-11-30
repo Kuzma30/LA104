@@ -124,7 +124,7 @@ against their thresholds), C, D; optional ones can be "-".
 | PS/2 | CLK (C), DATA (D) | device to host, parity and stop check | |
 | Pulse | In (C) | high or low pulses: width, period, frequency, duty cycle | mean frequency, duty cycle |
 | Counter | In (C) | rising, falling or both edges, numbered | number of edges |
-| Encoder | A (C), B (D), Z (optional) | x4 / x2 / x1, direction, Z polarity: runs of steps, Z with the steps per revolution, A / B errors | steps, per revolution, speed |
+| Encoder | A (C), B (D), Z (optional) | x4 / x2 / x1, direction, Z polarity: runs of steps, Z with the steps per revolution, A / B errors | steps, per revolution (`?` one only, `*` missed Z corrected, common/quadrev.h), duty of A / B, phase of B against A (medians of the periods), speed; the whole note in the title of List |
 | USB | D+ (C), D- (D) | speed auto / full 12 Mbit/s / low 1.5 Mbit/s; PID, address.endpoint of tokens, SOF frame number, data, CRC5 / CRC16, handshakes, the setup request (type, name, value, index, length), reset, keep-alive, errors | bit rate, FS / LS |
 
 All protocols with values: hex, decimal or ASCII (Format).

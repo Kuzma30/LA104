@@ -13,6 +13,7 @@
 #include <string.h>
 #include "la.h"
 #include "../../common/usbdecode.h"
+#include "../../common/quadrev.h"
 
 namespace Dec
 {
@@ -148,6 +149,11 @@ namespace Dec
     uint32_t qEdges, zCount, qErrors;
     bool havePerRev, haveZ;
     float qRate;              // steps / s
+    // common/quadrev.h: revolution robust to missed Z; duty of A / B (0.1 %,
+    // -1 unknown), phase of B against A (0.1 deg, 900: A leads B), medians
+    bool revConfirmed, havePhase, resolved;
+    uint32_t missedZ;
+    int16_t dutyA, dutyB, phase;
   };
 
   // ------------------------------------------------------------ lines
@@ -866,6 +872,10 @@ namespace Dec
       static const uint8_t phase[4] = { 0, 3, 1, 2 };   // (A << 1 | B): 00 10 11 01
       const int sign = c.quadDir ? -1 : 1;
       int ab = (la.Lv(0) << 1) | lb.Lv(0), z = lz.valid ? lz.Lv(0) : 0;
+      static Quad::TRevTracker rev;
+      static Quad::TQuadShape shape;
+      rev.Reset();
+      shape.Reset();
       int32_t pos = 0, runSteps = 0, lastZ = 0, firstPos = 0;
       int runDir = 0;
       uint32_t runBegin = 0, runEnd = 0, firstStep = 0, lastStep = 0;
@@ -881,6 +891,8 @@ namespace Dec
         int nab = (la.Lv(i) << 1) | lb.Lv(i);
         if (nab != ab)
         {
+          if ((nab ^ ab) & 2) shape.Edge(0, t, nab >> 1);
+          if ((nab ^ ab) & 1) shape.Edge(1, t, nab & 1);
           int d = (phase[nab] - phase[ab]) & 3;
           ab = nab;
           if (d == 2)
@@ -908,9 +920,9 @@ namespace Dec
           {
             flush();
             st.zCount++;
+            rev.Z(pos);
             if (o.n < o.cap - 1)
               o.Add(t, t, QuadZ, (uint32_t)(st.haveZ ? pos - lastZ : pos), lz.lane, FlPoint, st.haveZ ? 1 : 0);
-            if (st.haveZ) { st.perRev = pos - lastZ; st.havePerRev = true; }
             lastZ = pos;
             st.haveZ = true;
           }
@@ -919,7 +931,19 @@ namespace Dec
       }
       flush();
       st.steps = pos;
-      st.inRev = pos - lastZ;
+      int64_t in = 0;
+      rev.InRev(pos, in);
+      st.inRev = (int32_t)in;
+      st.havePerRev = rev.haveRev;
+      st.perRev = (int32_t)rev.PerRev();
+      st.revConfirmed = rev.confirmed;
+      st.missedZ = rev.missed;
+      int v;
+      st.resolved = shape.Resolved();
+      st.dutyA = (int16_t)(shape.Duty(0, v) ? v : -1);
+      st.dutyB = (int16_t)(shape.Duty(1, v) ? v : -1);
+      st.havePhase = shape.Phase(v);
+      st.phase = (int16_t)v;
       if (lastStep > firstStep)
         st.qRate = (float)(pos - firstPos) * fs / (float)(lastStep - firstStep);
       if (st.qErrors > st.qEdges / 8 && st.qErrors > 2) st.slow = true;

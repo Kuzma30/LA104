@@ -1,5 +1,6 @@
 #include "DecoderCore.h"
 #include "../../../../common/usbdecode.h"
+#include "../../../../common/quadrev.h"
 
 namespace Decoder
 {
@@ -1177,6 +1178,11 @@ namespace Decoder
 
         int ab = (la.L(s_first) << 1) | lb.L(s_first);
         int z = lz.valid ? lz.L(s_first) : 0;
+        // revolutions robust to missed Z, duty and phase per period
+        static Quad::TRevTracker rev;
+        static Quad::TQuadShape shape;
+        rev.Reset();
+        shape.Reset();
         int32_t pos = 0;
         int runBegin = -1, runEnd = -1, runDir = 0;
         int32_t runSteps = 0;
@@ -1205,6 +1211,8 @@ namespace Decoder
             int nab = (la.L(i) << 1) | lb.L(i);
             if (nab != ab)
             {
+                if ((nab ^ ab) & 2) shape.Edge(0, i, nab >> 1);
+                if ((nab ^ ab) & 1) shape.Edge(1, i, nab & 1);
                 int d = (g_phase[nab] - g_phase[ab]) & 3;
                 ab = nab;
                 if (d == 2)
@@ -1242,10 +1250,9 @@ namespace Decoder
                 {
                     flush();
                     Quad.zCount++;
+                    rev.Z(pos);
                     if (haveZ)
                     {
-                        Quad.perRev = pos - lastZPos;
-                        Quad.havePerRev = true;
                         add(i, i, TQuadZ, (uint32_t)(pos - lastZPos), FPoint | FRow1, 1);
                     } else
                         add(i, i, TQuadZ, (uint32_t)pos, FPoint | FRow1, 0);
@@ -1257,8 +1264,20 @@ namespace Decoder
         }
         flush();
         Quad.steps = pos;
-        Quad.haveInRev = haveZ;
-        Quad.inRev = pos - lastZPos;
+        int64_t in = 0;
+        Quad.haveInRev = rev.InRev(pos, in);
+        Quad.inRev = (int32_t)in;
+        Quad.havePerRev = rev.haveRev;
+        Quad.perRev = (int32_t)rev.PerRev();
+        Quad.confirmed = rev.confirmed;
+        Quad.missedZ = rev.missed;
+        Quad.oddZ = rev.odd;
+        int v;
+        Quad.resolved = shape.Resolved();
+        Quad.dutyA = shape.Duty(0, v) ? v : -1;
+        Quad.dutyB = shape.Duty(1, v) ? v : -1;
+        Quad.havePhase = shape.Phase(v);
+        Quad.phase = v;
         if (lastStep > firstStep && s_fs > 0)
             Quad.rate = (float)(pos - firstPos) * s_fs / (float)(lastStep - firstStep);
         if (Quad.errors > Quad.edges / 8 && Quad.errors > 2)

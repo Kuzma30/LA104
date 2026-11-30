@@ -1,6 +1,7 @@
 #include <library.h>
 #include "QuadCounter.h"
 #include <Oscilloscope/Core/FpgaBus.h>
+#include "../../../../common/quadrev.h"
 
 namespace QuadCounter
 {
@@ -36,10 +37,9 @@ namespace QuadCounter
     static uint32_t s_nZ = 0, s_nZBase = 0;
     static uint8_t s_nLastErrRaw = 0;
     static uint32_t s_nErr = 0, s_nErrBase = 0, s_nErrTick = 0;
-    static bool s_bHaveZ = false;
-    static int64_t s_nZPos = 0;         // extended position at the last Z
-    static bool s_bHavePerRev = false;
-    static int32_t s_nPerRev = 0;
+    // revolutions from the positions at Z: missed Z (short index, slow
+    // sampling), standing and rocking at the index, odd Z (common/quadrev.h)
+    static Quad::TRevTracker s_rev;
     static uint32_t s_nLastTick = 0;
 
     static int64_t s_nGatePos = 0;
@@ -156,7 +156,7 @@ namespace QuadCounter
         s_nZ = s_nZBase = 0;
         s_nErr = s_nErrBase = 0;
         s_nErrTick = 0;
-        s_bHaveZ = s_bHavePerRev = false;
+        s_rev.Reset();
         _StartGate();
     }
 
@@ -193,19 +193,8 @@ namespace QuadCounter
         s_nZ += nNew;
         // the captured position relative to the current one
         int64_t nZPos = s_nPos - _Signed24( s.nPos - z1.nAtZ );
-        if ( s_bHaveZ && nNew )
-        {
-            // average when more Z came since the last reading; going back
-            // and forth over the index is not a revolution
-            int64_t nDiff = (nZPos - s_nZPos) / nNew;
-            if ( nDiff >= 8 || nDiff <= -8 )
-            {
-                s_nPerRev = (int32_t)nDiff;
-                s_bHavePerRev = true;
-            }
-        }
-        s_nZPos = nZPos;
-        s_bHaveZ = true;
+        if ( nNew )
+            s_rev.Z( nZPos, nNew );
     }
 
     static void _Write(int nIndex, uint8_t nAddr, uint8_t nValue)
@@ -307,6 +296,7 @@ namespace QuadCounter
         s_nZBase = s_nZ;
         s_nErrBase = s_nErr;
         s_nErrTick = 0;
+        s_rev.missed = s_rev.odd = 0;   // the revolution stays known
         _StartGate();
     }
 
@@ -318,6 +308,21 @@ namespace QuadCounter
     uint32_t ZCount()
     {
         return s_bActive ? s_nZ - s_nZBase : 0;
+    }
+
+    uint32_t MissedZ()
+    {
+        return s_bActive ? s_rev.missed : 0;
+    }
+
+    uint32_t OddZ()
+    {
+        return s_bActive ? s_rev.odd : 0;
+    }
+
+    bool RevConfirmed()
+    {
+        return s_bActive && s_rev.confirmed;
     }
 
     uint32_t Errors()
@@ -332,14 +337,14 @@ namespace QuadCounter
 
     bool InRev(int64_t& nSteps)
     {
-        nSteps = s_nPos - s_nZPos;
-        return s_bActive && s_bHaveZ;
+        nSteps = 0;
+        return s_bActive && s_rev.InRev( s_nPos, nSteps );
     }
 
     bool PerRev(int32_t& nSteps)
     {
-        nSteps = s_nPerRev;
-        return s_bActive && s_bHavePerRev;
+        nSteps = (int32_t)s_rev.PerRev();
+        return s_bActive && s_rev.haveRev;
     }
 
     bool Rate(float& fSteps)
@@ -384,6 +389,9 @@ namespace QuadCounter
     void Tick() {}
     int64_t Position() { return 0; }
     uint32_t ZCount() { return 0; }
+    uint32_t MissedZ() { return 0; }
+    uint32_t OddZ() { return 0; }
+    bool RevConfirmed() { return false; }
     uint32_t Errors() { return 0; }
     uint32_t LastErrorTick() { return 0; }
     bool InRev(int64_t& n) { n = 0; return false; }

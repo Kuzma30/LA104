@@ -38,9 +38,12 @@ namespace QuadCounter
 
     int64_t Position();             // since Reset()
     uint32_t ZCount();              // Z pulses since Reset()
+    uint32_t MissedZ();             // Z not seen, found from the distance of two Z
+    uint32_t OddZ();                // Z out of step (noise), ignored
+    bool RevConfirmed();            // two revolutions of the same length
     uint32_t Errors();              // steps faster than the sampling (since Reset())
     uint32_t LastErrorTick();       // BIOS::SYS::GetTick() of the last new error
-    bool InRev(int64_t& nSteps);    // since the last Z, false before the first Z
-    bool PerRev(int32_t& nSteps);   // steps between the last two Z (signed)
+    bool InRev(int64_t& nSteps);    // in the revolution (0 .. PerRev - 1), false before the first Z
+    bool PerRev(int32_t& nSteps);   // steps of a revolution (signed: the last direction)
     bool Rate(float& fSteps);       // steps per second over 1 s (signed)
 }

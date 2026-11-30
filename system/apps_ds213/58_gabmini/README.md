@@ -100,6 +100,13 @@ keeps the previous sweep only when it was taken with the same settings.
   pulse counter, quadrature encoder (FPGA), USB ... With Counter and with
   Encoder on the hardware counter the item List becomes Reset (the counted
   value back to 0).
+- **Encoder** (common/quadrev.h): the steps per revolution from the positions
+  of the Z that were seen, a short Z missed at a slow sampling is found from
+  a distance of 2, 3 .. revolutions (`P4000*`), standing / rocking at the
+  index and noise on Z are ignored, `P..?` until two revolutions agree; the
+  position in the revolution is the position since Z modulo the revolution.
+  Duty of A and B and phase of B against A: medians over the periods of the
+  buffer (pauses, uneven speed). Format is hidden, the info has 6 lines.
 - **USB decoder** (low speed 1.5 Mbit/s, full speed 12 Mbit/s, after the
   USB analyzer of Petteri Aimonen for the DSO Quad,
   github.com/PetteriAimonen/dso-quad-usb-analyzer; there the FPGA decoded
