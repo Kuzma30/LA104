@@ -8,9 +8,9 @@
 //   Math V/d scale of the math trace (V/div, for A*B V^2/div)
 //   FFT      Off, CH1, CH2: spectrum of 1024 samples from the screen start
 //            (256 with the buffer Buf:Scr), the peak interpolated between bins
-//   R1..R4   Off / CH1 / CH2 / CH3 / CH4; Enter stores the whole buffer of
-//            that channel (analog in volts: shown at the V/div and position
-//            of its channel now, at its time scale; operands of Math)
+//   R1..R4   references of CH1..CH4, Off / On; Enter stores the whole buffer
+//            of the channel (analog in volts: shown at the V/div and position
+//            of the channel now, at its time scale; operands of Math)
 //   Save     Left / Right CSV / BMP; Enter saves the samples to WAVnnn.CSV
 //            or the screen to SCRnnn.BMP
 //   Zero     Enter twice: zero calibration of CH1 / CH2 for all V/div
@@ -25,7 +25,6 @@ public:
 	int m_nSel;
 	int m_nField;            // Math: 0 X, 1 op, 2 Y
 	bool m_bBmp;             // Save: BMP (else CSV)
-	int m_nRefErr;           // the reference that did not fit (-1 none)
 	char m_strInfo[3][32];   // result of the last save (CSV, BMP), calibration
 	bool m_bArmed;           // Zero: first Enter asks, the second runs
 	void Create( CWnd* pParent );
@@ -70,17 +69,13 @@ public:
 
 namespace Tools
 {
-	// 4 references R1..R4: the samples of the whole buffer of a channel
-	// (CH1 / CH2 raw ADC with the scale in volts, CH3 / CH4 one bit) in a
-	// shared pool; a buffer that does not fit is kept with every 2nd, 4th ..
-	// sample (the whole time, coarser)
-	enum { Refs = 4, PoolSize = 9216 };
+	// 4 references, one per channel: R1 CH1, R2 CH2 (raw ADC with the scale
+	// in volts, a byte per sample), R3 CH3, R4 CH4 (a bit per sample); the
+	// whole buffer (Sampler::Samples) each, 9 KB in all
+	enum { Refs = 4 };
 	struct TRef
 	{
 		bool bValid;
-		uint8_t nCh;            // 0 CH1, 1 CH2, 2 CH3, 3 CH4: its scale / position show it
-		uint8_t nStep;          // 1, 2, 4 ..: every nStep-th sample kept
-		uint16_t nOffset, nBytes;   // in the pool
 		int nFirst, nCount;     // buffer indices with samples
 		float fA, fB;           // analog: volts = fA + fB * raw (probe included)
 		float fDt;              // seconds per sample (of the buffer)
@@ -94,7 +89,6 @@ namespace Tools
 	// digital 0 / 1
 	bool RefValue( int nSlot, int nIndex, float& fValue );
 	bool RefShown( int nSlot );
-	int RefFree();                       // bytes of the pool not used
 
 	// math: operands 0 A (CH1), 1 B (CH2), 2..5 R1..R4; ops 1 +, 2 -, 3 *
 	// (Settings.Extra.nMath = 0 off, else 1 + (op - 1) * 36 + x * 6 + y)
@@ -107,8 +101,8 @@ namespace Tools
 
 	bool SaveCsv( char* pName );        // pName gets the file name
 	bool SaveBmp( char* pName );
-	// false: no samples or no room in the pool
-	bool StoreRef( int nSlot, int nCh );
+	// the buffer of channel nCh into its reference; false: no samples
+	bool StoreRef( int nCh );
 
 	// zero of CH1 / CH2 for every V/div: the ADC value of 0 V at two
 	// positions gives the offset curve (Calibrator Q); K is kept

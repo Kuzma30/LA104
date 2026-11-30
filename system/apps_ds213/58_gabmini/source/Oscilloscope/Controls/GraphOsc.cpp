@@ -688,16 +688,16 @@ void CWndOscGraph::OnPaintTY()
 			arrRefOn[r] = false;
 			continue;
 		}
-		if ( ref.nCh < 2 )
+		if ( r < 2 )
 		{
-			CSettings::AnalogChannel& rc = ref.nCh ? Settings.CH2 : Settings.CH1;
-			int nZero = ref.nCh ? Settings.CH2Calib.GetZero( Ch2fast ) : Settings.CH1Calib.GetZero( Ch1fast );
+			CSettings::AnalogChannel& rc = r ? Settings.CH2 : Settings.CH1;
+			int nZero = r ? Settings.CH2Calib.GetZero( Ch2fast ) : Settings.CH1Calib.GetZero( Ch1fast );
 			arrRefZero[r] = ( nZero * H ) >> 8;
 			arrRefK[r] = BlkY / ( CSettings::AnalogChannel::pfValueResolution[ rc.Resolution ] *
 				CSettings::AnalogChannel::pfValueProbe[ rc.Probe ] );
 		} else
 		{
-			CSettings::DigitalChannel& dc = ref.nCh == 2 ? Settings.CH3 : Settings.CH4;
+			CSettings::DigitalChannel& dc = r == 2 ? Settings.CH3 : Settings.CH4;
 			int nLow = dc.u16Position;
 			int nHigh = dc.Polarity == CSettings::DigitalChannel::_POS ? nLow + 32 : nLow - 32;
 			CUtils::Clamp<int>( nLow, 0, 255 );
@@ -891,7 +891,7 @@ void CWndOscGraph::OnPaintTY()
 				arrPrevRef[r] = -1;
 				continue;
 			}
-			int nY = Tools::arrRefs[r].nCh < 2 ? arrRefZero[r] + (int)( arrRefV[r] * arrRefK[r] ) :
+			int nY = r < 2 ? arrRefZero[r] + (int)( arrRefV[r] * arrRefK[r] ) :
 				( arrRefV[r] > 0.5f ? arrRefHigh[r] : arrRefLow[r] );
 			CUtils::Clamp<int>( nY, 0, H - 1 );
 			if ( arrPrevRef[r] < 0 )

@@ -444,7 +444,7 @@ public:
 		uint8_t nMath;                   // 0 off, else X op Y of A, B, R1..R4 (Tools::MathCode)
 		uint8_t nMathRes;                // V/div of the math trace (AnalogChannel::eResolution)
 		uint8_t nFft;                    // 0 off, 1 CH1, 2 CH2
-		uint8_t arrRef[4];               // references R1..R4: 0 off, 1..4 CH1..CH4 (stored by Enter)
+		uint8_t arrRef[4];               // references of CH1..CH4 shown (stored by Enter)
 		uint8_t arrBeam[2];              // CH1, CH2 trace width - 1 (0..2)
 	} Extra;
 

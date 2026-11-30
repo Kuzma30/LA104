@@ -6,8 +6,10 @@
 namespace Tools
 {
 	TRef arrRefs[Refs];
-	const uint16_t arrRefColor[Refs] = { RGB565(a0a0a0), RGB565(d0a070), RGB565(70b0d0), RGB565(b090d0) };
-	static uint8_t s_arrPool[PoolSize];
+	// darker colors of the channels
+	const uint16_t arrRefColor[Refs] = { RGB565(a0a040), RGB565(40a0a0), RGB565(a040a0), RGB565(40a040) };
+	static uint8_t s_arrRefA[2][Sampler::Samples];          // CH1, CH2: raw ADC
+	static uint8_t s_arrRefD[2][Sampler::Samples / 8];      // CH3, CH4: bits
 	static float s_arrRefRatio[Refs];
 
 	// ------------------------------------------------------------ file output
@@ -514,59 +516,21 @@ namespace Tools
 		return CSettings::TimeBase::pfValueResolution[ Settings.Time.Resolution ] / 30.0f;
 	}
 
-	static int PoolUsed()
+	bool StoreRef( int nCh )
 	{
-		int n = 0;
-		for ( int i = 0; i < Refs; i++ )
-			if ( arrRefs[i].bValid )
-				n += arrRefs[i].nBytes;
-		return n;
-	}
-
-	int RefFree()
-	{
-		return PoolSize - PoolUsed();
-	}
-
-	// the data of a slot out of the pool, the others moved down
-	static void RefRemove( int nSlot )
-	{
-		TRef& r = arrRefs[nSlot];
-		if ( !r.bValid )
-			return;
-		r.bValid = false;
-		int nEnd = r.nOffset + r.nBytes;
-		memmove( s_arrPool + r.nOffset, s_arrPool + nEnd, PoolSize - nEnd );
-		for ( int i = 0; i < Refs; i++ )
-			if ( arrRefs[i].bValid && arrRefs[i].nOffset > r.nOffset )
-				arrRefs[i].nOffset -= r.nBytes;
-	}
-
-	bool StoreRef( int nSlot, int nCh )
-	{
-		RefRemove( nSlot );
-		TRef& r = arrRefs[nSlot];
+		TRef& r = arrRefs[nCh];
 		bool bDig = nCh >= 2;
 		int nValid = Sampler::GetValid();
 		if ( nValid > Sampler::Samples ) nValid = Sampler::Samples;
-		int nFree = RefFree();
-		// every 2nd, 4th .. sample when the whole buffer does not fit
-		int nStep = 1;
-		auto bytes = [&]( int st ) { int n = ( nValid + st - 1 ) / st; return bDig ? ( n + 7 ) / 8 : n; };
-		while ( bytes( nStep ) > nFree && nStep < 64 )
-			nStep *= 2;
-		if ( nValid <= 0 || bytes( nStep ) > nFree )
-			return false;
-		r.nOffset = (uint16_t)PoolUsed();
-		r.nBytes = (uint16_t)bytes( nStep );
-		r.nStep = (uint8_t)nStep;
-		r.nCh = (uint8_t)nCh;
-		uint8_t* p = s_arrPool + r.nOffset;
-		memset( p, 0, r.nBytes );
+		r.bValid = false;
 		r.nFirst = -1;
 		r.nCount = 0;
+		uint8_t* pDig = bDig ? s_arrRefD[nCh - 2] : nullptr;
+		uint8_t* pAna = bDig ? nullptr : s_arrRefA[nCh];
+		if ( pDig )
+			memset( pDig, 0, Sampler::Samples / 8 );
 		uint8_t nLast = 0x80;
-		for ( int i = 0, k = 0; i < nValid; i += nStep, k++ )
+		for ( int i = 0; i < nValid; i++ )
 		{
 			uint32_t v = Sampler::GetAt( i );
 			uint8_t x = nLast;                  // a gap keeps the level
@@ -579,16 +543,14 @@ namespace Tools
 				r.nCount = i + 1;
 				nLast = x;
 			}
-			if ( bDig )
+			if ( pDig )
 			{
-				if ( x ) p[k >> 3] |= 1 << ( k & 7 );
+				if ( x ) pDig[i >> 3] |= 1 << ( i & 7 );
 			} else
-				p[k] = x;
+				pAna[i] = x;
 		}
 		if ( r.nFirst < 0 )
 			return false;
-		if ( nStep > 1 )
-			r.nCount = nValid;
 		r.fA = 0;
 		r.fB = 1;
 		if ( !bDig )
@@ -619,21 +581,12 @@ namespace Tools
 		int j = (int)( fJ + 0.5f );
 		if ( j < r.nFirst || j >= r.nCount )
 			return false;
-		const uint8_t* p = s_arrPool + r.nOffset;
-		if ( r.nCh >= 2 )
+		if ( nSlot >= 2 )
 		{
-			int k = ( j + r.nStep / 2 ) / r.nStep;
-			fValue = ( p[k >> 3] >> ( k & 7 ) ) & 1;
+			fValue = ( s_arrRefD[nSlot - 2][j >> 3] >> ( j & 7 ) ) & 1;
 			return true;
 		}
-		// analog: between two kept samples linearly
-		float fK = fJ / r.nStep;
-		int k = (int)fK;
-		int nLastK = ( r.nCount - 1 ) / r.nStep;
-		float x = p[k];
-		if ( k < nLastK )
-			x += ( p[k + 1] - x ) * ( fK - k );
-		fValue = r.fA + r.fB * x;
+		fValue = r.fA + r.fB * s_arrRefA[nSlot][j];
 		return true;
 	}
 
@@ -660,7 +613,6 @@ namespace Tools
 #include "../../../../common/battery.h"
 
 // ---------------------------------------------------------------- item
-static const char* const s_arrRefSrc[] = { "Off", "CH1", "CH2", "CH3", "CH4" };
 static const char* const s_arrFft[] = { "Off", "CH1", "CH2" };
 static const char* const s_arrIds[CItemTools::Count] = { "Math", "V/d", "FFT", "R1", "R2", "R3", "R4", "Save", "Zero cal" };
 // rows of a tool: label above the value, or both on one row
@@ -671,7 +623,6 @@ void CItemTools::Create( CWnd* pParent )
 	m_nSel = 0;
 	m_nField = 0;
 	m_bBmp = false;
-	m_nRefErr = -1;
 	m_bArmed = false;
 	m_strInfo[0][0] = m_strInfo[1][0] = m_strInfo[2][0] = 0;
 	int nRows = 0;
@@ -730,22 +681,12 @@ void CItemTools::OnPaint()
 			case Fft: p = s_arrFft[ Settings.Extra.nFft ]; break;
 			case Ref1: case Ref2: case Ref3: case Ref4:
 			{
+				// the reference of the channel k: Off / CHk shown, * stored
 				int k = i - Ref1;
-				const Tools::TRef& r = Tools::arrRefs[k];
-				strcpy( str, s_arrRefSrc[ Settings.Extra.arrRef[k] ] );
-				// stored: its channel (when another is chosen), coarser: /n
-				if ( r.bValid )
-				{
-					// * stored from it, =n stored from CHn, /n every n-th sample
-					char* q = str + strlen( str );
-					*q++ = ' ';
-					if ( r.nCh + 1 != Settings.Extra.arrRef[k] ) { *q++ = '='; *q++ = (char)( '1' + r.nCh ); }
-					else if ( r.nStep == 1 ) *q++ = '*';
-					if ( r.nStep > 1 ) { *q++ = '/'; strcpy( q, CUtils::itoa( r.nStep ) ); q += strlen( q ); }
-					*q = 0;
-				}
-				if ( m_nRefErr == k )
-					strcpy( str + strlen( str ), " full" );   // the pool has no room
+				static const char* const arrName[4] = { "CH1", "CH2", "CH3", "CH4" };
+				strcpy( str, Settings.Extra.arrRef[k] ? arrName[k] : "Off" );
+				if ( Tools::arrRefs[k].bValid )
+					strcat( str, " *" );
 				// the color of the trace before the name
 				BIOS::LCD::Bar( x - 8, y + 5, x - 4, y + 11, Tools::arrRefColor[k] );
 				break;
@@ -837,16 +778,14 @@ void CItemTools::OnKey( int nKey )
 			int k = m_nSel - Ref1;
 			if ( bLeft || bRight )
 			{
-				m_nRefErr = -1;
-				e.arrRef[k] = ( e.arrRef[k] + ( bRight ? 1 : 4 ) ) % 5;
+				e.arrRef[k] = !e.arrRef[k];
 				bGraph = true;
 			}
 			if ( bEnter )
 			{
-				// the channel chosen (Off: CH1) is stored and shown
-				if ( !e.arrRef[k] )
-					e.arrRef[k] = 1;
-				m_nRefErr = Tools::StoreRef( k, e.arrRef[k] - 1 ) ? -1 : k;
+				// the buffer of the channel is stored and shown
+				Tools::StoreRef( k );
+				e.arrRef[k] = 1;
 				bGraph = true;
 			}
 			break;
