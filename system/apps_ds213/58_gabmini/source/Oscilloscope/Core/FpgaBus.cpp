@@ -87,7 +87,8 @@ namespace FpgaBus
                 return false;
             Reg(GPIOC_BSRR) = H_L;
             _Sync();
-            (void)Bus();
+            uint16_t nWord = Bus();     // the read moves the read pointer
+            (void)nWord;
         }
         return false;
     }

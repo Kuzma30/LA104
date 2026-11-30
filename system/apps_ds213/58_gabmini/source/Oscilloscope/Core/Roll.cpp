@@ -17,12 +17,22 @@ namespace Roll
     static int s_nSinceRestart = 0;
     static uint32_t s_nGeneration = 0;
     static bool s_bStarted = false;
+    static bool s_bWaitReady = false;
+    static long s_lRestart = 0;
 
+    // After the restart (ClrW) the FPGA takes the start address Bptr of the
+    // new acquisition one or two sample periods later (status Ready, 33 ms
+    // at 1 s/div). The first read before that loaded the read pointer from
+    // the Bptr of the previous acquisition: the samples since the previous
+    // restart came again, with the old V/div and time base (a new V/div
+    // showed the old waveform after the change).
     static void _Restart()
     {
         BIOS::ADC::Restart(0);
         s_nSkip = SkipAfterRestart;
         s_nSinceRestart = 0;
+        s_bWaitReady = true;
+        s_lRestart = BIOS::SYS::GetTick();
     }
 
     void Reset()
@@ -38,6 +48,14 @@ namespace Roll
         // new settings restart the acquisition, the shown window starts again
         if ( !s_bStarted || s_nGeneration != CCoreOscilloscope::ConfigGeneration() )
             Reset();
+
+        if ( s_bWaitReady )
+        {
+            // not a single read before Ready (at most 200 ms: a FPGA without it)
+            if ( !( FpgaBus::Status() & FpgaBus::StReady ) && BIOS::SYS::GetTick() - s_lRestart < 200 )
+                return false;
+            s_bWaitReady = false;
+        }
 
         uint32_t arrNew[MaxPerTick];
         int nNew = 0;
