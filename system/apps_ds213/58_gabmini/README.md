@@ -124,7 +124,8 @@ keeps the previous sweep only when it was taken with the same settings.
   Types: Vpp, Vmax, Vmin, Vavg, Vrms (CH1 / CH2), Freq, Period, Duty,
   Wid+ / Wid- (also CH3 / CH4), Rise / Fall (10..90 %), Delay and Phase
   (CH1 -> CH2), FreqHW (edge counters of the FPGA 2.66+: CH3 / CH4 exact up
-  to 6 MHz, CH1 / CH2 up to half the sampling rate; 1 s gate). The values
+  to 6 MHz, CH1 / CH2 up to half the sampling rate; whole periods between
+  two edges in 1 s or more, 3 s below 4 Hz). The values
   come from the whole sample buffer. Stat: Left / Right on / off, F4
   reset; shows count, min, max, mean of the selected measurement.
 - **Tools**:

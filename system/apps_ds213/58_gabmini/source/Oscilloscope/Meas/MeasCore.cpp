@@ -277,7 +277,6 @@ namespace MeasCore
 
 	// ------------------------------------------------------------ FPGA counters
 	static int s_nFpga = -1;            // 0 none, 1 CH_C / CH_D, 2 also CH_A / CH_B
-	static uint32_t s_arrCount[SourceCount];
 	static uint32_t s_arrTick[SourceCount];
 	static float s_arrHw[SourceCount];
 	static bool s_arrHwValid[SourceCount];
@@ -315,11 +314,27 @@ namespace MeasCore
 		return false;
 	}
 
+	// Reciprocal counting: the frequency is the number of whole periods
+	// between two edges divided by the time between them. (A fixed 1 s gate
+	// counted 1..3 edges of a 1 Hz signal, 0.5..1.5 Hz.) The counters are
+	// polled from the main loop: an edge is dated in the middle between the
+	// poll that saw it and the previous one. The gate ends after 1 s with 4
+	// periods, else after 3 s with one period; no edge for 5 s gives 0 Hz.
+	struct TGate
+	{
+		bool bArmed;            // t0 / c0 at an edge
+		uint32_t c0, t0;        // the first edge of the gate
+		uint32_t cEnd, tEnd;    // the last edge after whole periods
+		uint32_t cPrev, tPrev;  // the previous poll
+	};
+	static TGate s_arrGate[SourceCount];
+
 	void Tick()
 	{
 		uint32_t nNow = BIOS::SYS::GetTick();
 		for ( int s = 0; s < SourceCount; s++ )
 		{
+			TGate& g = s_arrGate[s];
 			if ( !HwUsed( s ) )
 			{
 				s_arrTick[s] = 0;
@@ -328,24 +343,56 @@ namespace MeasCore
 			int nNeed = IsAnalog( s ) ? 2 : 1;
 			if ( FpgaLevel() < nNeed )
 				continue;
+			uint32_t nCount = Counter( s );
 			if ( s_arrTick[s] == 0 )
 			{
-				s_arrCount[s] = Counter( s );
+				// start: wait for the first edge
 				s_arrTick[s] = nNow;
+				g.bArmed = false;
+				g.cPrev = nCount;
+				g.tPrev = nNow;
 				continue;
 			}
-			uint32_t nDt = nNow - s_arrTick[s];
-			if ( nDt < 1000 )   // gate 1 s
-				continue;
-			uint32_t nCount = Counter( s );
-			uint32_t nEdges = nCount - s_arrCount[s];
-			float fHz = nEdges * 1000.0f / nDt;
-			if ( IsAnalog( s ) )
-				fHz *= 0.5f;    // both edges are counted
-			s_arrHw[s] = fHz;
-			s_arrHwValid[s] = true;
-			s_arrCount[s] = nCount;
-			s_arrTick[s] = nNow;
+			// analog sources count both edges: whole periods are 2 edges
+			uint32_t nPer = IsAnalog( s ) ? 2 : 1;
+			if ( nCount != g.cPrev )
+			{
+				uint32_t tEdge = g.tPrev + ( nNow - g.tPrev ) / 2;
+				if ( !g.bArmed )
+				{
+					g.bArmed = true;
+					g.c0 = g.cEnd = nCount;
+					g.t0 = g.tEnd = tEdge;
+				} else
+				if ( ( nCount - g.c0 ) % nPer == 0 )
+				{
+					g.cEnd = nCount;
+					g.tEnd = tEdge;
+				}
+			}
+			g.cPrev = nCount;
+			g.tPrev = nNow;
+
+			uint32_t nPeriods = g.bArmed ? ( g.cEnd - g.c0 ) / nPer : 0;
+			uint32_t nSpan = g.tEnd - g.t0;
+			uint32_t nWait = nNow - ( g.bArmed ? g.t0 : s_arrTick[s] );
+			bool bDone = nPeriods > 0 && nSpan > 0 &&
+				( ( nSpan >= 1000 && nPeriods >= 4 ) || nWait >= 3000 );
+			if ( bDone )
+			{
+				s_arrHw[s] = nPeriods * 1000.0f / nSpan;
+				s_arrHwValid[s] = true;
+				// the next gate starts at this edge
+				g.c0 = g.cEnd;
+				g.t0 = g.tEnd;
+			} else
+			if ( nWait >= 5000 && nPeriods == 0 )
+			{
+				s_arrHw[s] = 0;
+				s_arrHwValid[s] = true;
+				g.bArmed = false;
+				s_arrTick[s] = nNow;
+			}
 		}
 	}
 
