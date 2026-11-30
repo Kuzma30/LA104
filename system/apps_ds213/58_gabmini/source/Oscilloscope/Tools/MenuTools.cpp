@@ -5,9 +5,10 @@
 
 namespace Tools
 {
-	TRef Ref;
-	uint8_t arrRef[RefLen];
-	static float s_fRefRatio = 1;
+	TRef arrRefs[Refs];
+	const uint16_t arrRefColor[Refs] = { RGB565(a0a0a0), RGB565(d0a070), RGB565(70b0d0), RGB565(b090d0) };
+	static uint8_t s_arrPool[PoolSize];
+	static float s_arrRefRatio[Refs];
 
 	// ------------------------------------------------------------ file output
 	// sector buffer: the averaging buffer of the graph (600 bytes, cleared after)
@@ -513,56 +514,145 @@ namespace Tools
 		return CSettings::TimeBase::pfValueResolution[ Settings.Time.Resolution ] / 30.0f;
 	}
 
-	void StoreRef( int nCh )
+	static int PoolUsed()
 	{
-		int nValid = Sampler::GetValid();
-		if ( nValid > RefLen ) nValid = RefLen;
-		Ref.bValid = false;
-		Ref.nFirst = -1;
-		Ref.nCount = 0;
-		uint8_t nLast = 0x80;
-		for ( int i = 0; i < nValid; i++ )
-		{
-			uint32_t v = Sampler::GetAt( i );
-			if ( v == BIOS::ADC::NoData )
-			{
-				arrRef[i] = nLast;              // a gap keeps the level
-				continue;
-			}
-			BIOS::ADC::TSample s;
-			s.value = v;
-			nLast = arrRef[i] = nCh ? s.CH2 : s.CH1;
-			if ( Ref.nFirst < 0 ) Ref.nFirst = i;
-			Ref.nCount = i + 1;
-		}
-		if ( Ref.nFirst < 0 )
-			return;
-		Ref.nCh = nCh;
-		ChannelVolts( nCh, Ref.fA, Ref.fB );
-		Ref.fDt = SamplePeriod();
-		Ref.bValid = true;
+		int n = 0;
+		for ( int i = 0; i < Refs; i++ )
+			if ( arrRefs[i].bValid )
+				n += arrRefs[i].nBytes;
+		return n;
 	}
 
-	bool RefShown()
+	int RefFree()
 	{
-		return Settings.Extra.nRef && Ref.bValid;
+		return PoolSize - PoolUsed();
+	}
+
+	// the data of a slot out of the pool, the others moved down
+	static void RefRemove( int nSlot )
+	{
+		TRef& r = arrRefs[nSlot];
+		if ( !r.bValid )
+			return;
+		r.bValid = false;
+		int nEnd = r.nOffset + r.nBytes;
+		memmove( s_arrPool + r.nOffset, s_arrPool + nEnd, PoolSize - nEnd );
+		for ( int i = 0; i < Refs; i++ )
+			if ( arrRefs[i].bValid && arrRefs[i].nOffset > r.nOffset )
+				arrRefs[i].nOffset -= r.nBytes;
+	}
+
+	bool StoreRef( int nSlot, int nCh )
+	{
+		RefRemove( nSlot );
+		TRef& r = arrRefs[nSlot];
+		bool bDig = nCh >= 2;
+		int nValid = Sampler::GetValid();
+		if ( nValid > Sampler::Samples ) nValid = Sampler::Samples;
+		int nFree = RefFree();
+		// every 2nd, 4th .. sample when the whole buffer does not fit
+		int nStep = 1;
+		auto bytes = [&]( int st ) { int n = ( nValid + st - 1 ) / st; return bDig ? ( n + 7 ) / 8 : n; };
+		while ( bytes( nStep ) > nFree && nStep < 64 )
+			nStep *= 2;
+		if ( nValid <= 0 || bytes( nStep ) > nFree )
+			return false;
+		r.nOffset = (uint16_t)PoolUsed();
+		r.nBytes = (uint16_t)bytes( nStep );
+		r.nStep = (uint8_t)nStep;
+		r.nCh = (uint8_t)nCh;
+		uint8_t* p = s_arrPool + r.nOffset;
+		memset( p, 0, r.nBytes );
+		r.nFirst = -1;
+		r.nCount = 0;
+		uint8_t nLast = 0x80;
+		for ( int i = 0, k = 0; i < nValid; i += nStep, k++ )
+		{
+			uint32_t v = Sampler::GetAt( i );
+			uint8_t x = nLast;                  // a gap keeps the level
+			if ( v != BIOS::ADC::NoData )
+			{
+				BIOS::ADC::TSample smp;
+				smp.value = v;
+				x = nCh == 0 ? smp.CH1 : nCh == 1 ? smp.CH2 : nCh == 2 ? smp.CH3 : smp.CH4;
+				if ( r.nFirst < 0 ) r.nFirst = i;
+				r.nCount = i + 1;
+				nLast = x;
+			}
+			if ( bDig )
+			{
+				if ( x ) p[k >> 3] |= 1 << ( k & 7 );
+			} else
+				p[k] = x;
+		}
+		if ( r.nFirst < 0 )
+			return false;
+		if ( nStep > 1 )
+			r.nCount = nValid;
+		r.fA = 0;
+		r.fB = 1;
+		if ( !bDig )
+			ChannelVolts( nCh, r.fA, r.fB );
+		r.fDt = SamplePeriod();
+		r.bValid = true;
+		return true;
+	}
+
+	bool RefShown( int nSlot )
+	{
+		return Settings.Extra.arrRef[nSlot] && arrRefs[nSlot].bValid;
 	}
 
 	void RefBegin()
 	{
-		s_fRefRatio = Ref.bValid ? SamplePeriod() / Ref.fDt : 1;
+		for ( int i = 0; i < Refs; i++ )
+			s_arrRefRatio[i] = arrRefs[i].bValid ? SamplePeriod() / arrRefs[i].fDt : 1;
 	}
 
-	bool RefVolts( int nIndex, float& fVolts )
+	bool RefValue( int nSlot, int nIndex, float& fValue )
 	{
-		if ( !Ref.bValid )
+		const TRef& r = arrRefs[nSlot];
+		if ( !r.bValid )
 			return false;
 		// the same time from the start of the buffer (another time base: scaled)
-		int j = s_fRefRatio == 1 ? nIndex : (int)( nIndex * s_fRefRatio + 0.5f );
-		if ( j < Ref.nFirst || j >= Ref.nCount )
+		float fJ = s_arrRefRatio[nSlot] == 1 ? (float)nIndex : nIndex * s_arrRefRatio[nSlot];
+		int j = (int)( fJ + 0.5f );
+		if ( j < r.nFirst || j >= r.nCount )
 			return false;
-		fVolts = Ref.fA + Ref.fB * arrRef[j];
+		const uint8_t* p = s_arrPool + r.nOffset;
+		if ( r.nCh >= 2 )
+		{
+			int k = ( j + r.nStep / 2 ) / r.nStep;
+			fValue = ( p[k >> 3] >> ( k & 7 ) ) & 1;
+			return true;
+		}
+		// analog: between two kept samples linearly
+		float fK = fJ / r.nStep;
+		int k = (int)fK;
+		int nLastK = ( r.nCount - 1 ) / r.nStep;
+		float x = p[k];
+		if ( k < nLastK )
+			x += ( p[k + 1] - x ) * ( fK - k );
+		fValue = r.fA + r.fB * x;
 		return true;
+	}
+
+	void MathText( int nMath, char* str )
+	{
+		static const char arrOp[4] = { '?', '+', '-', '*' };
+		if ( !nMath )
+		{
+			strcpy( str, "Off" );
+			return;
+		}
+		auto put = [&]( int o ) {
+			if ( o < 2 ) *str++ = o ? 'B' : 'A';
+			else { *str++ = 'R'; *str++ = (char)( '1' + o - 2 ); }
+		};
+		put( MathX( nMath ) );
+		*str++ = arrOp[ MathOp( nMath ) ];
+		put( MathY( nMath ) );
+		*str = 0;
 	}
 }
 
@@ -570,17 +660,18 @@ namespace Tools
 #include "../../../../common/battery.h"
 
 // ---------------------------------------------------------------- item
-static const char* const s_arrMath[] = { "Off", "A+B", "A-B", "B-A", "A*B",
-	"A+R", "A-R", "R-A", "A*R", "B+R", "B-R", "R-B", "B*R" };
-static const char* const s_arrRef[] = { "Off", "CH1", "CH2" };
+static const char* const s_arrRefSrc[] = { "Off", "CH1", "CH2", "CH3", "CH4" };
 static const char* const s_arrFft[] = { "Off", "CH1", "CH2" };
-static const char* const s_arrIds[CItemTools::Count] = { "Math", "V/d", "FFT", "Ref", "Save CSV", "Save BMP", "Zero cal" };
+static const char* const s_arrIds[CItemTools::Count] = { "Math", "V/d", "FFT", "R1", "R2", "R3", "R4", "Save", "Zero cal" };
 // rows of a tool: label above the value, or both on one row
-static const uint8_t s_arrRows[CItemTools::Count] = { 2, 1, 1, 1, 2, 2, 2 };
+static const uint8_t s_arrRows[CItemTools::Count] = { 2, 1, 1, 1, 1, 1, 1, 2, 2 };
 
 void CItemTools::Create( CWnd* pParent )
 {
 	m_nSel = 0;
+	m_nField = 0;
+	m_bBmp = false;
+	m_nRefErr = -1;
 	m_bArmed = false;
 	m_strInfo[0][0] = m_strInfo[1][0] = m_strInfo[2][0] = 0;
 	int nRows = 0;
@@ -597,24 +688,72 @@ void CItemTools::OnPaint()
 	for ( int i = 0; i < Count; i++ )
 	{
 		int h = s_arrRows[i] * 17;
+		bool bSel = HasFocus() && i == m_nSel;
 		ui16 clr = RGB565(000000);
-		if ( HasFocus() && i == m_nSel )
+		if ( bSel )
 		{
 			BIOS::LCD::Bar( x - 2, y, m_rcClient.right - 3, y + h - 1, RGB565(000000) );
 			clr = RGB565(ffffff);
 		}
-		int w = UI::Print( x, y, clr, RGBTRANS, s_arrIds[i] );
-		const char* p = "";
+		const char* pLabel = s_arrIds[i];
+		if ( i == Save )
+			pLabel = m_bBmp ? "Save BMP" : "Save CSV";
+		int w = UI::Print( x, y, clr, RGBTRANS, pLabel );
+		char str[16];
+		const char* p = str;
+		str[0] = 0;
 		switch ( i )
 		{
-			case Math: p = s_arrMath[ Settings.Extra.nMath ]; break;
+			case Math:
+			{
+				// the field changed by Left / Right in [ ] (F4: the next one)
+				int n = Settings.Extra.nMath;
+				Tools::MathText( n, str );
+				if ( bSel && n )
+				{
+					char t[16], *q = t;
+					const char* s0 = str;
+					int nLenX = str[0] == 'R' ? 2 : 1;
+					for ( int f = 0; f < 3; f++ )
+					{
+						int nLen = f == 0 ? nLenX : f == 1 ? 1 : (int)strlen( s0 );
+						if ( f == m_nField ) *q++ = '[';
+						memcpy( q, s0, nLen ); q += nLen; s0 += nLen;
+						if ( f == m_nField ) *q++ = ']';
+					}
+					*q = 0;
+					strcpy( str, t );
+				}
+				break;
+			}
 			case MathRes: p = CSettings::AnalogChannel::ppszTextResolution[ Settings.Extra.nMathRes ]; break;
 			case Fft: p = s_arrFft[ Settings.Extra.nFft ]; break;
-			case Ref: p = s_arrRef[ Settings.Extra.nRef ]; break;
+			case Ref1: case Ref2: case Ref3: case Ref4:
+			{
+				int k = i - Ref1;
+				const Tools::TRef& r = Tools::arrRefs[k];
+				strcpy( str, s_arrRefSrc[ Settings.Extra.arrRef[k] ] );
+				// stored: its channel (when another is chosen), coarser: /n
+				if ( r.bValid )
+				{
+					// * stored from it, =n stored from CHn, /n every n-th sample
+					char* q = str + strlen( str );
+					*q++ = ' ';
+					if ( r.nCh + 1 != Settings.Extra.arrRef[k] ) { *q++ = '='; *q++ = (char)( '1' + r.nCh ); }
+					else if ( r.nStep == 1 ) *q++ = '*';
+					if ( r.nStep > 1 ) { *q++ = '/'; strcpy( q, CUtils::itoa( r.nStep ) ); q += strlen( q ); }
+					*q = 0;
+				}
+				if ( m_nRefErr == k )
+					strcpy( str + strlen( str ), " full" );   // the pool has no room
+				// the color of the trace before the name
+				BIOS::LCD::Bar( x - 8, y + 5, x - 4, y + 11, Tools::arrRefColor[k] );
+				break;
+			}
 			case Zero:
 				p = m_bArmed ? "sure? F4" : m_strInfo[2][0] ? m_strInfo[2] : "F4";
 				break;
-			default: p = m_strInfo[i - Csv][0] ? m_strInfo[i - Csv] : "F4: save"; break;
+			default: p = m_strInfo[m_bBmp][0] ? m_strInfo[m_bBmp] : "F4: save"; break;
 		}
 		if ( s_arrRows[i] == 2 )
 			UI::Print( x + 8, y + 16, clr, RGBTRANS, p );
@@ -649,12 +788,38 @@ void CItemTools::OnKey( int nKey )
 	switch ( m_nSel )
 	{
 		case Math:
+		{
+			static int s_nLast = Tools::MathCode( 1, 0, 1 );   // A+B
+			int n = e.nMath;
+			if ( bEnter && n )
+			{
+				m_nField = ( m_nField + 1 ) % 3;
+				Invalidate();
+				return;
+			}
 			if ( bLeft || bRight )
 			{
-				e.nMath = ( e.nMath + ( bRight ? 1 : 12 ) ) % 13;
+				int d = bRight ? 1 : -1;
+				if ( !n )
+				{
+					// on again with the last combination
+					n = s_nLast;
+					m_nField = 1;
+				} else
+				{
+					int op = Tools::MathOp( n ), x = Tools::MathX( n ), y = Tools::MathY( n );
+					const int N = Tools::MathOperands;
+					if ( m_nField == 0 ) x = ( x + d + N ) % N;
+					if ( m_nField == 2 ) y = ( y + d + N ) % N;
+					if ( m_nField == 1 ) op = ( op + d + 4 ) % 4;      // 0: off
+					n = Tools::MathCode( op, x, y );
+					if ( n ) s_nLast = n;
+				}
+				e.nMath = n;
 				bGraph = true;
 			}
 			break;
+		}
 		case MathRes:
 			if ( bLeft && e.nMathRes > 0 ) { e.nMathRes--; bGraph = true; }
 			if ( bRight && e.nMathRes < CSettings::AnalogChannel::_ResolutionMax ) { e.nMathRes++; bGraph = true; }
@@ -667,19 +832,40 @@ void CItemTools::OnKey( int nKey )
 				bGraph = true;
 			}
 			break;
-		case Ref:
+		case Ref1: case Ref2: case Ref3: case Ref4:
+		{
+			int k = m_nSel - Ref1;
 			if ( bLeft || bRight )
 			{
-				e.nRef = ( e.nRef + ( bRight ? 1 : 2 ) ) % 3;
+				m_nRefErr = -1;
+				e.arrRef[k] = ( e.arrRef[k] + ( bRight ? 1 : 4 ) ) % 5;
 				bGraph = true;
 			}
 			if ( bEnter )
 			{
 				// the channel chosen (Off: CH1) is stored and shown
-				if ( !e.nRef )
-					e.nRef = 1;
-				Tools::StoreRef( e.nRef - 1 );
+				if ( !e.arrRef[k] )
+					e.arrRef[k] = 1;
+				m_nRefErr = Tools::StoreRef( k, e.arrRef[k] - 1 ) ? -1 : k;
 				bGraph = true;
+			}
+			break;
+		}
+		case Save:
+			if ( bLeft || bRight )
+			{
+				m_bBmp = !m_bBmp;
+				Invalidate();
+				return;
+			}
+			if ( bEnter )
+			{
+				char strName[14];
+				Invalidate();   // the screen as it is, without the result text
+				bool bOk = m_bBmp ? Tools::SaveBmp( strName ) : Tools::SaveCsv( strName );
+				strcpy( m_strInfo[m_bBmp], bOk ? strName : "Error" );
+				Invalidate();
+				return;
 			}
 			break;
 		case Zero:
@@ -702,18 +888,6 @@ void CItemTools::OnKey( int nKey )
 				return;
 			}
 			break;
-		case Csv:
-		case Bmp:
-			if ( bEnter )
-			{
-				char strName[14];
-				Invalidate();   // the screen as it is, without the result text
-				bool bOk = m_nSel == Csv ? Tools::SaveCsv( strName ) : Tools::SaveBmp( strName );
-				strcpy( m_strInfo[m_nSel - Csv], bOk ? strName : "Error" );
-				Invalidate();
-				return;
-			}
-			break;
 	}
 	if ( bGraph )
 	{
@@ -731,11 +905,10 @@ void CItemTools::OnKey( int nKey )
 {
 	CWnd::Create( "CWndMenuTools", dwFlags, CRect( 320 - CWndMenuItem::MarginLeft, 20, 400, 240 ), pParent );
 	CSettings::TExtra& e = Settings.Extra;
-	if ( e.nMath > 12 ) e.nMath = 0;
+	if ( e.nMath > Tools::MathCode( 3, 5, 5 ) ) e.nMath = 0;
 	if ( e.nMathRes > CSettings::AnalogChannel::_ResolutionMax ) e.nMathRes = CSettings::AnalogChannel::_1V;
 	if ( e.nFft > 2 ) e.nFft = 0;
-	e.nRef = 0;     // the reference trace is not stored
-	memset( Tools::arrRef, 0xff, sizeof( Tools::arrRef ) );
+	memset( e.arrRef, 0, sizeof( e.arrRef ) );   // the references are not stored
 	m_itmTools.Create( this );
 }
 

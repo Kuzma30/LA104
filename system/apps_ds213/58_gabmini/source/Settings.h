@@ -441,10 +441,10 @@ public:
 		uint8_t arrMeasType[MeasSlots];  // CMeasCore::EType
 		uint8_t arrMeasSrc[MeasSlots];   // 0 CH1, 1 CH2, 2 CH3, 3 CH4
 		uint8_t nStat;                   // statistics: 0 off, 1 on
-		uint8_t nMath;                   // 0 off, 1 A+B, 2 A-B, 3 B-A, 4 A*B, 5.. with the reference (Tools)
+		uint8_t nMath;                   // 0 off, else X op Y of A, B, R1..R4 (Tools::MathCode)
 		uint8_t nMathRes;                // V/div of the math trace (AnalogChannel::eResolution)
 		uint8_t nFft;                    // 0 off, 1 CH1, 2 CH2
-		uint8_t nRef;                    // reference trace: 0 off, 1 CH1, 2 CH2 (stored by Enter)
+		uint8_t arrRef[4];               // references R1..R4: 0 off, 1..4 CH1..CH4 (stored by Enter)
 		uint8_t arrBeam[2];              // CH1, CH2 trace width - 1 (0..2)
 	} Extra;
 

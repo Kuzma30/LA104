@@ -336,7 +336,7 @@ void CSettings::Reset()
 	Extra.nMath = 0;
 	Extra.nMathRes = CSettings::AnalogChannel::_1V;
 	Extra.nFft = 0;
-	Extra.nRef = 0;
+	memset( Extra.arrRef, 0, sizeof( Extra.arrRef ) );
 	Extra.arrBeam[0] = Extra.arrBeam[1] = 0;
 
 	Disp.Axes = Display::_TY;

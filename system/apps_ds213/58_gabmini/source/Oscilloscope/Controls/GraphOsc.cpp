@@ -670,20 +670,44 @@ void CWndOscGraph::OnPaintTY()
 		// volts -> pixels (25 per division)
 		fMathK = BlkY / CSettings::AnalogChannel::pfValueResolution[ Settings.Extra.nMathRes ];
 	}
-	// the reference (Tools): volts at the V/div and position of its channel now
-	bool bRef = Tools::RefShown();
-	bool bUseRef = bRef || nMath >= 5;
-	float fRefK = 0;
-	int nRefZero = 0, nPrevRef = -1;
-	if ( bUseRef )
+	// the references R1..R4 (Tools): analog in volts at the V/div and
+	// position of their channel now, digital at the position of CH3 / CH4
+	int nMathOp = Tools::MathOp( nMath ), nMathX = Tools::MathX( nMath ), nMathY = Tools::MathY( nMath );
+	bool arrRefOn[Tools::Refs], bAnyRef = false;
+	float arrRefK[Tools::Refs];
+	int arrRefZero[Tools::Refs], arrRefLow[Tools::Refs], arrRefHigh[Tools::Refs], arrPrevRef[Tools::Refs];
+	for ( int r = 0; r < Tools::Refs; r++ )
 	{
-		Tools::RefBegin();
-		CSettings::AnalogChannel& rc = Tools::Ref.nCh ? Settings.CH2 : Settings.CH1;
-		int nZero = Tools::Ref.nCh ? Settings.CH2Calib.GetZero( Ch2fast ) : Settings.CH1Calib.GetZero( Ch1fast );
-		nRefZero = ( nZero * H ) >> 8;
-		fRefK = BlkY / ( CSettings::AnalogChannel::pfValueResolution[ rc.Resolution ] *
-			CSettings::AnalogChannel::pfValueProbe[ rc.Probe ] );
+		arrPrevRef[r] = -1;
+		arrRefOn[r] = Tools::RefShown( r );
+		bool bUsed = arrRefOn[r] || ( nMath && ( nMathX == r + 2 || nMathY == r + 2 ) );
+		bAnyRef = bAnyRef || bUsed;
+		const Tools::TRef& ref = Tools::arrRefs[r];
+		if ( !ref.bValid )
+		{
+			arrRefOn[r] = false;
+			continue;
+		}
+		if ( ref.nCh < 2 )
+		{
+			CSettings::AnalogChannel& rc = ref.nCh ? Settings.CH2 : Settings.CH1;
+			int nZero = ref.nCh ? Settings.CH2Calib.GetZero( Ch2fast ) : Settings.CH1Calib.GetZero( Ch1fast );
+			arrRefZero[r] = ( nZero * H ) >> 8;
+			arrRefK[r] = BlkY / ( CSettings::AnalogChannel::pfValueResolution[ rc.Resolution ] *
+				CSettings::AnalogChannel::pfValueProbe[ rc.Probe ] );
+		} else
+		{
+			CSettings::DigitalChannel& dc = ref.nCh == 2 ? Settings.CH3 : Settings.CH4;
+			int nLow = dc.u16Position;
+			int nHigh = dc.Polarity == CSettings::DigitalChannel::_POS ? nLow + 32 : nLow - 32;
+			CUtils::Clamp<int>( nLow, 0, 255 );
+			CUtils::Clamp<int>( nHigh, 0, 255 );
+			arrRefLow[r] = ( nLow * H ) >> 8;
+			arrRefHigh[r] = ( nHigh * H ) >> 8;
+		}
 	}
+	if ( bAnyRef )
+		Tools::RefBegin();
 	int nIndex = Settings.Time.Shift;
 	bool bDecode = DecodeUi::BeginFrame( nIndex, nMax );
 
@@ -856,38 +880,46 @@ void CWndOscGraph::OnPaintTY()
 				nPrev4 = nSampleY4;
 			}
 		}
-		float fRef = 0;
-		bool bHaveRef = bUseRef && Tools::RefVolts( nIndex, fRef );
-		if ( bRef && bHaveRef )
+		// references: their values here (also for the math)
+		float arrRefV[Tools::Refs];
+		bool arrRefHave[Tools::Refs];
+		for ( int r = 0; r < Tools::Refs; r++ )
 		{
-			int nY = nRefZero + (int)( fRef * fRefK );
-			CUtils::Clamp<int>( nY, 0, H - 1 );
-			if ( nPrevRef < 0 )
-				nPrevRef = nY;
-			for ( int _y = min( nY, nPrevRef ); _y <= max( nY, nPrevRef ); _y++ )
-				column[_y] = RGB565(a0a0a0);
-			nPrevRef = nY;
-		} else
-			nPrevRef = -1;
-
-		if ( nMath && Sample.value != BIOS::ADC::NoData && ( nMath < 5 || bHaveRef ) )
-		{
-			float v1 = fA1 + fB1 * Sample.CH1, v2 = fA2 + fB2 * Sample.CH2, m;
-			switch ( nMath )
+			arrRefHave[r] = bAnyRef && Tools::RefValue( r, nIndex, arrRefV[r] );
+			if ( !arrRefOn[r] || !arrRefHave[r] )
 			{
-				case 1: m = v1 + v2; break;
-				case 2: m = v1 - v2; break;
-				case 3: m = v2 - v1; break;
-				case 4: m = v1 * v2; break;
-				case 5: m = v1 + fRef; break;
-				case 6: m = v1 - fRef; break;
-				case 7: m = fRef - v1; break;
-				case 8: m = v1 * fRef; break;
-				case 9: m = v2 + fRef; break;
-				case 10: m = v2 - fRef; break;
-				case 11: m = fRef - v2; break;
-				default: m = v2 * fRef; break;
+				arrPrevRef[r] = -1;
+				continue;
 			}
+			int nY = Tools::arrRefs[r].nCh < 2 ? arrRefZero[r] + (int)( arrRefV[r] * arrRefK[r] ) :
+				( arrRefV[r] > 0.5f ? arrRefHigh[r] : arrRefLow[r] );
+			CUtils::Clamp<int>( nY, 0, H - 1 );
+			if ( arrPrevRef[r] < 0 )
+				arrPrevRef[r] = nY;
+			for ( int _y = min( nY, arrPrevRef[r] ); _y <= max( nY, arrPrevRef[r] ); _y++ )
+				column[_y] = Tools::arrRefColor[r];
+			arrPrevRef[r] = nY;
+		}
+
+		// math X op Y of A, B, R1..R4 (a missing operand: no point)
+		float arrOp[2];
+		bool bMath = nMath != 0;
+		for ( int k = 0; k < 2 && bMath; k++ )
+		{
+			int o = k ? nMathY : nMathX;
+			if ( o < 2 )
+			{
+				bMath = Sample.value != BIOS::ADC::NoData;
+				arrOp[k] = o ? fA2 + fB2 * Sample.CH2 : fA1 + fB1 * Sample.CH1;
+			} else
+			{
+				bMath = arrRefHave[o - 2];
+				arrOp[k] = arrRefV[o - 2];
+			}
+		}
+		if ( bMath )
+		{
+			float m = nMathOp == 1 ? arrOp[0] + arrOp[1] : nMathOp == 2 ? arrOp[0] - arrOp[1] : arrOp[0] * arrOp[1];
 			int nY = H / 2 + (int)( m * fMathK );
 			CUtils::Clamp<int>( nY, 0, H - 1 );
 			if ( nPrevm == -1 )

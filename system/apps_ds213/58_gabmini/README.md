@@ -136,9 +136,9 @@ keeps the previous sweep only when it was taken with the same settings.
   come from the whole sample buffer. Stat: Left / Right on / off, F4
   reset; shows count, min, max, mean of the selected measurement.
 - **Tools**:
-  - Math: A+B, A-B, B-A, A*B of CH1 and CH2 and A+R, A-R, R-A, A*R,
-    B+R, B-R, R-B, B*R with the reference R, in volts, magenta trace,
-    scale "Math V/d", zero in the middle of the screen
+  - Math: X op Y, operands A (CH1), B (CH2), R1..R4, ops + - *, in volts,
+    magenta trace; Left / Right changes the field in [ ], F4 the next field;
+    scale "Math V/d"
   - FFT: spectrum of CH1 or CH2 (1024 samples from the screen start, 256
     with Buf:Scr; Hann window, bins to fs/2, 10 dB grid, 0 dB = full scale
     sine), peak frequency and level interpolated between the bins, the bin
@@ -147,10 +147,13 @@ keeps the previous sweep only when it was taken with the same settings.
     (floor about 0.2 %, quantization of the 8 bit ADC). Cursors X1 / X2 of
     the Cursor tab are frequency lines: frequency and level of each, the
     difference (Hz, dB) on the graph and in the Cursor tab
-  - Ref: Off / CH1 / CH2, F4 stores the whole buffer of that channel (up to
-    4096 samples, raw ADC with the scale in volts, 4 KB RAM) as a gray
-    reference: shown at the V/div and position of its channel now, scrolls
-    with the buffer, scaled in time at another time base; an operand of Math
+  - R1..R4: Off / CH1..CH4, F4 stores the whole buffer of that channel as a
+    reference in its color: analog raw ADC with the scale in volts (shown at
+    the V/div and position of its channel now, scaled in time at another
+    time base), digital one bit per sample; a pool of 9 KB RAM (2 analog of
+    4096 samples + digital), a reference that does not fit keeps every
+    2nd, 4th .. sample (/n after the name); operands of Math
+  - Save: Left / Right CSV / BMP, F4 saves
   - Save CSV (WAVnnn.CSV: sample, CH1 V, CH2 V, CH3, CH4) and Save BMP
     (SCRnnn.BMP, the screen, 16 bit) on the disk of the device
   - Zero cal: zero of CH1 and CH2 for every V/div. Disconnect the probes
