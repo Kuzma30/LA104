@@ -5,6 +5,8 @@
 #include "../../os_host/source/framework/BufferedIo.h"
 #include "../../os_host/source/framework/Serialize.h"
 
+#include "Icons.h"
+
 #define MaxLines 14
 
 int nSelected = 0;
@@ -125,6 +127,273 @@ bool CFolder::CheckModification()
 	return true;
 }
 
+// ------------------------------------------------------------ programs
+// known programs: the file, the names (English, Ukrainian), the icon, the color
+struct TApp { const char* strFile; const char* strEn; const char* strUk; uint8_t nIcon; uint16_t clr; };
+static const TApp arrApps[] = {
+	{ "MINIOSC.ELF",  "Oscilloscope", "Осцилограф",   0, RGB565(ffff00) },
+	{ "LOGIC.ELF",    "Logic",        "Логіка",       1, RGB565(40ff40) },
+	{ "FREQ.ELF",     "Freq. resp.",  "АЧХ",          2, RGB565(00ffff) },
+	{ "MINICAL.ELF",  "Calibration",  "Калібрування", 3, RGB565(ff9020) },
+	{ "FPGATEST.ELF", "FPGA test",    "Тест FPGA",    4, RGB565(ff60ff) },
+	{ "FPGALOAD.ELF", "FPGA load",    "FPGA завант.", 5, RGB565(60a0ff) },
+};
+static const int OtherIcon = 6;
+
+static bool SameName(const char* a, const char* b)
+{
+	for (;; a++, b++)
+	{
+		char ca = *a, cb = *b;
+		if (ca >= 'a' && ca <= 'z') ca -= 32;
+		if (cb >= 'a' && cb <= 'z') cb -= 32;
+		if (ca != cb)
+			return false;
+		if (!ca)
+			return true;
+	}
+}
+
+static bool IsProgram(const char* strName)
+{
+	const char* pExt = strrchr(strName, '.');
+	return pExt && SameName(pExt, ".ELF") && !SameName(strName, "SHELL.ELF");
+}
+
+// index in arrApps, -1 for another program
+static int AppIndex(const char* strName)
+{
+	for (int i = 0; i < (int)COUNT(arrApps); i++)
+		if (SameName(strName, arrApps[i].strFile))
+			return i;
+	return -1;
+}
+
+// the known programs in the order of the table, the others after them by name
+/*static*/ int CWndUserManager::CompareApp( BIOS::FAT::TFindFile& fA, BIOS::FAT::TFindFile& fB )
+{
+	int a = AppIndex(fA.strName), b = AppIndex(fB.strName);
+	if (a < 0) a = COUNT(arrApps);
+	if (b < 0) b = COUNT(arrApps);
+	if (a != b)
+		return b - a;
+	return strcmp(fB.strName, fA.strName);
+}
+
+// a small text file of the disk: the first line into str
+static bool ReadLine(const char* strFile, char* str, int nMax)
+{
+	uint8_t sector[BIOS::FAT::SectorSize];
+	str[0] = 0;
+	if (BIOS::FAT::Open(strFile, BIOS::FAT::IoRead) != BIOS::FAT::EOk)
+		return false;
+	bool ok = BIOS::FAT::Read(sector) == BIOS::FAT::EOk;
+	BIOS::FAT::Close();
+	if (!ok)
+		return false;
+	int i = 0, j = 0;
+	while (i < 16 && (sector[i] == ' ' || sector[i] >= 0x80))   // spaces, UTF-8 mark
+		i++;
+	while (j < nMax - 1 && i < (int)sizeof(sector) && sector[i] >= ' ' && sector[i] < 127)
+		str[j++] = (char)sector[i++];
+	str[j] = 0;
+	return j > 0;
+}
+
+// UTF-8 text: characters, not bytes
+static int TextWidth(const char* str)
+{
+	int n = 0;
+	for (; *str; str++)
+		if ((*str & 0xc0) != 0x80)
+			n++;
+	return n * 8;
+}
+
+void CWndUserManager::ReadConfig()
+{
+	char str[16];
+	ReadLine("LANG.CFG", str, sizeof(str));
+	m_bUk = SameName(str, "UK");
+	// SHELL.CFG: F = the file list, otherwise the programs
+	ReadLine("SHELL.CFG", str, sizeof(str));
+	m_bApps = !(str[0] == 'F' || str[0] == 'f');
+}
+
+void CWndUserManager::Reload()
+{
+	static char strRoot[1] = "";
+	LoadFileList(m_bApps ? strRoot : m_strCurrentPath);
+	SortFileList();
+	if (nSelected >= m_arrFiles.GetSize())
+		nSelected = 0;
+	if (m_nApp >= m_arrFiles.GetSize())
+		m_nApp = 0;
+}
+
+void CWndUserManager::SetMode(bool bApps)
+{
+	m_bApps = bApps;
+	// remembered for the next start (written only here)
+	uint8_t sector[BIOS::FAT::SectorSize];
+	memset(sector, 0, sizeof(sector));
+	sector[0] = bApps ? 'A' : 'F';
+	sector[1] = '\n';
+	if (BIOS::FAT::Open("SHELL.CFG", BIOS::FAT::IoWrite) == BIOS::FAT::EOk)
+	{
+		BIOS::FAT::Write(sector);
+		BIOS::FAT::Close(2);
+	}
+	nSelected = nScroll = 0;
+	m_nApp = m_nAppRow = 0;
+	Reload();
+	Invalidate();
+}
+
+// tiles: columns of at least 100 pixels, rows between the title and the hint
+static const int AppTop = 16, AppBottom = BIOS::LCD::Height - 14;
+static const int AppCols = BIOS::LCD::Width / 100, AppRows = (AppBottom - AppTop) / 100;
+static const int TileW = BIOS::LCD::Width / AppCols, TileH = (AppBottom - AppTop) / AppRows;
+
+void CWndUserManager::PaintTitle(const char* strTitle)
+{
+	CRect rcTop(0, 0, BIOS::LCD::Width, 16);
+	GUI::Background(rcTop, RGB565(101010), RGB565(404040));
+	int x = BIOS::LCD::Print(0, 0, RGB565(000000), RGB565(b0b0b0), strTitle);
+	BIOS::LCD::Draw( x, 0, RGB565(b0b0b0), RGBTRANS, CShapes_sel_right);
+}
+
+void CWndUserManager::PaintHint(const char* strHint)
+{
+	CRect rcBack(0, BIOS::LCD::Height - 14, BIOS::LCD::Width, BIOS::LCD::Height);
+	GUI::Background(rcBack, RGB565(404040), RGB565(404040));
+	BIOS::LCD::Print( 4, rcBack.top, RGB565(b0b0b0), RGBTRANS, strHint);
+	if (m_bApps && m_arrFiles.GetSize() > 0)
+	{
+		char str[12];
+		sprintf(str, "%d/%d", m_nApp + 1, m_arrFiles.GetSize());
+		BIOS::LCD::Print( BIOS::LCD::Width - 4 - TextWidth(str), rcBack.top, RGB565(b0b0b0), RGBTRANS, str);
+	}
+}
+
+void CWndUserManager::DrawTile(int i, bool bSelected)
+{
+	int nRow = i / AppCols - m_nAppRow;
+	if (nRow < 0 || nRow >= AppRows)
+		return;
+	CRect rcTile((i % AppCols) * TileW, AppTop + nRow * TileH, 0, 0);
+	rcTile.right = rcTile.left + TileW;
+	rcTile.bottom = rcTile.top + TileH;
+	BIOS::LCD::Bar(rcTile, RGB565(000000));
+	if (i >= m_arrFiles.GetSize())
+		return;
+	CRect rc(rcTile.left + 2, rcTile.top + 2, rcTile.right - 2, rcTile.bottom - 2);
+	if (bSelected)
+		GUI::Background(rc, RGB565(007070), RGB565(004040));
+	else
+		GUI::Background(rc, RGB565(303030), RGB565(181818));
+
+	const char* strName = m_arrFiles[i].strName;
+	int nApp = AppIndex(strName);
+	int nIcon = nApp >= 0 ? arrApps[nApp].nIcon : OtherIcon;
+	ui16 clr = nApp >= 0 ? arrApps[nApp].clr : RGB565(c0c0c0);
+	if (bSelected)
+	{
+		CRect rcFrame(rc.left, rc.top, rc.right, rc.top + 2);
+		BIOS::LCD::Bar(rcFrame, clr);
+		rcFrame = CRect(rc.left, rc.bottom - 2, rc.right, rc.bottom);
+		BIOS::LCD::Bar(rcFrame, clr);
+	}
+
+	// the icon twice as large, a bar for every run of set pixels
+	int x0 = rcTile.left + (TileW - 48) / 2, y0 = rcTile.top + 12;
+	const uint8_t* p = arrIcons[nIcon];
+	for (int y = 0; y < 24; y++, p += 3)
+	{
+		uint32_t bits = (p[0] << 16) | (p[1] << 8) | p[2];
+		for (int x = 0; x < 24; )
+		{
+			if (!(bits & (0x800000 >> x)))
+			{
+				x++;
+				continue;
+			}
+			int x1 = x;
+			while (x < 24 && (bits & (0x800000 >> x)))
+				x++;
+			BIOS::LCD::Bar(x0 + 2 * x1, y0 + 2 * y, x0 + 2 * x, y0 + 2 * y + 2, clr);
+		}
+	}
+
+	char strLabel[16];
+	const char* pLabel = strLabel;
+	if (nApp >= 0)
+		pLabel = m_bUk ? arrApps[nApp].strUk : arrApps[nApp].strEn;
+	else
+	{
+		// another program: the name without .ELF
+		strncpy(strLabel, strName, sizeof(strLabel) - 1);
+		strLabel[sizeof(strLabel) - 1] = 0;
+		char* pDot = strrchr(strLabel, '.');
+		if (pDot)
+			*pDot = 0;
+	}
+	int w = TextWidth(pLabel);
+	BIOS::LCD::Print(rcTile.left + (TileW - w) / 2, y0 + 48 + 12,
+		bSelected ? RGB565(ffffff) : RGB565(c0c0c0), RGBTRANS, pLabel);
+}
+
+void CWndUserManager::PaintApps()
+{
+	PaintTitle(m_bUk ? " Програми" : " Programs");
+	int nCount = m_arrFiles.GetSize();
+	if (nCount == 0)
+	{
+		CRect rc(0, AppTop, BIOS::LCD::Width, AppBottom);
+		BIOS::LCD::Bar(rc, RGB565(000000));
+		BIOS::LCD::Print(8, AppTop + 8, RGB565(c0c0c0), RGBTRANS,
+			m_bUk ? "Немає програм (*.ELF)" : "No programs (*.ELF)");
+	}
+	else
+		for (int i = m_nAppRow * AppCols; i < (m_nAppRow + AppRows) * AppCols; i++)
+			DrawTile(i, i == m_nApp);
+	PaintHint(m_bUk ? "F1 запуск   F3 файли" : "F1 run   F3 files");
+}
+
+void CWndUserManager::OnKeyApps(int nKey)
+{
+	int nCount = m_arrFiles.GetSize();
+	if (nCount == 0)
+		return;
+	if (nKey == BIOS::KEY::Enter || nKey == BIOS::KEY::F4)
+	{
+		static char strRoot[1] = "";
+		Exec(strRoot, m_arrFiles[m_nApp].strName);
+		return;
+	}
+	int nOld = m_nApp;
+	if (nKey == BIOS::KEY::Right && m_nApp + 1 < nCount)
+		m_nApp++;
+	if (nKey == BIOS::KEY::Left && m_nApp > 0)
+		m_nApp--;
+	if (nKey == BIOS::KEY::Down && m_nApp / AppCols < (nCount - 1) / AppCols)
+		m_nApp = min(m_nApp + AppCols, nCount - 1);
+	if (nKey == BIOS::KEY::Up && m_nApp >= AppCols)
+		m_nApp -= AppCols;
+	if (m_nApp == nOld)
+		return;
+	int nRow = m_nApp / AppCols;
+	if (nRow < m_nAppRow || nRow >= m_nAppRow + AppRows)
+	{
+		m_nAppRow = nRow < m_nAppRow ? nRow : nRow - AppRows + 1;
+		PaintApps();
+		return;
+	}
+	DrawTile(nOld, false);
+	DrawTile(m_nApp, true);
+	PaintHint(m_bUk ? "F1 запуск   F3 файли" : "F1 run   F3 files");
+}
+
 void CWndUserManager::InitFileList()
 {
 	m_arrFiles.Init( m_arrFilesData, COUNT(m_arrFilesData) );
@@ -142,7 +411,7 @@ bool CWndUserManager::LoadFileList(char* strPath)
 	m_arrFiles.RemoveAll();
 
 	BIOS::FAT::TFindFile curFile;
-	if ( strPath[0] != 0 )
+	if ( strPath[0] != 0 && !m_bApps )
 	{
 		strcpy( curFile.strName, ".." );
 		curFile.nAtrib = BIOS::FAT::EDirectory;
@@ -156,6 +425,9 @@ bool CWndUserManager::LoadFileList(char* strPath)
 	{
 		if ( curFile.strName[0] == '.' )
 			continue;
+		// programs mode: only the programs, not the shell itself
+		if ( m_bApps && ( ( curFile.nAtrib & BIOS::FAT::EDirectory ) || !IsProgram( curFile.strName ) ) )
+			continue;
 		m_arrFiles.Add( curFile );
 		if ( m_arrFiles.GetSize() >= m_arrFiles.GetMaxSize() )
 			break;
@@ -166,7 +438,7 @@ bool CWndUserManager::LoadFileList(char* strPath)
 
 void CWndUserManager::SortFileList()
 {
-	m_arrFiles.Sort( CompareFile );
+	m_arrFiles.Sort( m_bApps ? CompareApp : CompareFile );
 /*
 	if (!mCheckAutorun)
 		return;
@@ -243,6 +515,11 @@ void DrawDelimLines(int y, ui16 clr)
 
 void CWndUserManager::OnPaint()
 {
+	if ( m_bApps )
+	{
+		PaintApps();
+		return;
+	}
 	if ( HasFocus() && nSelected == -1 )
 		nSelected = 0; // enters the list
 
@@ -250,7 +527,7 @@ void CWndUserManager::OnPaint()
 	GUI::Background(rcTop, RGB565(101010), RGB565(404040));
 
         int x = 0, y = 0;
-        x += BIOS::LCD::Print(x, 0, RGB565(000000), RGB565(b0b0b0), " File Manager");
+        x += BIOS::LCD::Print(x, 0, RGB565(000000), RGB565(b0b0b0), m_bUk ? " Файли" : " File Manager");
         x += BIOS::LCD::Draw( x, 0, RGB565(b0b0b0), RGBTRANS, CShapes_sel_right);
 
         x += 8;
@@ -296,10 +573,7 @@ void CWndUserManager::OnPaint()
 		y += 14;
 	}
 	DrawProgress();
-
-        CRect rcBack( 0, y, /*320*/BIOS::LCD::Width, y+14);
-	GUI::Background(rcBack, RGB565(404040), RGB565(404040));
-	BIOS::LCD::Print( 4, y, RGB565(808080), RGBTRANS, "Built: " __DATE__ " " __TIME__);
+	PaintHint(m_bUk ? "F1 відкрити  F3 програми  F4 аргумент" : "F1 open  F3 programs  F4 argument");
 }
 
 void CWndUserManager::DrawProgress()
@@ -439,6 +713,18 @@ void CWndUserManager::DrawLine( BIOS::FAT::TFindFile& fileInfo, int y, bool bSel
 
 void CWndUserManager::OnKey(int nKey)
 {
+	if ( nKey == BIOS::KEY::F3 )
+	{
+		SetMode( !m_bApps );
+		return;
+	}
+	if ( m_bApps )
+	{
+		OnKeyApps( nKey );
+		return;
+	}
+	if ( m_arrFiles.GetSize() == 0 )
+		return;
 	if ( nKey == BIOS::KEY::Down ) 
 	{
 		if ( nSelected + 1 < m_arrFiles.GetSize() )
@@ -540,8 +826,7 @@ void CWndUserManager::OnTimer()
 {
         if (CFolder::CheckModification())
 	{
-		LoadFileList(m_strCurrentPath);
-		SortFileList();
+		Reload();
 
 //		mCheckAutorun = true;
 		redrawTimer = true;
@@ -578,8 +863,17 @@ void CWndUserManager::OnMessage(CWnd* pSender, int code, uintptr_t data)
 
 	if (code == ToWord('L', 'E') )
 	{
-		LoadFileList(m_strCurrentPath);
-		SortFileList();
+		ReadConfig();
+		Reload();
+		// the program started last is selected
+		char strLast[16];
+		if ( m_bApps && ReadLine("LASTAPP.CFG", strLast, sizeof(strLast)) )
+			for ( int i = 0; i < m_arrFiles.GetSize(); i++ )
+				if ( SameName( strLast, m_arrFiles[i].strName ) )
+				{
+					m_nApp = i;
+					m_nAppRow = max( 0, i / AppCols - AppRows + 1 );
+				}
 		return;
 	}
 }

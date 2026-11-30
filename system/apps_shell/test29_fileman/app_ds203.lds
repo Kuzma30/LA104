@@ -1,6 +1,6 @@
 MEMORY
 {
-  rom (rx) : ORIGIN = 0x08019000, LENGTH = 16K
+  rom (rx) : ORIGIN = 0x08019000, LENGTH = 12K   /* minical from 0x0801C000 */
   ram (rwx) : ORIGIN = 0x20005200, LENGTH = 4K
   null (rwx): ORIGIN = 0x00001000, LENGTH = 4K
 /*

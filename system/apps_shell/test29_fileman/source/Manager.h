@@ -27,6 +27,10 @@ class CWndUserManager : public CWnd, CFolder
 	CWndMessageBox		m_wndMessage;	
 	char mExtraArgument[64];
 	CFolder			m_folder;
+	bool m_bApps{true};         // programs as tiles (only *.ELF of the root)
+	bool m_bUk{false};          // LANG.CFG: UK
+	int m_nApp{0};              // selected tile
+	int m_nAppRow{0};           // first row shown
 
 public:
 	CWndUserManager();
@@ -48,4 +52,15 @@ private:
 	void Exec(char* strPath, char* strFile);
 	void DrawProgress();
 	void SelectFile(char* strName);
+
+	// programs mode
+	void Reload();
+	void ReadConfig();
+	void SetMode(bool bApps);
+	void PaintApps();
+	void PaintTitle(const char* strTitle);
+	void PaintHint(const char* strHint);
+	void DrawTile(int i, bool bSelected);
+	void OnKeyApps(int nKey);
+	static int CompareApp( BIOS::FAT::TFindFile& fA, BIOS::FAT::TFindFile& fB );
 };
