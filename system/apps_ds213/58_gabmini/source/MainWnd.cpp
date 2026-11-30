@@ -95,6 +95,9 @@ void CMainWnd::Create()
 
 /*virtual*/ void CMainWnd::OnPaint()
 {
+	// the full screen is covered by the picture
+	if ( m_bFull )
+		return;
 	//BIOS::LCD::Clear(RGB565(000000));
 	GUI::Background(CRect(0, 0, BIOS::LCD::Width, BIOS::LCD::Height), RGB565(101010), RGB565(404040));
 }
@@ -123,6 +126,130 @@ void CMainWnd::ToggleRunStop()
 		m_wndGraph.Invalidate();
 }
 
+static bool _AnalogOn(int nCh)
+{
+	return ( nCh ? Settings.CH2 : Settings.CH1 ).Enabled == CSettings::AnalogChannel::_YES;
+}
+
+void CMainWnd::EnterFull()
+{
+	if ( m_bFull )
+		return;
+	m_pFullFocus = CWnd::m_pFocus;
+	// 320 columns are drawn: the window must not start later
+	int nMaxShift = CCoreOscilloscope::BufferLength() - BIOS::LCD::Width;
+	if ( Settings.Time.Shift > nMaxShift )
+		Settings.Time.Shift = nMaxShift > (int)Settings.Time.InvalidFirst ? nMaxShift : (int)Settings.Time.InvalidFirst;
+	// the channel of the focused item, otherwise the first one that is on
+	int nCh = m_pFullFocus == &m_wndMenuInput.m_itmCH2 ? 1 : 0;
+	if ( !_AnalogOn( nCh ) && _AnalogOn( 1 - nCh ) )
+		nCh = 1 - nCh;
+	m_nFullCh = nCh;
+	m_bFull = true;
+	m_wndGraph.SetFull( true, m_nFullCh );
+	mWndToolBar.ShowWindow( false );
+	m_wndMenuInput.ShowWindow( false );
+	m_wndZoomBar.ShowWindow( false );
+	m_wndLReferences.ShowWindow( false );
+	m_wndTReferences.ShowWindow( false );
+	WindowMessage( CWnd::WmPaint );
+}
+
+void CMainWnd::LeaveFull()
+{
+	if ( !m_bFull )
+		return;
+	m_bFull = false;
+	m_wndGraph.SetFull( false, m_nFullCh );
+	mWndToolBar.ShowWindow( true );
+	m_wndMenuInput.ShowWindow( true );
+	m_wndZoomBar.ShowWindow( true );
+	m_wndLReferences.ShowWindow( true );
+	m_wndTReferences.ShowWindow( true );
+	// back on the item that was focused
+	if ( m_pFullFocus )
+		CWnd::m_pFocus = m_pFullFocus;
+	WindowMessage( CWnd::WmPaint );
+}
+
+bool CMainWnd::OnShortF2()
+{
+	if ( m_bFull )
+	{
+		LeaveFull();
+		return true;
+	}
+	// focus on an item of the Input menu (not in its lists); the full screen
+	// is the T-Y picture (FFT and X-Y keep their place)
+	CWnd* pFocus = CWnd::m_pFocus;
+	if ( pFocus && pFocus->m_pParent == &m_wndMenuInput && m_wndMenuInput.IsVisible() &&
+		m_wndGraph.IsVisible() && !CWnd::GetOverlay().IsValid() &&
+		!Settings.Extra.nFft && Settings.Disp.Axes == CSettings::Display::_TY )
+	{
+		EnterFull();
+		return true;
+	}
+	return false;
+}
+
+// F3 / F4: the previous / next channel that is on
+void CMainWnd::SwitchFullChannel(int nDirection)
+{
+	int nCh = 1 - m_nFullCh;
+	(void)nDirection;		// two channels: both directions give the other one
+	if ( !_AnalogOn( nCh ) )
+		return;
+	m_nFullCh = nCh;
+	m_wndGraph.SetFullChannel( nCh );
+	m_wndGraph.PaintFullInfo();
+}
+
+// the new time base / V per division, as the Input menu applies it ('i', 'u'),
+// without the items of the (hidden) menu: a window paints itself when it is
+// invalidated, also under a hidden parent
+void CMainWnd::ApplyFullInput()
+{
+	CCoreOscilloscope::ConfigureAdc();
+	WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
+}
+
+// - / + : time per division
+void CMainWnd::ChangeFullTime(int nDirection)
+{
+	int r = (int)Settings.Time.Resolution + nDirection;
+	if ( r < 0 || r > (int)CSettings::TimeBase::_ResolutionMax )
+		return;
+	Settings.Time.Resolution = (CSettings::TimeBase::EResolution)r;
+	m_wndGraph.MarkFullInfo();
+	ApplyFullInput();
+}
+
+// < / > : volts per division of the active channel
+void CMainWnd::ChangeFullVolts(int nDirection)
+{
+	CSettings::AnalogChannel& ch = m_nFullCh ? Settings.CH2 : Settings.CH1;
+	int r = (int)ch.Resolution + nDirection;
+	if ( r < 0 || r > (int)CSettings::AnalogChannel::_ResolutionMax )
+		return;
+	ch.Resolution = (CSettings::AnalogChannel::eResolution)r;
+	m_wndGraph.MarkFullInfo();
+	ApplyFullInput();
+}
+
+void CMainWnd::OnFullKey(int nKey)
+{
+	switch ( nKey )
+	{
+		case BIOS::KEY::F3:		AutoSet(); break;
+		case BIOS::KEY::F4:		SwitchFullChannel( 1 ); break;
+		case BIOS::KEY::Left:	ChangeFullTime( -1 ); break;
+		case BIOS::KEY::Right:	ChangeFullTime( 1 ); break;
+		case BIOS::KEY::Up:		ChangeFullVolts( -1 ); break;
+		case BIOS::KEY::Down:	ChangeFullVolts( 1 ); break;
+		default: break;
+	}
+}
+
 // F3: automatic V/div, position, time base and trigger (Oscilloscope/Core/AutoSet)
 void CMainWnd::AutoSet()
 {
@@ -138,6 +265,7 @@ void CMainWnd::AutoSet()
 	m_wndGraph.ClearAverage();
 	m_wndGraph.ClearPersist();
 	// ranges, time base and trigger changed: redraw everything
+	m_wndGraph.MarkFullInfo();
 	WindowMessage( CWnd::WmPaint );
 
 	if ( result == AutoSet::NoSignal )
@@ -269,7 +397,11 @@ void CMainWnd::AutoSet()
 // only if we will wait for full buffer, but that would reduce redraw time
 #ifdef DS203
 // + invalid first + scroll offset
-			bool bScreenReady = BIOS::ADC::GetPointer() > (300 + Settings.Time.InvalidFirst);
+			// the window shown is Shift .. Shift + columns (300, 320 in the full
+			// screen): what the FPGA has not written yet is the previous capture
+			int nNeeded = ( Settings.Time.Shift > Settings.Time.InvalidFirst ?
+				Settings.Time.Shift : Settings.Time.InvalidFirst ) + CWndGraph::Columns();
+			bool bScreenReady = BIOS::ADC::GetPointer() > nNeeded;
 //			bool canProcess = true;
 #else
 			bool bScreenReady = true;

@@ -71,7 +71,7 @@ namespace Roll
         }
 
         if ( nNew > 0 )
-            Sampler::RollAppend( arrNew, nNew, Settings.Time.Shift, CWndGraph::MaxX );
+            Sampler::RollAppend( arrNew, nNew, Settings.Time.Shift, CWndGraph::Columns() );
         return nNew > 0;
     }
 }

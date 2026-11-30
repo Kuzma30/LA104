@@ -66,7 +66,7 @@ static uint32_t s_nConfigGeneration = 0;
 		FpgaBus::SetDepth( nCapture >= Sampler::Samples ? 4095 : nCapture );
 		FpgaBus::SetPeak( 0, 0 );
 	}
-	int nMaxShift = nLength - CWndGraph::MaxX;
+	int nMaxShift = nLength - CWndGraph::Columns();
 	if ( Settings.Time.Shift > nMaxShift )
 		Settings.Time.Shift = nMaxShift;
 	if ( Settings.Time.Shift < Settings.Time.InvalidFirst )

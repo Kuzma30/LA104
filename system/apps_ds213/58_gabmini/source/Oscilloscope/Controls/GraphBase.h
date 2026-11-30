@@ -18,6 +18,9 @@ public:
 	};
 
 //public:
+	// columns drawn: MaxX, in the full screen of the oscilloscope the width of
+	// the screen (the shift limit and the roll window follow it)
+	static int& Columns() { static int nColumns = MaxX; return nColumns; }
 //	static ui16	m_nMaxX;
 
 public:

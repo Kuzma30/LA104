@@ -1,6 +1,37 @@
 # gabmini (58gmin03.elf): oscilloscope + generator for the DS203 / DS213
 
 Keys: F1 run / stop, F2 back, F3 automatic setup (oscilloscope tabs), F4 enter.
+F2 on the Input menu: the full screen; F2 held for a second: exit.
+
+## Full screen
+
+F2 (short) with the focus on an item of the Input menu hides the toolbar, the
+menu and the references and draws the signal on the whole screen: it is not
+a scaled picture, the columns are the samples (one pixel per sample, 320
+columns: the 10 divisions of 30 and a part) and the 240 rows are 8 divisions
+of 30. The cursors, the trigger mark, the math and the decoded data are in it.
+The active channel (CH1 / CH2 that is on; the channel of the focused item at
+the start) with its V/div and the time per division are in the top left
+corner (the picture does not write over it, so it does not flicker), STOP /
+TRIG in the top right one. The markers of the 0 V levels of the channels,
+of the math and of the trigger level (as the references left of the graph
+in the menus) are in the first columns of the picture, the trigger position
+is the triangle at the top.
+
+| Key | |
+|---|---|
+| F1 | run / stop, as always |
+| F3 | automatic setup, as in the menus |
+| F4 | the other channel that is on |
+| `-` / `+` | time per division, shorter / longer |
+| `<` / `>` | V/div of the active channel, smaller / larger |
+| F2 | back to the menu (the same item is focused) |
+| F2 held for 1 s | exit the application (from the menus as well) |
+
+The F2 key repeats while it is held, a repeat is not a new press, so two
+presses closer than 0.5 s count as one. The full screen is for the T-Y
+picture: with FFT or X-Y on, F2 does not open it. The persistence history
+(the phosphor) is kept for 300 x 200 and is off in the full screen.
 
 ## Oscilloscope tabs
 

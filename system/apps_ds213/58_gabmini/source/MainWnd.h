@@ -38,6 +38,22 @@ public:
 	CWndTimeReferences	m_wndTReferences;
 
 	bool				mRunning{true};
+
+	// full screen: only the oscilloscope picture, stretched, with the active
+	// channel in the corner (F2 on the Input menu, F2 again leaves it)
+	bool				m_bFull{false};
+	int					m_nFullCh{0};		// 0: CH1, 1: CH2
+	CWnd*				m_pFullFocus{nullptr};
+	void EnterFull();
+	void LeaveFull();
+	// short F2: the full screen on / off; false: not handled, the key goes on
+	bool OnShortF2();
+	// keys of the full screen (all of them are taken)
+	void OnFullKey(int nKey);
+	void ApplyFullInput();
+	void SwitchFullChannel(int nDirection);
+	void ChangeFullTime(int nDirection);
+	void ChangeFullVolts(int nDirection);
 	
 	void Create();
 	virtual void OnMessage(CWnd* pSender, int code, uintptr_t data) override;

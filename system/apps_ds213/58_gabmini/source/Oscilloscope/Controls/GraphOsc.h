@@ -5,11 +5,24 @@
 
 class CWndOscGraph : public CWndGraph
 {
-	ui16			m_arrAverageBuf[DivsX*BlkX];
+	ui16			m_arrAverageBuf[BIOS::LCD::Width];	// a column each, also the scratch
 	bool			m_bPersistReset;
 	bool			m_bNeedRedraw;
 	uint32_t		m_nPhosphorSeq;
 	uint32_t		m_nXyKey;
+
+	// full screen: the signal is drawn as it is on the whole screen (one pixel
+	// per sample, 320 x 240), the menus are hidden (MainWnd), the active
+	// channel is shown in the corner
+	bool			m_bFull;
+	bool			m_bFullInfo;	// the label of the corner is drawn at the next paint
+	int				m_nFullCh;
+	// the label of the corner: the columns do not write over it, it is drawn
+	// when it changes (no flicker)
+	enum { InfoW = 8 * 14 + 8, InfoH = 2 * 16 + 2 };
+	// markers of the zero levels and of the trigger in the first columns
+	void			_FullMarkers( ui16* column, int x, int H, int nTrig, ui16 clrTrig,
+							int nMath, int nZ1, int nZ2 );
 
 	uint32_t		_PersistKey();
 	void			_PhosphorColumn( ui16* column, int x, bool bLines, bool bGraded,
@@ -30,6 +43,13 @@ public:
 	void			GetCurrentRange(int& nBegin, int& nEnd);
 	void			ClearAverage();
 	void			ClearPersist();
+
+	void			SetFull( bool bFull, int nChannel );
+	void			SetFullChannel( int nChannel ) { m_nFullCh = nChannel; }
+	bool			IsFull() const { return m_bFull; }
+	// the active channel and its V/div and the time base, in the corner
+	void			PaintFullInfo();
+	void			MarkFullInfo() { m_bFullInfo = true; }
 
 	void			OnPaintTY();
 	// LA104: "WAIT" / "TRIG" in Norm and Single (Trigger::State Run or Wait)

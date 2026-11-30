@@ -76,11 +76,42 @@ int _main(void)
             }
             Sleep::Tick();
         }
+        // F2: a short press leaves / opens the full screen (on the Input
+        // menu), held for a second it exits the application. The key repeats
+        // while it is held (a first repeat after 0.3 s, then faster), a
+        // repeat is not a new press.
+        if (key == BIOS::KEY::F2)
+        {
+            static uint32_t s_lF2Start = 0, s_lF2Last = 0;
+            uint32_t lNow = BIOS::SYS::GetTick();
+            bool bRepeat = s_lF2Last != 0 && lNow - s_lF2Last < 550;
+            s_lF2Last = lNow;
+            if (bRepeat)
+            {
+                key = BIOS::KEY::None;
+                if (lNow - s_lF2Start >= 1000)
+                    app.mRunning = false;
+            }
+            else
+            {
+                s_lF2Start = lNow;
+                if (app.OnShortF2())
+                    key = BIOS::KEY::None;
+            }
+        }
         // F1 (first button) runs / stops the acquisition, its former role
         // (Enter, BIOS::KEY::Enter is F1) moved to F4
         if (key == BIOS::KEY::F1)
         {
             app.ToggleRunStop();
+            key = BIOS::KEY::None;
+        }
+        else if (app.m_bFull)
+        {
+            // full screen: F3 automatic setup, F4 the channel, - + the time
+            // per division, < > the volts per division of the channel
+            if (key != BIOS::KEY::None)
+                app.OnFullKey(key);
             key = BIOS::KEY::None;
         }
         else if (key == BIOS::KEY::F4)

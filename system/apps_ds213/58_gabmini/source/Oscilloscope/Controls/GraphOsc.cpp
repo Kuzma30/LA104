@@ -14,7 +14,7 @@ struct TBeam
 	bool bInit;
 };
 
-static void DrawBeam( ui16* column, TBeam& b, int nBottom, int nTop, int nWidth, ui16 clr )
+static void DrawBeam( ui16* column, TBeam& b, int nBottom, int nTop, int nWidth, ui16 clr, int nHeight )
 {
 	if ( !b.bInit )
 	{
@@ -34,8 +34,8 @@ static void DrawBeam( ui16* column, TBeam& b, int nBottom, int nTop, int nWidth,
 		nB--;
 	if ( nB < 0 )
 		nB = 0;
-	if ( nT > CWndGraph::DivsY * CWndGraph::BlkY - 1 )
-		nT = CWndGraph::DivsY * CWndGraph::BlkY - 1;
+	if ( nT > nHeight - 1 )
+		nT = nHeight - 1;
 	for ( int _y = nB; _y <= nT; _y++ )
 		column[_y] = clr;
 	b.nB[1] = b.nB[0]; b.nT[1] = b.nT[0];
@@ -49,6 +49,45 @@ CWndOscGraph::CWndOscGraph()
 	m_bNeedRedraw = true;
 	m_nPhosphorSeq = 0;
 	m_nXyKey = 0;
+	m_bFull = false;
+	m_bFullInfo = false;
+	m_nFullCh = 0;
+}
+
+// The full screen draws the signal as it is: one pixel per sample (320 columns,
+// 10 divisions of 30 and a part) and the whole height (240 rows, 8 divisions
+// of 30). The geometry is taken from the rectangle of the window.
+void CWndOscGraph::SetFull( bool bFull, int nChannel )
+{
+	m_bFull = bFull;
+	m_bFullInfo = bFull;
+	m_nFullCh = nChannel;
+	if ( bFull )
+		m_rcClient = CRect( 0, 0, BIOS::LCD::Width, BIOS::LCD::Height );
+	else
+		m_rcClient = CRect( 12, 22, 12 + DivsX * BlkX, 22 + DivsY * BlkY );
+	CWndGraph::Columns() = m_rcClient.Width();
+	m_bNeedRedraw = true;
+}
+
+void CWndOscGraph::PaintFullInfo()
+{
+	if ( !m_bFull )
+		return;
+	m_bFullInfo = false;
+	const CSettings::AnalogChannel& ch = m_nFullCh ? Settings.CH2 : Settings.CH1;
+	ui16 clr = ch.Enabled == CSettings::AnalogChannel::_YES ? ch.u16Color : RGB565(808080);
+	BIOS::LCD::Bar( 0, 0, InfoW, InfoH, RGB565(000000) );
+	int x = 4;
+	x += UI::Print( x, 1, clr, RGBTRANS, ch.pszName );
+	x += 8;
+	x += UI::Print( x, 1, clr, RGBTRANS,
+		CSettings::AnalogChannel::ppszTextResolutionByProbe[ ch.Probe ][ ch.Resolution ] );
+	UI::Print( x, 1, clr, RGBTRANS, "/div" );
+	x = 4;
+	x += UI::Print( x, 17, RGB565(ffffff), RGBTRANS,
+		CSettings::TimeBase::ppszTextResolution[ Settings.Time.Resolution ] );
+	UI::Print( x, 17, RGB565(ffffff), RGBTRANS, "/div" );
 }
 
 // settings that change the meaning of the stored history
@@ -107,6 +146,9 @@ void CWndOscGraph::_PhosphorColumn( ui16* column, int x, bool bLines, bool bGrad
 
 void CWndOscGraph::_PrepareColumn( ui16 *column, ui16 n, ui16 clr )
 {
+	// the geometry of the window: 300 x 200 or the full screen 320 x 240
+	const int W = m_rcClient.Width(), H = m_rcClient.Height();
+	const int BlkY = H / DivsY, CenterY = H / 2, CenterTop = H / 4, CenterBottom = 3 * ( H / 4 );
 	for (ui16 y=0; y<DivsY*BlkY; y++)
 		column[y] = clr;
 //		memset( column, clr, DivsY*BlkY*2 );
@@ -135,12 +177,12 @@ void CWndOscGraph::_PrepareColumn( ui16 *column, ui16 n, ui16 clr )
 			for (ui16 y=0; y<DivsY*BlkY; y += 1)
 				column[y] = RGB565(808080);
 		}
-		else if( (n==1) || (n == (MaxX-1)) || (n == CenterX-1) || (n == CenterX+1))
+		else if( (n==1) || (n == (W-1)) || (n == CenterX-1) || (n == CenterX+1))
 		{	// Display X axis sub divisions
 			for (ui16 y=5; y<DivsY*BlkY; y += 5)
 				column[y] = RGB565(808080);
 		}
-		else if( (n==2) || (n == (MaxX-2)) || (n == CenterX-2) || (n == CenterX+2))
+		else if( (n==2) || (n == (W-2)) || (n == CenterX-2) || (n == CenterX+2))
 		{	// Display X axis main divisions
 			for (ui16 y=BlkY; y<DivsY*BlkY; y += BlkY)
 				column[y] = RGB565(808080);
@@ -157,7 +199,7 @@ void CWndOscGraph::_PrepareColumn( ui16 *column, ui16 n, ui16 clr )
 			column[0] = RGB565(808080);
 			column[CenterY-1] = RGB565(808080);
 			column[CenterY+1] = RGB565(808080);
-			column[MaxY-1] = RGB565(808080);
+			column[H-1] = RGB565(808080);
 			if (Settings.Disp.Axis == CSettings::Display::_AxisDouble)
 			{
 				column[CenterTop+1] = RGB565(808080);
@@ -171,7 +213,7 @@ void CWndOscGraph::_PrepareColumn( ui16 *column, ui16 n, ui16 clr )
 			column[1] = RGB565(808080);
 			column[CenterY+2] = RGB565(808080);
 			column[CenterY-2] = RGB565(808080);
-			column[MaxY-2] = RGB565(808080);
+			column[H-2] = RGB565(808080);
 			if (Settings.Disp.Axis == CSettings::Display::_AxisDouble)
 			{
 				column[CenterTop+2] = RGB565(808080);
@@ -235,6 +277,43 @@ ui16 CWndOscGraph::_Interpolate( ui16 clrA, ui16 clrB )
 		UI::Print( x, y, RGB565(ffffff), RGBTRANS, "STOP" );
 	} else
 		PaintTrigState();
+	if ( m_bFullInfo )
+		PaintFullInfo();
+}
+
+// The zero levels of the channels and the trigger level, as the references
+// to the left of the graph show them (11 x 9 shapes, the tip at the level),
+// in the first columns of the full screen. They are in the columns, so they
+// do not flicker.
+void CWndOscGraph::_FullMarkers( ui16* column, int x, int H, int nTrig, ui16 clrTrig,
+	int nMath, int nZ1, int nZ2 )
+{
+	struct TMark { const char* pShape; int nLevel; ui16 clr; };
+	TMark arrMark[4];
+	int nCount = 0;
+	if ( nTrig >= 0 )
+		arrMark[nCount++] = { CShapes::trig_base, nTrig, clrTrig };
+	if ( nMath >= 0 )
+		arrMark[nCount++] = { CShapes::chm_base, nMath, Settings.Math.uiColor };
+	if ( nZ2 >= 0 )
+		arrMark[nCount++] = { CShapes::chb_base, nZ2, Settings.CH2.u16Color };
+	if ( nZ1 >= 0 )
+		arrMark[nCount++] = { CShapes::cha_base, nZ1, Settings.CH1.u16Color };
+	for ( int m = 0; m < nCount; m++ )
+	{
+		const char* p = arrMark[m].pShape;
+		int h = *p++;
+		// screen row of the top of the shape, the level row is the middle
+		int nTop = H - arrMark[m].nLevel - 5;
+		for ( int y = 0; y < h; y++ )
+		{
+			if ( !( p[x * h + y] & 4 ) )
+				continue;
+			int i = H - 1 - ( nTop + y );
+			if ( i >= 0 && i < H )
+				column[i] = arrMark[m].clr;
+		}
+	}
 }
 
 extern long m_lLastAcquired;
@@ -429,8 +508,11 @@ void CWndOscGraph::OnPaintXY()
 
 void CWndOscGraph::OnPaintTY()
 {
-	ui16 column[CWndGraph::DivsY*CWndGraph::BlkY];
-	if ( !CWnd::GetOverlay().IsValid() /*&& m_bNeedRedraw*/ )
+	// 300 x 200 or the full screen 320 x 240: the geometry from the window
+	const int H = m_rcClient.Height();
+	const int BlkY = H / DivsY;
+	ui16 column[BIOS::LCD::Height];
+	if ( !m_bFull && !CWnd::GetOverlay().IsValid() /*&& m_bNeedRedraw*/ )
 	{
 		CRect rc = m_rcClient;
 		rc.Inflate( 1, 1, 1, 1 );
@@ -470,6 +552,41 @@ void CWndOscGraph::OnPaintTY()
 	Settings.CH1Calib.Prepare( &Settings.CH1, Ch1fast );
 	Settings.CH2Calib.Prepare( &Settings.CH2, Ch2fast );
 
+	// full screen: markers (0 V of the channels, trigger level, math) in the
+	// first columns instead of the references left of the graph
+	int nMkTrig = -1, nMkMath = -1, nMkZ1 = -1, nMkZ2 = -1;
+	ui16 clrMkTrig = RGB565(ff00ff);
+	if ( m_bFull )
+	{
+		nMkTrig = ( (int)Settings.Trig.nLevel * H ) >> 8;
+		switch ( Settings.Trig.Source )
+		{
+			case CSettings::Trigger::_CH1: clrMkTrig = Settings.CH1.u16Color; break;
+			case CSettings::Trigger::_CH2: clrMkTrig = Settings.CH2.u16Color; break;
+			case CSettings::Trigger::_CH3: clrMkTrig = Settings.CH3.u16Color; break;
+			case CSettings::Trigger::_CH4: clrMkTrig = Settings.CH4.u16Color; break;
+			default: break;
+		}
+		if ( Settings.CH1.Enabled )
+		{
+			int nZ = Settings.CH1Calib.GetZero( Ch1fast );
+			CUtils::Clamp<int>( nZ, 0, 255 );
+			nMkZ1 = ( nZ * H ) >> 8;
+		}
+		if ( Settings.CH2.Enabled )
+		{
+			int nZ = Settings.CH2Calib.GetZero( Ch2fast );
+			CUtils::Clamp<int>( nZ, 0, 255 );
+			nMkZ2 = ( nZ * H ) >> 8;
+		}
+		if ( Settings.Math.Type != CSettings::MathOperator::_Off )
+		{
+			int nZ = Settings.Math.Position;
+			CUtils::Clamp<int>( nZ, 0, 255 );
+			nMkMath = ( nZ * H ) >> 8;
+		}
+	}
+
 	// if window is outside...
 	int nMaxIndex = BIOS::ADC::NumSamples;
 	bool bLines = Settings.Disp.Draw != CSettings::Display::_Points;
@@ -505,8 +622,8 @@ void CWndOscGraph::OnPaintTY()
 			nY3Low + 32 : nY3Low - 32;
 		CUtils::Clamp<int>( nY3Low, 0, 255 );
 		CUtils::Clamp<int>( nY3High, 0, 255 );
-		nY3Low = (nY3Low*(DivsY*BlkY))>>8;
-		nY3High = (nY3High*(DivsY*BlkY))>>8;
+		nY3Low = (nY3Low*(H))>>8;
+		nY3High = (nY3High*(H))>>8;
 	}
 	if ( en4 )
 	{
@@ -515,8 +632,8 @@ void CWndOscGraph::OnPaintTY()
 			nY4Low + 32 : nY4Low - 32;
 		CUtils::Clamp<int>( nY4Low, 0, 255 );
 		CUtils::Clamp<int>( nY4High, 0, 255 );
-		nY4Low = (nY4Low*(DivsY*BlkY))>>8;
-		nY4High = (nY4High*(DivsY*BlkY))>>8;
+		nY4Low = (nY4Low*(H))>>8;
+		nY4High = (nY4High*(H))>>8;
 	}
 
 	int nZeroY1 = 0, nZeroY2 = 0;
@@ -525,8 +642,8 @@ void CWndOscGraph::OnPaintTY()
 		int nZero1 = Settings.CH1Calib.GetZero( Ch1fast ), nZero2 = Settings.CH2Calib.GetZero( Ch2fast );
 		CUtils::Clamp<int>( nZero1, 0, 255 );
 		CUtils::Clamp<int>( nZero2, 0, 255 );
-		nZeroY1 = ( nZero1 * ( DivsY * BlkY ) ) >> 8;
-		nZeroY2 = ( nZero2 * ( DivsY * BlkY ) ) >> 8;
+		nZeroY1 = ( nZero1 * ( H ) ) >> 8;
+		nZeroY2 = ( nZero2 * ( H ) ) >> 8;
 		clrShade1 = _Interpolate( clr1, 0x0101 );
 		clrShade2 = _Interpolate( clr2, 0x0101 );
 		clrShade12 = _Interpolate( _Interpolate(clr2, 0x0101), clr1 );
@@ -554,7 +671,8 @@ void CWndOscGraph::OnPaintTY()
 
 	// persistence / phosphor: the analog traces come from the history of the
 	// last acquisitions, a new acquisition is stored first
-	bool bHist = Settings.Disp.Persist != CSettings::Display::_PerNo && !CCoreOscilloscope::Rolling();
+	// (the history is kept for 300 x 200, not in the full screen)
+	bool bHist = Settings.Disp.Persist != CSettings::Display::_PerNo && !CCoreOscilloscope::Rolling() && !m_bFull;
 	bool bGraded = Settings.Disp.Persist == CSettings::Display::_PerPhosphor;
 	bool bStore = false;
 	if ( bHist )
@@ -610,7 +728,7 @@ void CWndOscGraph::OnPaintTY()
 				ch1 = nMemory >> 8;
 			}
 
-			nSampleY1 = (ch1*(DivsY*BlkY))>>8;
+			nSampleY1 = (ch1*(H))>>8;
 		}
 		if ( en2 )
 		{
@@ -626,7 +744,7 @@ void CWndOscGraph::OnPaintTY()
 				ch2 = nMemory >> 8;
 			}
 
-			nSampleY2 = (ch2*(DivsY*BlkY))>>8;
+			nSampleY2 = (ch2*(H))>>8;
 		}
 		if ( en3 )
 		{
@@ -649,7 +767,7 @@ void CWndOscGraph::OnPaintTY()
 				si16 b = Settings.CH1Calib.Correct( Ch1fast, (si16)hi.CH1 );
 				CUtils::Clamp<si16>( a, 0, 255 );
 				CUtils::Clamp<si16>( b, 0, 255 );
-				a = (a*(DivsY*BlkY))>>8; b = (b*(DivsY*BlkY))>>8;
+				a = (a*(H))>>8; b = (b*(H))>>8;
 				nLoY1 = min( a, b ); nHiY1 = max( a, b );
 			}
 			if ( en2 && !bAverage2 )
@@ -658,7 +776,7 @@ void CWndOscGraph::OnPaintTY()
 				si16 b = Settings.CH2Calib.Correct( Ch2fast, (si16)hi.CH2 );
 				CUtils::Clamp<si16>( a, 0, 255 );
 				CUtils::Clamp<si16>( b, 0, 255 );
-				a = (a*(DivsY*BlkY))>>8; b = (b*(DivsY*BlkY))>>8;
+				a = (a*(H))>>8; b = (b*(H))>>8;
 				nLoY2 = min( a, b ); nHiY2 = max( a, b );
 			}
 		}
@@ -740,8 +858,8 @@ void CWndOscGraph::OnPaintTY()
 				case 3: m = v2 - v1; break;
 				default: m = v1 * v2; break;
 			}
-			int nY = DivsY * BlkY / 2 + (int)( m * fMathK );
-			CUtils::Clamp<int>( nY, 0, DivsY * BlkY - 1 );
+			int nY = H / 2 + (int)( m * fMathK );
+			CUtils::Clamp<int>( nY, 0, H - 1 );
 			if ( nPrevm == -1 )
 				nPrevm = nY;
 			int nBottom = min( nY, nPrevm ), nTop = max( nY, nPrevm );
@@ -765,7 +883,7 @@ void CWndOscGraph::OnPaintTY()
 				nTop = max( nTop, nPrevLo2 );
 			}
 			nPrevLo2 = nLoY2; nPrevHi2 = nHiY2;
-			DrawBeam( column, beam2, nBottom, nTop, nBeam2, clr2 );
+			DrawBeam( column, beam2, nBottom, nTop, nBeam2, clr2, H );
 		} else
 		if ( en2 )
 		{
@@ -778,7 +896,7 @@ void CWndOscGraph::OnPaintTY()
 				nTop = max(nSampleY2, nPrev2);
 				nPrev2 = nSampleY2;
 			}
-			DrawBeam( column, beam2, nBottom, nTop, nBeam2, clr2 );
+			DrawBeam( column, beam2, nBottom, nTop, nBeam2, clr2, H );
 		}
 
 		if ( en1 && bPeak && !bAverage1 )
@@ -790,7 +908,7 @@ void CWndOscGraph::OnPaintTY()
 				nTop = max( nTop, nPrevLo1 );
 			}
 			nPrevLo1 = nLoY1; nPrevHi1 = nHiY1;
-			DrawBeam( column, beam1, nBottom, nTop, nBeam1, clr1 );
+			DrawBeam( column, beam1, nBottom, nTop, nBeam1, clr1, H );
 		} else
 		if ( en1 )
 		{
@@ -803,19 +921,19 @@ void CWndOscGraph::OnPaintTY()
 				nTop = max(nSampleY1, nPrev1);
 				nPrev1 = nSampleY1;
 			}
-			DrawBeam( column, beam1, nBottom, nTop, nBeam1, clr1 );
+			DrawBeam( column, beam1, nBottom, nTop, nBeam1, clr1, H );
 		}
 		}
 
 		// decoded protocol data
 		if ( bDecode )
-			DecodeUi::RenderColumn( column, DivsY*BlkY, nIndex );
+			DecodeUi::RenderColumn( column, H, nIndex );
 
 		// trigger cursor drawn over the traces in white, so it stays visible
 		// while the level (Y) or position (X) is being changed
 		if ( bTrigger && (x & 1) == 1 )
 		{
-			ui16 y = (Settings.Trig.nLevel*(DivsY*BlkY))>>8;
+			ui16 y = (Settings.Trig.nLevel*(H))>>8;
 			column[y] = RGB565(ffffff);
 		}
 		{
@@ -824,12 +942,12 @@ void CWndOscGraph::OnPaintTY()
 			{
 				int h = 4 - ( d < 0 ? -d : d );
 				for ( int k = 0; k < h; k++ )
-					column[DivsY*BlkY - 1 - k] = RGB565(ffffff);
+					column[H - 1 - k] = RGB565(ffffff);
 			}
 		}
 		if ( nTriggerTime == x )
 		{
-			for ( int _y = 0; _y < DivsY*BlkY; _y += 3 )
+			for ( int _y = 0; _y < H; _y += 3 )
 				column[_y] = RGB565(ffffff);
 		}
 		// cursors: dashed lines in their own colors over everything, they
@@ -839,30 +957,42 @@ void CWndOscGraph::OnPaintTY()
 		if ( nMarkerY2 > 0 && (x & 3) >= 2 )
 			column[nMarkerY2] = Settings.MarkY2.u16Color;
 		if ( nMarkerT1 == nIndex )
-			for ( int _y = 0; _y < DivsY*BlkY; _y += 4 )
+			for ( int _y = 0; _y < H; _y += 4 )
 				column[_y] = column[_y+1] = Settings.MarkT1.u16Color;
 		if ( nMarkerT2 == nIndex )
-			for ( int _y = 2; _y < DivsY*BlkY; _y += 4 )
+			for ( int _y = 2; _y < H; _y += 4 )
 				column[_y] = column[_y+1] = Settings.MarkT2.u16Color;
 
+		if ( m_bFull && x < 11 )
+			_FullMarkers( column, x, H, nMkTrig, clrMkTrig, nMkMath, nMkZ1, nMkZ2 );
+
+		// the corner label is not written over (drawn when it changes)
+		int nKeepTop = m_bFull && x < (int)InfoW ? (int)InfoH : 0;
+		if ( x <= nCut && nKeepTop > 0 )
+		{
+			BIOS::LCD::BufferBegin(CRect(m_rcClient.left + x, m_rcClient.top + nKeepTop, m_rcClient.left + x + 1, m_rcClient.top + H));
+			BIOS::LCD::BufferWrite( column, H - nKeepTop );
+			BIOS::LCD::BufferEnd();
+		}
+		else
 		if ( x <= nCut )
 		{
-			BIOS::LCD::BufferBegin(CRect(m_rcClient.left + x, m_rcClient.top, m_rcClient.left + x + 1, m_rcClient.top + DivsY*BlkY));
-			BIOS::LCD::BufferWrite( column, DivsY*BlkY );
+			BIOS::LCD::BufferBegin(CRect(m_rcClient.left + x, m_rcClient.top, m_rcClient.left + x + 1, m_rcClient.top + H));
+			BIOS::LCD::BufferWrite( column, H );
 			BIOS::LCD::BufferEnd();
 		}
 		else
 		{
 			if ( nCutTop > 0 )
 			{
-				BIOS::LCD::BufferBegin( CRect(m_rcClient.left + x, m_rcClient.top + nCutTop, m_rcClient.left + x + 1, m_rcClient.top + nCutTop + DivsY*BlkY - nCutTop));
-				BIOS::LCD::BufferWrite( column, DivsY*BlkY - nCutTop);
+				BIOS::LCD::BufferBegin( CRect(m_rcClient.left + x, m_rcClient.top + nCutTop, m_rcClient.left + x + 1, m_rcClient.top + nCutTop + H - nCutTop));
+				BIOS::LCD::BufferWrite( column, H - nCutTop);
 				BIOS::LCD::BufferEnd();
 			}
 			if ( nFirstTop > 0 )
 			{
 				BIOS::LCD::BufferBegin( CRect(m_rcClient.left + x, m_rcClient.top, m_rcClient.left + x + 1, m_rcClient.top + nFirstTop));
-				BIOS::LCD::BufferWrite( column + DivsY*BlkY - nFirstTop, nFirstTop );
+				BIOS::LCD::BufferWrite( column + H - nFirstTop, nFirstTop );
 				BIOS::LCD::BufferEnd();
 			}
 		}
@@ -886,6 +1016,7 @@ void CWndOscGraph::SetupSelection( bool& bSelection, int& nMarkerT1, int& nMarke
 void CWndOscGraph::SetupMarkers( CSettings::Calibrator::FastCalc& Ch1fast, CSettings::Calibrator::FastCalc& Ch2fast,
 	int& nMarkerT1, int& nMarkerT2, int& nMarkerY1, int& nMarkerY2 )
 {
+	const int H = m_rcClient.Height();
 	if ( Settings.MarkT1.Mode == CSettings::Marker::_On )
 	{
 		nMarkerT1 = Settings.MarkT1.nValue;
@@ -904,7 +1035,7 @@ void CWndOscGraph::SetupMarkers( CSettings::Calibrator::FastCalc& Ch1fast, CSett
 		{
 			nMarkerY1 = Settings.CH2Calib.Correct( Ch2fast, nMarkerY1 );
 		}
-		nMarkerY1 = (nMarkerY1*(DivsY*BlkY))>>8;
+		nMarkerY1 = (nMarkerY1*(H))>>8;
 	}
 	if ( Settings.MarkY2.Mode == CSettings::Marker::_On )
 	{
@@ -916,7 +1047,7 @@ void CWndOscGraph::SetupMarkers( CSettings::Calibrator::FastCalc& Ch1fast, CSett
 		{
 			nMarkerY2 = Settings.CH2Calib.Correct( Ch2fast, nMarkerY2 );
 		}
-		nMarkerY2 = (nMarkerY2*(DivsY*BlkY))>>8;
+		nMarkerY2 = (nMarkerY2*(H))>>8;
 	}
 	if ( Settings.MarkY1.Mode == CSettings::Marker::_Auto )
 	{
@@ -932,7 +1063,7 @@ void CWndOscGraph::SetupMarkers( CSettings::Calibrator::FastCalc& Ch1fast, CSett
 			Settings.MarkY1.nValue = nMarkerY1;
 			nMarkerY1 = Settings.CH2Calib.Correct( Ch2fast, nMarkerY1 );
 		}
-		nMarkerY1 = (nMarkerY1*(DivsY*BlkY))>>8;
+		nMarkerY1 = (nMarkerY1*(H))>>8;
 	}
 	if ( Settings.MarkY2.Mode == CSettings::Marker::_Auto )
 	{
@@ -948,11 +1079,11 @@ void CWndOscGraph::SetupMarkers( CSettings::Calibrator::FastCalc& Ch1fast, CSett
 			Settings.MarkY2.nValue = nMarkerY2;
 			nMarkerY2 = Settings.CH2Calib.Correct( Ch2fast, nMarkerY2 );
 		}
-		nMarkerY2 = (nMarkerY2*(DivsY*BlkY))>>8;
+		nMarkerY2 = (nMarkerY2*(H))>>8;
 	}
-	if ( nMarkerY1 >= DivsY*BlkY )
+	if ( nMarkerY1 >= H )
 		nMarkerY1 = -1;
-	if ( nMarkerY2 >= DivsY*BlkY )
+	if ( nMarkerY2 >= H )
 		nMarkerY2 = -1;
 }
 
