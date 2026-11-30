@@ -62,6 +62,7 @@ capture (16 KB) in the RAM at 0x2000C000.
 ```
 Logic 24.0MS/s  C rise  1834 ch 1.20ms           [STOP]
    -500us      0s        500us      1.00ms              time from the trigger
+  [######|      |#################]                    zoom bar: the whole capture, the shown part
 A  ___|^^^^|______|^^^^^^|___
 B  ...
 C  ...                                                 T (red), X1, X2 dashed
@@ -70,6 +71,11 @@ X1 0s  X2 41.7us  dX 41.7us 24.0kHz
 24.0MS/s C rise Pre 25% A 1.40V B 1.40V Sgl ABCD      settings
 View Zoom X1 X2 UART List BMP             status        view
 ```
+
+The zoom bar under the ruler is the whole capture over the width of the
+plot (gray) with the part on the screen (black), as in the oscilloscope; it
+has a row of 1 pixel per lane with its edges in the color of the lane, and
+the trigger (red), X1 and X2.
 
 | Key | |
 |---|---|

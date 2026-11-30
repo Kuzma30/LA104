@@ -61,10 +61,12 @@ namespace
   // ------------------------------------------------------------ layout
   const int W = 400, H = 240;
   const int TitleH = 16, RulerY = 17, RulerH = 14;
-  const int LaneTop = RulerY + RulerH, LaneH = 38, Lanes = 4;
+  // the zoom bar under the ruler: the whole capture, the shown part of it
+  const int BarY = RulerY + RulerH, BarH = 6;
+  const int LaneTop = BarY + BarH + 1, LaneH = 36, Lanes = 4;
   const int PlotX = 20, PlotW = W - PlotX - 2;        // 378 columns
-  const int InfoY = LaneTop + Lanes * LaneH + 1;      // 184
-  const int MenuY = InfoY + 15;                       // 199, two rows
+  const int InfoY = LaneTop + Lanes * LaneH + 1;      // 183
+  const int MenuY = InfoY + 15;                       // 198, two rows
 
   // ------------------------------------------------------------ capture data
   // words, then events in place: 16 KB in the RAM above the OS (DS203 VE)
@@ -527,7 +529,7 @@ namespace
     int n = 0, k = 0;
     for (int l = 0; l < Lanes; l++)
       if (m & bitLane[l]) { if (l < lane) k++; n++; }
-    const int total = Lanes * LaneH;  // 152
+    const int total = Lanes * LaneH;  // 144
     h = total / n;
     y0 = LaneTop + k * h;
     if (k == n - 1) h = LaneTop + total - y0;   // the rest to the last
@@ -781,9 +783,42 @@ namespace
     DrawMenu();
   }
 
+  // as the zoom bar of the oscilloscope: the whole capture over the width of
+  // the plot (gray), the part on the screen (black), a row for every lane
+  // with its edges in the color of the lane, the trigger and X1 / X2
+  void DrawZoomBar()
+  {
+    Bar(0, BarY, W, BarY + BarH, clrBack);
+    if (!gHave || !gEnd)
+      return;
+    const int w = PlotW;
+    Bar(PlotX - 1, BarY, PlotX + w + 1, BarY + BarH, RGB565(505050));
+    uint64_t total = Total8();
+    int a = (int)((uint64_t)viewLeft * w / total), b = (int)(((uint64_t)viewLeft + Span8()) * w / total);
+    if (b < a + 3) b = a + 3;           // a short view stays visible
+    if (b > w) { a -= b - w; b = w; }
+    Bar(PlotX + a, BarY + 1, PlotX + b, BarY + BarH - 1, clrBack);
+    for (int i = 1; i < gEvents; i++)
+    {
+      int ch = La::State(gEv[i]) ^ La::State(gEv[i - 1]);
+      int x = PlotX + (int)((uint64_t)La::Time(gEv[i]) * w / gEnd);
+      for (int l = 0; l < Lanes; l++)
+        if (ch & bitLane[l])
+          Bar(x, BarY + 1 + l, x + 1, BarY + 2 + l, clrLane[l]);
+    }
+    uint32_t mk[3] = { gTrig, cur[0], cur[1] };
+    uint16_t cs[3] = { clrTrig, clrX1, clrX2 };
+    for (int m = 0; m < 3; m++)
+    {
+      int x = PlotX + (int)((uint64_t)(mk[m] < gEnd ? mk[m] : gEnd - 1) * w / gEnd);
+      Bar(x, BarY, x + 1, BarY + BarH, cs[m]);
+    }
+  }
+
   void DrawPlot()
   {
     DrawRuler();
+    DrawZoomBar();
     Bar(0, LaneTop, W, InfoY - 1, clrBack);
     for (int l = 0; l < Lanes; l++)
       DrawLane(l);
