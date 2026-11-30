@@ -16,6 +16,8 @@ namespace Fft
 
 	// result of the last Paint, for the cursors
 	static bool s_bValid = false;
+	// size of the graph of the last Paint (columns, rows)
+	static int s_nW = CWndGraph::DivsX * CWndGraph::BlkX, s_nH = CWndGraph::DivsY * CWndGraph::BlkY;
 	static int s_nN = NMin;
 	static float s_fFs = 1.0f;
 	enum { Harmonics = 9 };                     // H2 .. H9
@@ -219,8 +221,8 @@ namespace Fft
 	static void PaintHarmonics( CWndOscGraph* pGraph, const uint16_t* pMag, int nBins, int N,
 		float fs, float fBin1, float fDbX10_1, int nRefX10 )
 	{
-		const int W = CWndGraph::DivsX * CWndGraph::BlkX;
-		const int H = CWndGraph::DivsY * CWndGraph::BlkY;
+		const int W = s_nW;
+		const int H = s_nH;
 		const CRect& rc = pGraph->m_rcClient;
 		// a fundamental: above -60 dB, not in the lowest bins
 		if ( fBin1 < 2.0f || fDbX10_1 - nRefX10 < -600 )
@@ -325,14 +327,14 @@ namespace Fft
 
 	float ColumnHz( int x )
 	{
-		const int W = CWndGraph::DivsX * CWndGraph::BlkX;
+		const int W = s_nW;
 		// middle of the bins of the column
 		return ( x + 0.5f ) * s_fFs / 2 / W;
 	}
 
 	bool ColumnDb( int x, float& fDb )
 	{
-		const int W = CWndGraph::DivsX * CWndGraph::BlkX;
+		const int W = s_nW;
 		if ( !Shown() || x < 0 || x >= W )
 			return false;
 		uint16_t nMag = ColumnMag( (const uint16_t*)s_arrData, x, s_nN / 2, W );
@@ -344,8 +346,12 @@ namespace Fft
 
 	void Paint( CWndOscGraph* pGraph, int nSource, uint8_t* /*pScratch*/ )
 	{
-		const int W = CWndGraph::DivsX * CWndGraph::BlkX;
-		const int H = CWndGraph::DivsY * CWndGraph::BlkY;
+		// the size of the graph: 300 x 200, the full screen 320 x 240
+		s_nW = pGraph->m_rcClient.Width();
+		s_nH = pGraph->m_rcClient.Height();
+		const int W = s_nW;
+		const int H = s_nH;
+		const int nBlkX = W / CWndGraph::DivsX;
 		int16_t* p = s_arrData;
 		int nShift = nSource == 1 ? 0 : 8;   // 1 CH1, 2 CH2
 
@@ -387,7 +393,7 @@ namespace Fft
 		// full scale sine (127 counts) gives 127*64/2 = 4064 (scaled by 1/N)
 		const int nRefX10 = DbX10( 4064 );
 		ui16 clrBar = nSource == 1 ? Settings.CH1.u16Color : Settings.CH2.u16Color;
-		ui16 column[H];
+		ui16 column[BIOS::LCD::Height];
 		uint16_t* pMag = (uint16_t*)p;
 		const CRect& rc = pGraph->m_rcClient;
 		s_bValid = bValid;
@@ -410,7 +416,7 @@ namespace Fft
 			// grid: every 10 dB, and the divisions
 			for ( int y = 0; y < H; y += H * 10 / Range )
 				column[y] = RGB565(404040);
-			if ( x % CWndGraph::BlkX == 0 )
+			if ( x % nBlkX == 0 )
 				for ( int y = 0; y < H; y += 2 )
 					column[y] = RGB565(404040);
 			if ( bValid && nMag )

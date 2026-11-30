@@ -54,7 +54,7 @@ void CMainWnd::Create()
 	// Start in scan mode
 	CCoreOscilloscope::ConfigureTrigger();
 	CCoreOscilloscope::ConfigureAdc();
-	BIOS::ADC::Restart(0);
+	Sampler::Restart();
 #elif defined(DS213)
         BIOS::ADC::Enable( true );
 	CCoreOscilloscope::ConfigureAdc();
@@ -115,7 +115,7 @@ void CMainWnd::ToggleRunStop()
 		Settings.Trig.State = Settings.Trig.Sync == CSettings::Trigger::_Single ?
 			CSettings::Trigger::_Wait : CSettings::Trigger::_Run;
 		m_lHoldUntil = 0;
-		BIOS::ADC::Restart(0);
+		Sampler::Restart();
 		m_lLastRequested = m_lLastAcquired = BIOS::SYS::GetTick();
 	} else
 		Settings.Trig.State = CSettings::Trigger::_Stop;
@@ -142,6 +142,8 @@ void CMainWnd::EnterFull()
 		Settings.Time.Shift = nMaxShift > (int)Settings.Time.InvalidFirst ? nMaxShift : (int)Settings.Time.InvalidFirst;
 	// the channel of the focused item, otherwise the first one that is on
 	int nCh = m_pFullFocus == &m_wndMenuInput.m_itmCH2 ? 1 : 0;
+	if ( Settings.Extra.nFft )
+		nCh = Settings.Extra.nFft - 1;		// the channel of the spectrum
 	if ( !_AnalogOn( nCh ) && _AnalogOn( 1 - nCh ) )
 		nCh = 1 - nCh;
 	m_nFullCh = nCh;
@@ -179,12 +181,12 @@ bool CMainWnd::OnShortF2()
 		LeaveFull();
 		return true;
 	}
-	// focus on an item of the Input menu (not in its lists); the full screen
-	// is the T-Y picture (FFT and X-Y keep their place)
+	// focus on an item of the Input menu (not in its lists): the picture of
+	// the graph on the whole screen, T-Y, FFT or X-Y. (With FFT or X-Y on,
+	// F2 used to move the focus from the Input menu to the tool bar.)
 	CWnd* pFocus = CWnd::m_pFocus;
 	if ( pFocus && pFocus->m_pParent == &m_wndMenuInput && m_wndMenuInput.IsVisible() &&
-		m_wndGraph.IsVisible() && !CWnd::GetOverlay().IsValid() &&
-		!Settings.Extra.nFft && Settings.Disp.Axes == CSettings::Display::_TY )
+		m_wndGraph.IsVisible() && !CWnd::GetOverlay().IsValid() )
 	{
 		EnterFull();
 		return true;
@@ -201,6 +203,13 @@ void CMainWnd::SwitchFullChannel(int nDirection)
 		return;
 	m_nFullCh = nCh;
 	m_wndGraph.SetFullChannel( nCh );
+	// FFT: the spectrum of the other channel
+	if ( Settings.Extra.nFft )
+	{
+		Settings.Extra.nFft = nCh + 1;
+		m_wndGraph.Invalidate();
+		return;
+	}
 	m_wndGraph.PaintFullInfo();
 }
 
@@ -340,10 +349,19 @@ void CMainWnd::AutoSet()
 		long lNow = BIOS::SYS::GetTick();
 		bool bStopped = Settings.Trig.State == CSettings::Trigger::_Stop;
 
+		// a new time base, V/div or position while the acquisition runs: the
+		// stored samples were taken with the old settings, they are not shown
+		// (stopped they are converted to the new settings, Sampler::Scaled)
+		if ( !bStopped && Sampler::GetValid() > 0 && ( Sampler::Scaled() || Sampler::VScaled() ) )
+		{
+			Sampler::Discard();
+			CWnd::WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
+		}
+
 		if ( m_lHoldUntil && lNow - m_lHoldUntil >= 0 )
 		{
 			m_lHoldUntil = 0;
-			BIOS::ADC::Restart(0);
+			Sampler::Restart();
 			m_lLastRequested = lNow;
 		}
 
@@ -370,7 +388,7 @@ void CMainWnd::AutoSet()
 					m_lHoldUntil = 1;
 			} else
 			{
-				BIOS::ADC::Restart(0);
+				Sampler::Restart();
 				m_lLastRequested = lNow;
 			}
 
@@ -413,7 +431,7 @@ void CMainWnd::AutoSet()
 			{
          			// the acquisition continues when it is not restarted below,
          			// the next copy reads the same samples again
-         			Sampler::Copy( bScreenReady );
+         			Sampler::Copy( bScreenReady, true );
 
          			// redraw the screen even when the sampler is not full
          			WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
@@ -422,7 +440,7 @@ void CMainWnd::AutoSet()
          			// restart only when the write ptr is behind screen - slow signals
          			if ( bScreenReady )
          			{
-         				BIOS::ADC::Restart(0);
+         				Sampler::Restart();
          				m_lLastRequested = BIOS::SYS::GetTick();
          			} 
 			}

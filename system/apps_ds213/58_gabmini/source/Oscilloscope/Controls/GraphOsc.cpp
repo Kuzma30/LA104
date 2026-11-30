@@ -96,7 +96,7 @@ uint32_t CWndOscGraph::_PersistKey()
 	const int arr[] = { Settings.Time.Resolution, Settings.Time.Shift, Settings.Disp.Axes,
 		Settings.Disp.Persist, Settings.Disp.Average,
 		Settings.CH1.Enabled, Settings.CH1.Resolution, Settings.CH1.u16Position, Settings.CH1.Coupling,
-		Settings.CH2.Enabled, Settings.CH2.Resolution, Settings.CH2.u16Position, Settings.CH2.Coupling };
+		Settings.CH2.Enabled, Settings.CH2.Resolution, Settings.CH2.u16Position, Settings.CH2.Coupling, m_bFull ? 1 : 0 };
 	uint32_t nKey = 5381;
 	for ( int i = 0; i < (int)COUNT(arr); i++ )
 		nKey = nKey * 33 + (uint32_t)arr[i];
@@ -277,7 +277,10 @@ ui16 CWndOscGraph::_Interpolate( ui16 clrA, ui16 clrB )
 		UI::Print( x, y, RGB565(ffffff), RGBTRANS, "STOP" );
 	} else
 		PaintTrigState();
-	if ( m_bFullInfo )
+	// the label of the corner: T-Y when it changed (the columns keep its
+	// place), X-Y draws over it every time; FFT has its own labels
+	if ( m_bFull && !Settings.Extra.nFft &&
+		( m_bFullInfo || Settings.Disp.Axes != CSettings::Display::_TY ) )
 		PaintFullInfo();
 }
 
@@ -347,7 +350,7 @@ void CWndOscGraph::_XyGrid( const CRect& rc )
 		int nStep = Settings.Disp.Grid == CSettings::Display::_GridLines ? 1 : 5;
 		for ( int i = 1; i < DivsY; i++ )
 		{
-			int nPos = i * BlkY;
+			int nPos = i * rc.Height() / DivsY;
 			ui16 clr = i == DivsY/2 ? clrAxis : clrGrid;
 			for ( int j = 0; j < rc.Height(); j += nStep )
 			{
@@ -391,12 +394,14 @@ void CWndOscGraph::OnPaintXY()
 	Settings.CH1Calib.Prepare( &Settings.CH1, calCh1 );
 	Settings.CH2Calib.Prepare( &Settings.CH2, calCh2 );
 
+	if ( !m_bFull )
 	{
 		CRect rc = m_rcClient;
 		rc.Inflate( 1, 1, 1, 1 );
 		BIOS::LCD::Rectangle( rc, RGB565(b0b0b0) );
 	}
-	const int nSize = DivsY * BlkY;
+	// a square of 8 x 8 divisions: 200 x 200, 240 x 240 in the full screen
+	const int nSize = m_rcClient.Height();
 	CRect rcXy( m_rcClient.left + (m_rcClient.Width() - nSize) / 2, m_rcClient.top,
 		m_rcClient.left + (m_rcClient.Width() - nSize) / 2 + nSize, m_rcClient.top + nSize );
 

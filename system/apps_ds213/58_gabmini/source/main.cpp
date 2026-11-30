@@ -77,25 +77,38 @@ int _main(void)
             Sleep::Tick();
         }
         // F2: a short press leaves / opens the full screen (on the Input
-        // menu), held for a second it exits the application. The key repeats
-        // while it is held (a first repeat after 0.3 s, then faster), a
-        // repeat is not a new press.
-        if (key == BIOS::KEY::F2)
+        // menu, also with FFT and X-Y), held for a second it exits the
+        // application from any window. Whether the key is still held is read
+        // from the key mask of the OS (updated by its timer interrupt), so a
+        // slow loop (FFT, slow time bases) does not lose the long press and
+        // two short presses are two presses. While held, the repeats of the
+        // key are swallowed.
         {
-            static uint32_t s_lF2Start = 0, s_lF2Last = 0;
+            static const volatile uint32_t* s_pKeyMask =
+                (const volatile uint32_t*)BIOS::SYS::GetAttribute(BIOS::SYS::EAttribute::KeyMask);
+            static bool s_bF2Held = false;
+            static uint32_t s_lF2Start = 0;
+            const uint32_t MaskF2 = 1 << 1;     // KeyF2 of the OS (bios/imports.h)
             uint32_t lNow = BIOS::SYS::GetTick();
-            bool bRepeat = s_lF2Last != 0 && lNow - s_lF2Last < 550;
-            s_lF2Last = lNow;
-            if (bRepeat)
+            bool bDown = s_pKeyMask ? ( *s_pKeyMask & MaskF2 ) != 0 : key == BIOS::KEY::F2;
+            if (s_bF2Held)
             {
-                key = BIOS::KEY::None;
-                if (lNow - s_lF2Start >= 1000)
+                if (key == BIOS::KEY::F2)
+                    key = BIOS::KEY::None;      // a repeat
+                if (!bDown)
+                    s_bF2Held = false;
+                else if (lNow - s_lF2Start >= 1000)
                     app.mRunning = false;
             }
-            else
+            else if (key == BIOS::KEY::F2)
             {
+                s_bF2Held = s_pKeyMask != nullptr;
                 s_lF2Start = lNow;
                 if (app.OnShortF2())
+                    key = BIOS::KEY::None;
+                // on the tool bar F2 went to the title and closed the
+                // application: only the long press closes it now
+                else if (CWnd::m_pFocus == &app.mWndToolBar)
                     key = BIOS::KEY::None;
             }
         }
