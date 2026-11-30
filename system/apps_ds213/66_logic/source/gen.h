@@ -11,8 +11,11 @@
 
 namespace Gen
 {
-  enum EMode { GOff, GPulse, GSquare, GBurst, GTest, GModes };
-  static const char* const ModeName[GModes] = { "Gen off", "Pulse", "Square", "Burst", "Test" };
+  enum EMode { GOff, GPulse, GSquare, GBurst, GTest, GVcd, GModes };
+  static const char* const ModeName[GModes] = { "Gen off", "Pulse", "Square", "Burst", "Test", "Play" };
+  // modes of one shot by the table (fired by F4 or with a capture); the square
+  // wave runs by itself, the VCD playback streams the table (vcd.h)
+  inline bool IsShot(int m) { return m == GPulse || m == GBurst || m == GTest; }
 
   struct TCfg
   {
@@ -28,6 +31,13 @@ namespace Gen
     uint32_t freqHz;          // square, burst
     uint32_t count;           // burst; WS2812: LEDs
     uint32_t value;           // test: UART bytes, LIN id / data, CAN id, 1-Wire function, NEC address / command
+    // VCD playback (appended: an older LOGICGEN.CFG has zeros here = the defaults)
+    int8_t vcdRun;            // 0 single, 1 cyclic
+    int8_t vcdChan;           // variable of the file (0 .. Vcd::MaxVars - 1)
+    int8_t vcdSweep;          // index of Vcd::SweepTab
+    int8_t vcdPad;
+    uint32_t vcdCount;        // cyclic: repeats, 0 = endless
+    char vcdFile[13];         // name of the file in the root, "" none
   };
   const uint32_t CfgMagic = 0x4c474e31;   // "LGN1"
 

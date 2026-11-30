@@ -12,7 +12,9 @@
 //                 capture; Dec: decoder setup; List: decoded frames;
 //                 otherwise: whole capture
 //   F4            save VCD (BMP: screenshot, List / Dec: decoded frames,
-//                 X1 / X2: X1..X2 on the screen / whole capture)
+//                 X1 / X2: X1..X2 on the screen / whole capture;
+//                 VCD item: the whole capture or only X1 .. X2;
+//                 Gen item: fire, in the mode Play the VCD playback)
 //
 // Protocol decoders (decode.h), those of the oscilloscope: UART, LIN, I2C,
 // SPI, 1-Wire, CAN, WS2812, NEC IR, PS/2, pulses, counter, encoder on any
@@ -25,6 +27,7 @@
 #include "la.h"
 #include "decode.h"
 #include "gen.h"
+#include "vcd.h"
 #include "../../65_minical/source/calib.h"
 #include "../../common/lang.h"
 #include "../../common/system.h"
@@ -73,7 +76,7 @@ namespace
 
   // ------------------------------------------------------------ decoders
   enum { MaxFrames = 1024 };
-  Dec::TFrame gFrames[MaxFrames];
+  alignas(8) Dec::TFrame gFrames[MaxFrames];
   int gFrameN = 0;
   Dec::TStats gStats;
   bool gFrameOvf = false;
@@ -86,6 +89,7 @@ namespace
   // generator (Wave Out): defined with the generator setup
   extern Gen::TCfg gc;
   bool gSqOn = false;                   // square wave running
+  bool gVcdPart = false;                // VCD item: only X1 .. X2 (else the whole capture)
   uint32_t gFireAt = 0;                 // tick of the automatic shot (0: none)
 
   // protocol trigger: the capture matched (gTrig is the frame), retries
@@ -150,7 +154,7 @@ namespace
   bool gZoomX = false;                  // the view is X1 .. X2 (Zoom F3 again: all)
   uint32_t cur[2] = { 0, 0 };           // cursors, samples
 
-  enum { ItRate, ItTrig, ItPre, ItThrA, ItThrB, ItMode, ItLanes, ItView, ItZoom, ItX1, ItX2, ItDec, ItList, ItGen, ItBmp, Items };
+  enum { ItRate, ItTrig, ItPre, ItThrA, ItThrB, ItMode, ItLanes, ItView, ItZoom, ItX1, ItX2, ItDec, ItList, ItGen, ItVcd, ItBmp, Items };
   int nItem = ItView;
 
   enum { Idle, Waiting, Filling } eRun = Idle;
@@ -322,7 +326,7 @@ namespace
     else
       p = Put(p, nameTrig[nTrig]);
     // the generator is working or fires with every capture
-    if (gSqOn || (gc.autoFire && gc.mode != Gen::GOff && gc.mode != Gen::GSquare))
+    if (gSqOn || (gc.autoFire && Gen::IsShot(gc.mode)))
     {
       strcpy(p, " +Gen");
       p += 5;
@@ -723,6 +727,7 @@ namespace
       case ItDec: strcpy(p, Dec::ProtoName[(int)dc.proto]); break;
       case ItList: Put(p, "List"); break;
       case ItGen: strcpy(p, gc.mode == Gen::GSquare && gSqOn ? Lang::T("Sq ON") : TrCtx("gen", Gen::ModeName[(int)gc.mode])); break;
+      case ItVcd: Put(p, gVcdPart ? "VCD:X" : "VCD"); break;
       case ItBmp: Put(p, "BMP"); break;
     }
   }
@@ -927,7 +932,7 @@ namespace
     // the shot of the generator when the trigger is armed: after the
     // pretrigger words or the arm time, whichever comes first (a quiet line)
     gFireAt = 0;
-    if (gc.autoFire && gc.mode != Gen::GOff && gc.mode != Gen::GSquare)
+    if (gc.autoFire && Gen::IsShot(gc.mode))
     {
       uint32_t ms = (uint32_t)((float)arm * 1024.0f * 1000.0f / rate) + 3;
       gFireAt = SYS::GetTick() + ms;
@@ -1142,16 +1147,32 @@ namespace
     return FAT::Close(len) == FAT::EOk && w.ok;
   }
 
-  // Value Change Dump: time in ps, the trigger at 0 ns is marked by $comment
-  void SaveVcd()
+  // Value Change Dump: time in ps, the trigger is marked by $comment. part:
+  // only the fragment X1 .. X2 (cursors), its start is the time 0 of the file
+  // (the state of the lanes at X1 is written there, the edges up to X2 and an
+  // end mark at X2 follow); else the whole capture
+  void SaveVcd(bool part = false)
   {
     if (!gHave) { Status(clrWarn, "no capture"); return; }
+    uint32_t t0 = 0, t1 = gEnd;
+    if (part)
+    {
+      t0 = cur[0] < cur[1] ? cur[0] : cur[1];
+      t1 = cur[0] < cur[1] ? cur[1] : cur[0];
+      if (t1 > gEnd) t1 = gEnd;
+      if (t1 <= t0) { Status(clrWarn, "X1 = X2"); return; }
+    }
     char name[16];
     if (!OpenNew(name, "LA", "VCD")) { Status(clrTrig, "file error"); return; }
     TWriter w;
     uint64_t ps = (uint64_t)(1e12f / gRate + 0.5f);
-    w.Str("$comment LA104 logic analyzer, DS203 $end\n$comment trigger at #");
-    w.U64(ps * gTrig);
+    w.Str("$comment LA104 logic analyzer, DS203 $end\n$comment ");
+    if (part) w.Str("fragment X1 .. X2, ");
+    w.Str("trigger at #");
+    // the file starts at t0: the trigger may be before it (a signed number in a comment)
+    int64_t trel = (int64_t)gTrig - (int64_t)t0;
+    if (trel < 0) { w.Put('-'); trel = -trel; }
+    w.U64(ps * (uint64_t)trel);
     w.Str(" $end\n$timescale 1ps $end\n$scope module la $end\n");
     const char ids[4] = { '!', '"', '#', '$' };
     for (int l = 0; l < 4; l++)
@@ -1159,11 +1180,17 @@ namespace
       w.Str("$var wire 1 "); w.Put(ids[l]); w.Put(' '); w.Str(nameLane[l]); w.Str(" $end\n");
     }
     w.Str("$upscope $end\n$enddefinitions $end\n");
+    // the first event is the state at t0 (the event that holds sample t0)
+    int i0 = La::Find(gEv, gEvents, t0);
     int last = -1;
-    for (int i = 0; i < gEvents && w.ok; i++)
+    uint32_t lastRel = 0;
+    for (int i = i0; i < gEvents && w.ok; i++)
     {
+      uint32_t t = La::Time(gEv[i]);
+      if (i > i0 && t > t1) break;
+      uint32_t rel = i == i0 ? 0 : t - t0;
       int s = La::State(gEv[i]);
-      w.Put('#'); w.U64(ps * La::Time(gEv[i])); w.Put('\n');
+      w.Put('#'); w.U64(ps * rel); w.Put('\n');
       for (int l = 0; l < 4; l++)
       {
         int b = bitLane[l];
@@ -1173,8 +1200,12 @@ namespace
         }
       }
       last = s;
+      lastRel = rel;
     }
-    w.Put('#'); w.U64(ps * gEnd); w.Put('\n');
+    if (lastRel != t1 - t0 || last < 0)
+    {
+      w.Put('#'); w.U64(ps * (uint64_t)(t1 - t0)); w.Put('\n');
+    }
     bool ok = Finish(w);
     char s[40];
     strcpy(s, ok ? name : "save error");
@@ -1334,7 +1365,8 @@ namespace
   }
 
   // ------------------------------------------------------------ decoder setup page
-  enum { PkProto, PkLane, PkLaneOpt, PkNum, PkList, PkCond, PkHex, PkDec, PkHead };
+  enum { PkProto, PkLane, PkLaneOpt, PkNum, PkList, PkCond, PkHex, PkDec, PkHead, PkVcdFile, PkVcdChan };
+  void VcdParamText(int kind, char* s);
   struct TParam
   {
     const char* name;
@@ -1453,6 +1485,7 @@ namespace
   void ParamText(const TParam& q, char* s)
   {
     if (q.kind == PkHead) { s[0] = 0; return; }
+    if (q.kind == PkVcdFile || q.kind == PkVcdChan) { VcdParamText(q.kind, s); return; }
     if (q.kind == PkHex) { strcpy(s, "0x"); char* p = s + 2; for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[(*q.v32 >> (i * 4)) & 15]; *p = 0; return; }
     if (q.kind == PkDec)
     {
@@ -1478,8 +1511,11 @@ namespace
   // ------------------------------------------------------------ generator setup
   Gen::TCfg gc;
   const char* const GenFile = "LOGICGEN.CFG";
-  const char* const lstGenMode[] = { "off", "single pulse", "square wave", "burst", "test of the decoder" };
+  const char* const lstGenMode[] = { "off", "single pulse", "square wave", "burst", "test of the decoder", "VCD playback" };
+  const char* const lstVcdRun[] = { "single", "cyclic" };
   const char* const lstPol[] = { "active high", "active low" };
+
+  void VcdPrepare();
 
   int GenParams(TParam* p)
   {
@@ -1549,7 +1585,16 @@ namespace
         }
         break;
     }
-    if (gc.mode != Gen::GOff && gc.mode != Gen::GSquare)
+    if (gc.mode == Gen::GVcd)
+    {
+      VcdPrepare();
+      add("File", PkVcdFile, nullptr, 0, 0);
+      add("Channel", PkVcdChan, &gc.vcdChan, 0, Vcd::MaxVars - 1);
+      add("Sweep", PkList, &gc.vcdSweep, 0, Vcd::Sweeps - 1, Vcd::SweepName);
+      add("Run", PkList, &gc.vcdRun, 0, 1, lstVcdRun);
+      if (gc.vcdRun) add32("Repeats 0=endless", PkDec, &gc.vcdCount);
+    }
+    if (Gen::IsShot(gc.mode))
       add("With capture", PkList, &gc.autoFire, 0, 1, lstOnOff);
     return n;
   }
@@ -1557,6 +1602,148 @@ namespace
   uint32_t gGenTab[Gen::MaxTab];        // levels, then GPIOB_BSRR words
 
   bool GenBusy();
+
+  // ------------------------------------------------------------ VCD playback: file, scan
+  // the work area: the memory of the decoded frames (16 KB). It is not needed
+  // while the setup page of the generator is open or a playback runs; the
+  // frames are decoded again afterwards (SetupPage, VcdPlay).
+  struct TVcdWork
+  {
+    Vcd::TScan scan;                  // the header and the edges of the signal
+    char file[13];
+    int8_t chan, sweep, state;        // the scan is of this file / channel / sweep: 0 none, 1 ok, 2 error
+    const char* err;
+  };
+  static_assert(sizeof(TVcdWork) < 2048, "the work area of the VCD playback");
+  const uint32_t VcdHdr = (sizeof(TVcdWork) + 7) & ~7u;
+  TVcdWork& VcdWork() { return *(TVcdWork*)gFrames; }
+  uint32_t* VcdEdges() { return (uint32_t*)((uint8_t*)gFrames + VcdHdr); }
+  uint32_t VcdCap() { return (uint32_t)(sizeof(gFrames) - VcdHdr) / 4; }
+  bool gVcdWorkOk = false;              // gFrames holds the scan of the setup page
+  bool gSetupOpen = false;              // the setup page is open (SetupPage)
+
+  // the files *.VCD of the root: their number; the name of entry want (>= 0)
+  // is copied to name, *curIdx: the index of the file cur
+  int VcdList(int want, char* name, const char* cur, int* curIdx)
+  {
+    char path[2] = "";
+    int n = 0;
+    if (curIdx) *curIdx = -1;
+    if (FAT::OpenDir(path) != FAT::EOk)
+      return 0;
+    FAT::TFindFile f;
+    while (FAT::FindNext(&f) == FAT::EOk)
+    {
+      if ((f.nAtrib & FAT::EDirectory) || !Vcd::IsVcdName(f.strName))
+        continue;
+      if (n == want && name) strcpy(name, f.strName);
+      if (cur && curIdx && Vcd::Eq(cur, f.strName)) *curIdx = n;
+      n++;
+    }
+    return n;
+  }
+
+  // the next / previous file of the root
+  void VcdStepFile(int d)
+  {
+    int ci = -1;
+    int n = VcdList(-1, nullptr, gc.vcdFile, &ci);
+    if (!n) { gc.vcdFile[0] = 0; return; }
+    int i = ci < 0 ? (d > 0 ? 0 : n - 1) : (ci + d + n) % n;
+    VcdList(i, gc.vcdFile, nullptr, nullptr);
+    gc.vcdChan = 0;
+  }
+
+  // the whole file through the scan; false: the file cannot be read
+  bool VcdReadFile(const char* name, Vcd::TScan& sc)
+  {
+    if (FAT::Open(name, FAT::IoRead) != FAT::EOk)
+      return false;
+    uint32_t size = FAT::GetFileSize(), done = 0;
+    bool ok = true;
+    while (done < size)
+    {
+      if (FAT::Read(gSector) != FAT::EOk) { ok = false; break; }
+      uint32_t n = size - done < 512 ? size - done : 512;
+      Vcd::ScanFeed(sc, gSector, (int)n);
+      done += n;
+    }
+    FAT::Close();
+    Vcd::ScanEnd(sc);
+    return ok;
+  }
+
+  // the file through the scan: the edges of the channel in the work area;
+  // nullptr, or why not
+  const char* VcdLoad(Vcd::TScan& sc)
+  {
+    Vcd::ScanStart(sc, gc.vcdChan, VcdEdges(), VcdCap(), gc.vcdSweep);
+    if (!VcdReadFile(gc.vcdFile, sc)) return "file error";
+    if (!sc.p.nVars) return "no signals in the file";
+    if (gc.vcdChan >= sc.p.nVars) { gc.vcdChan = 0; return VcdLoad(sc); }
+    if (sc.bad) return "too long: faster sweep";
+    return sc.ok ? nullptr : "no edges in the channel";
+  }
+
+  // for the setup page (once per file / channel / sweep): the variables of
+  // the file and the length of the signal
+  void VcdEnsureScan()
+  {
+    TVcdWork& w = VcdWork();
+    if (!gVcdWorkOk) { memset(&w, 0, sizeof(w)); gVcdWorkOk = true; }
+    if (w.state && w.chan == gc.vcdChan && w.sweep == gc.vcdSweep && Vcd::Eq(w.file, gc.vcdFile))
+      return;
+    strcpy(w.file, gc.vcdFile);
+    w.chan = gc.vcdChan;
+    w.sweep = gc.vcdSweep;
+    w.state = 2;
+    w.err = "no VCD file: Left / Right on File";
+    if (!gc.vcdFile[0]) return;
+    Bar(0, H - 34, W, H, clrBar);
+    Text(4, H - 33, clrWarn, RGBTRANS, "reading the file...");
+    w.err = VcdLoad(w.scan);
+    w.chan = gc.vcdChan;
+    if (!w.err) w.state = 1;
+  }
+
+  void VcdPrepare()
+  {
+    if (gSetupOpen) VcdEnsureScan();
+  }
+
+  void VcdParamText(int kind, char* s)
+  {
+    if (kind == PkVcdFile)
+    {
+      strcpy(s, gc.vcdFile[0] ? gc.vcdFile : "-");
+      return;
+    }
+    s = PutU(s, gc.vcdChan + 1);
+    if (gVcdWorkOk && VcdWork().scan.p.sel == gc.vcdChan && gc.vcdChan < VcdWork().scan.p.nVars)
+    {
+      *s++ = ' ';
+      strcpy(s, VcdWork().scan.p.vars[(int)gc.vcdChan].name);
+    }
+  }
+
+  // the line under the setup page / the status line
+  void VcdInfo(char* s)
+  {
+    *s = 0;
+    if (!gc.vcdFile[0]) { Put(s, "no VCD file: Left / Right on File"); return; }
+    if (!(gSetupOpen && gVcdWorkOk))
+    {
+      strcpy(s, gc.vcdFile);
+      return;
+    }
+    VcdEnsureScan();
+    TVcdWork& w = VcdWork();
+    if (w.state != 1) { Put(s, w.err ? w.err : "?"); return; }
+    char* p = PutU(s, w.scan.n);
+    p = Put(p, " edges ");
+    p = PutSI(p, (float)w.scan.total * 250e-9f, "s");
+    if (w.scan.trunc) Put(p, " cut");
+  }
 
   void SeqInfo(const Gen::TSeq& q, char* s)
   {
@@ -1602,6 +1789,9 @@ namespace
         strcpy(p, " (TIM4)");
         return;
       }
+      case Gen::GVcd:
+        VcdInfo(s);
+        return;
       default:
       {
         // the table is in use while a shot runs
@@ -1649,6 +1839,7 @@ namespace
 #endif
   enum : uint32_t {
     RCC_AHBENR = 0x40021014, RCC_APB1ENR = 0x4002101C,
+    DMA2_ISR = 0x40020400, DMA2_IFCR = 0x40020404, GPIOB_ODR = 0x40010C0C,
     DMA2_CCR4 = 0x40020444, DMA2_CNDTR4 = 0x40020448, DMA2_CPAR4 = 0x4002044C, DMA2_CMAR4 = 0x40020450,
     TIM7_CR1 = 0x40001400, TIM7_DIER = 0x4000140C, TIM7_SR = 0x40001410, TIM7_EGR = 0x40001414,
     TIM7_CNT = 0x40001424, TIM7_PSC = 0x40001428, TIM7_ARR = 0x4000142C,
@@ -1707,12 +1898,40 @@ namespace
     return true;
   }
 
-  // one shot: the table to GPIOB_BSRR by DMA2 channel 4, paced by TIM7;
-  // s: what was generated or why not
+  // the table gGenTab (n words) to GPIOB_BSRR by DMA2 channel 4, paced by TIM7
+  // (div ticks of 72 MHz per word), once or circular (circ = 0x20). PB6 is an
+  // output at the idle level (the end of the table) and the first level is
+  // set right before the timer starts
+  void GenStart(uint32_t n, uint32_t div, uint32_t circ, int idle, int first)
+  {
+    gSqOn = false;
+    GenLevel(idle);
+    Reg(RCC_AHBENR) |= 2;               // DMA2
+    Reg(RCC_APB1ENR) |= 0x20;           // TIM7
+    Reg(DMA2_CPAR4) = GPIOB_BSRR;
+    Reg(DMA2_CMAR4) = (uint32_t)(uintptr_t)gGenTab;
+    Reg(DMA2_CNDTR4) = n;
+    Reg(DMA2_IFCR) = 0xF000;
+    // priority very high, 32 bit to 32 bit, memory increment, to the peripheral
+    Reg(DMA2_CCR4) = 0x3A90 | circ;
+    uint32_t psc = (div - 1) / 65536 + 1, arr = (div + psc / 2) / psc;
+    Reg(TIM7_CR1) = 0x84;               // stopped, update request only by overflow
+    Reg(TIM7_PSC) = psc - 1;
+    Reg(TIM7_ARR) = arr - 1;
+    Reg(TIM7_CNT) = 0;
+    Reg(TIM7_EGR) = 1;                  // load the prescaler (no DMA request: URS)
+    Reg(TIM7_SR) = 0;
+    Reg(TIM7_DIER) |= 0x100;            // DMA request on update
+    Reg(DMA2_CCR4) |= 1;
+    Reg(GPIOB_BSRR) = first ? Pb6Set : Pb6Reset;
+    Reg(TIM7_CR1) = 0x85;
+  }
+
+  // one shot; s: what was generated or why not
   bool GenFire(char* s)
   {
     Gen::TSeq q;
-    if (gc.mode == Gen::GOff || gc.mode == Gen::GSquare)
+    if (!Gen::IsShot(gc.mode))
     {
       strcpy(s, "no shot in this mode");
       return false;
@@ -1724,30 +1943,103 @@ namespace
     }
     for (int i = 0; i < q.n; i++)
       gGenTab[i] = gGenTab[i] ? Pb6Set : Pb6Reset;
-    gSqOn = false;
-    // PB6 an output at the idle level (the end of the table); the first level
-    // (a pulse: the active one) is set right before the timer starts
-    GenLevel(gGenTab[q.n - 1] == Pb6Set ? 1 : 0);
-    Reg(RCC_AHBENR) |= 2;               // DMA2
-    Reg(RCC_APB1ENR) |= 0x20;           // TIM7
-    Reg(DMA2_CPAR4) = GPIOB_BSRR;
-    Reg(DMA2_CMAR4) = (uint32_t)(uintptr_t)gGenTab;
-    Reg(DMA2_CNDTR4) = q.n;
-    // priority very high, 32 bit to 32 bit, memory increment, to the peripheral
-    Reg(DMA2_CCR4) = 0x3A90;
-    uint32_t psc = (q.div - 1) / 65536 + 1, arr = (q.div + psc / 2) / psc;
-    Reg(TIM7_CR1) = 0x84;               // stopped, update request only by overflow
-    Reg(TIM7_PSC) = psc - 1;
-    Reg(TIM7_ARR) = arr - 1;
-    Reg(TIM7_CNT) = 0;
-    Reg(TIM7_EGR) = 1;                  // load the prescaler (no DMA request: URS)
-    Reg(TIM7_SR) = 0;
-    Reg(TIM7_DIER) |= 0x100;            // DMA request on update
-    Reg(DMA2_CCR4) |= 1;
-    Reg(GPIOB_BSRR) = q.first ? Pb6Set : Pb6Reset;
-    Reg(TIM7_CR1) = 0x85;
+    GenStart(q.n, q.div, 0, gGenTab[q.n - 1] == Pb6Set ? 1 : 0, q.first);
     SeqInfo(q, s);
     return true;
+  }
+
+  // ------------------------------------------------------------ VCD playback
+  // One signal of a VCD file on Wave Out. The edges are converted to the
+  // numbers of the samples of one cycle (vcd.h); the table of the DMA (gGenTab,
+  // 1024 levels, circular) is filled half by half from them: DMA2 channel 4
+  // writes it to GPIOB_BSRR paced by TIM7 (as a shot of the generator), the
+  // flags half transfer / transfer complete of the channel say which half is
+  // free again. The whole screen belongs to the playback (no drawing: the
+  // halves must be filled in time); any key stops. The frames (their memory
+  // holds the edges) are decoded again at the end.
+  bool VcdPlay(char* msg)
+  {
+    const uint32_t HT = 1u << 14, TC = 1u << 13;        // DMA2 channel 4: ISR / IFCR bits
+    if (!gc.vcdFile[0]) { Put(msg, "no VCD file: F3"); return false; }
+    gFrameN = 0;
+    gVcdWorkOk = false;                 // gFrames are the work area now
+    TVcdWork& w = VcdWork();
+    memset(&w, 0, sizeof(w));
+    Text(4, MenuY, clrWarn, RGBTRANS, "reading the file...");
+
+    const char* err = VcdLoad(w.scan);
+    if (err)
+    {
+      LCD::Clear(clrBack);
+      RunDecoder();
+      DrawAll();
+      Put(msg, err);
+      return false;
+    }
+    int lv0 = w.scan.lv0;
+    int lvEnd = Vcd::LevelEnd(w.scan);
+
+    LCD::Clear(clrBack);
+    Text(8, 20, clrText, RGBTRANS, "VCD playback, any key: stop");
+    Text(8, 50, clrDim, RGBTRANS, gc.vcdFile);
+
+    // the table: both halves, then the hardware as a shot of the generator
+    uint32_t cycles = gc.vcdRun ? gc.vcdCount : 1;
+    Vcd::TStream st;
+    st.Init(VcdEdges(), w.scan.n, w.scan.total, lv0, cycles);
+    int stopAfter = -1;                 // flags of the DMA left until all data is out
+    Vcd::Fill(st, gGenTab, 512, Pb6Set, Pb6Reset);
+    if (st.done) stopAfter = 1;
+    Vcd::Fill(st, gGenTab + 512, 512, Pb6Set, Pb6Reset);
+    if (st.done && stopAfter < 0) stopAfter = 2;
+
+    GenStart(1024, Vcd::Div, 0x20, lv0, lv0);
+
+    uint32_t t0 = SYS::GetTick(), lastTick = t0;
+    bool stopped = false, under = false, byKey = false;
+    while (!stopped)
+    {
+      uint32_t isr = Reg(DMA2_ISR);
+      if (isr & (HT | TC))
+      {
+        if ((isr & HT) && (isr & TC)) under = true;     // a half was missed
+        for (int h = 0; h < 2 && !stopped; h++)
+        {
+          uint32_t flag = h ? TC : HT;
+          if (!(isr & flag)) continue;
+          Reg(DMA2_IFCR) = flag;
+          if (stopAfter > 0 && --stopAfter == 0) { stopped = true; break; }
+          Vcd::Fill(st, gGenTab + h * 512, 512, Pb6Set, Pb6Reset);
+          if (st.done && stopAfter < 0) stopAfter = 2;
+        }
+        continue;
+      }
+      uint32_t now = SYS::GetTick();
+      if (now == lastTick)
+        continue;
+      lastTick = now;
+      // a key (not in the first 300 ms: the F4 that started it)
+      if (now - t0 > 300 && KEY::GetKey() != KEY::None)
+        stopped = byKey = true;
+    }
+    // the level where the signal stopped
+    int level = byKey ? (int)((Reg(GPIOB_ODR) >> 6) & 1) : lvEnd;
+    uint32_t played = st.cyc;
+    GenLevel(level);
+
+    LCD::Clear(clrBack);
+    RunDecoder();
+    DrawAll();
+    char* p = msg;
+    if (under) p = Put(p, "underrun: slower sweep");
+    else if (byKey) p = Put(p, "stopped");
+    else
+    {
+      p = Put(p, "played ");
+      p = PutU(p, played);
+      p = Put(p, " x");
+    }
+    return !under;
   }
 
   // every setting in its range (a damaged LOGICDEC.CFG / LOGICGEN.CFG or
@@ -1777,6 +2069,10 @@ namespace
     if (dc.tNth < 1 || dc.tNth > 99) { dc.tNth = 1; fixed = true; }
     cl(gc.mode, 0, Gen::GModes - 1, 0); cl(gc.pol, 0, 1, 0); cl(gc.autoFire, 0, 1, 0);
     cl(gc.payload, 0, 1, 0); cl(gc.duty, 1, 99, 50);
+    cl(gc.vcdRun, 0, 1, 0); cl(gc.vcdChan, 0, Vcd::MaxVars - 1, 0); cl(gc.vcdSweep, 0, Vcd::Sweeps - 1, 0);
+    if (gc.vcdCount > 99999999) { gc.vcdCount = 0; fixed = true; }
+    gc.vcdFile[12] = 0;
+    if (gc.vcdFile[0] && !Vcd::IsVcdName(gc.vcdFile)) { gc.vcdFile[0] = 0; fixed = true; }
     return fixed;
   }
 
@@ -1845,6 +2141,8 @@ namespace
   void SetupPage(int page)
   {
     gPage = page;
+    gSetupOpen = true;
+    gVcdWorkOk = false;
     Dec::TCfg old = dc;
     Gen::TCfg oldGen = gc;
     int sel = 0, top = 0;
@@ -1881,6 +2179,13 @@ namespace
           *q.v32 = *q.v32 - ((*q.v32 / step) % base) * step + digit * step;
           if (q.kind == PkDec && *q.v32 > 99999999) *q.v32 = 99999999;
         }
+        else if (q.kind == PkVcdFile)
+          VcdStepFile(d);
+        else if (q.kind == PkVcdChan)
+        {
+          int nv = gVcdWorkOk ? VcdWork().scan.p.nVars : 0;
+          if (nv > 1) gc.vcdChan = (int8_t)((gc.vcdChan + d + nv) % nv);
+        }
         else if (q.kind == PkNum && q.lo == 1 && q.hi == 99)
         {
           int v = *(uint8_t*)q.v + d;
@@ -1901,6 +2206,9 @@ namespace
       if (top > 0 && p[top - 1].kind == PkHead && sel == top) top--;   // keep the heading
       DrawSetup(sel, top);
     }
+    // the work area of the VCD playback (the frames) is free again
+    gSetupOpen = false;
+    gVcdWorkOk = false;
     if (memcmp(&old, &dc, sizeof(dc)) != 0)
       SaveDecoder();
     if (memcmp(&oldGen, &gc, sizeof(gc)) != 0)
@@ -2122,6 +2430,10 @@ namespace
         }
         DrawTitle();
         return;
+      case ItVcd:
+        gVcdPart = !gVcdPart;
+        Status(clrText, gVcdPart ? "F4: only X1 .. X2" : "F4: whole capture");
+        break;
       case ItDec:
         dc.proto = (int8_t)((dc.proto + d + Dec::Protos) % Dec::Protos);
         Status(clrText, "");
@@ -2202,6 +2514,7 @@ namespace
           if (gZoomX) { Fit(); DrawPlot(); Status(clrText, ""); }
           else ZoomX1X2();
         }
+        else if (nItem == ItVcd) SaveVcd(gVcdPart);
         else if (nItem == ItBmp) SaveBmp();
         else if (nItem == ItList || nItem == ItDec) { if (gHave) ListPage(); }
         else if (nItem == ItGen)
@@ -2214,6 +2527,13 @@ namespace
             else strcpy(s, "frequency out of range");
           }
           else if (gc.mode == Gen::GOff) strcpy(s, "generator off: F3");
+          else if (gc.mode == Gen::GVcd)
+          {
+            bool ok = VcdPlay(s);
+            Status(ok ? clrOk : clrWarn, s);
+            DrawTitle();
+            break;
+          }
           else GenFire(s);
           Status(clrOk, s);
           DrawTitle();

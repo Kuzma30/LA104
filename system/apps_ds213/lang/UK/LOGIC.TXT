@@ -199,3 +199,20 @@
 # ---- список кадрів
 " frames" = " кадрів"
 "F1 X1  F3 X2  F4 CSV  F2 back" = "F1 X1  F3 X2  F4 CSV  F2 назад"
+
+# відтворення VCD (режим генератора Play) і запис фрагмента X1..X2
+"gen:Play" = "Відтв"
+"VCD playback" = "відтворення VCD"
+"File" = "Файл"
+"Channel" = "Канал"
+"Sweep" = "Розгортка"
+"Run" = "Запуск"
+"single" = "одноразово"
+"cyclic" = "циклічно"
+"reading the file..." = "читання файлу..."
+"no edges in the channel" = "у каналі немає перепадів"
+" edges " = " перепадів "
+"underrun: slower sweep" = "збій: повільніша розгортка"
+"played " = "відтворено "
+"stopped" = "зупинено"
+"F4: only X1 .. X2" = "F4: лише X1 .. X2"

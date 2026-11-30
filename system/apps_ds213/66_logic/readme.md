@@ -54,7 +54,7 @@ changes, at the sample rate of the time base up to **72 MS/s**:
   used for the thresholds of A and B.
 
 Needs the STM32F103VE (512 KB flash, 64 KB RAM) of the DS203 HW 2.6x / 2.7x:
-code at 0x08068000 (56 KB, then 8 KB for the compiled translation), the
+code at 0x08068000 (58 KB, then 6 KB for the compiled translation), the
 capture (16 KB) in the RAM at 0x2000C000.
 
 ## Screen and keys
@@ -78,7 +78,7 @@ View Zoom X1 X2 UART List BMP             status        view
 | F1 | run / stop |
 | F2 | exit |
 | F3 | X1 / X2: next edge of any channel; **Zoom: the data between X1 and X2 on the whole screen, again: the whole capture**; Dec: decoder setup; List: list of the frames; otherwise the whole capture |
-| F4 | save VCD; BMP: screenshot; Dec / List: the list of the frames; **X1 / X2: X1 .. X2 on the whole screen / the whole capture** |
+| F4 | save VCD; BMP: screenshot; Dec / List: the list of the frames; **X1 / X2: X1 .. X2 on the whole screen / the whole capture**; **VCD: Left / Right chooses the whole capture (`VCD`) or only the fragment between the cursors (`VCD:X`), F4 saves it** |
 
 Settings: sample rate 72 MS/s .. 30 S/s (right: faster), trigger, pretrigger,
 thresholds of A and B (-0.5 .. 30 V; 1, 2 or 5 V/div is chosen for the
@@ -238,6 +238,25 @@ The setup is kept in `LOGICGEN.CFG`.
 | square wave | frequency 1 Hz .. 18 MHz, duty 1 .. 99 % | TIM4 PWM, runs until F4 again or another mode; the real frequency is shown |
 | burst | 1 .. 1000 pulses, frequency, duty, polarity | n pulses, then idle (tests of counters, the Counter / Pulse decoders) |
 | test of the decoder | the protocol and settings of the decoder (Dec); the interface settings (baud / bit rate, bits, parity, stop bits, polarity) are also on the page of the generator: the same values | one frame or message: UART (text "Hello DS203!" or the 4 bytes of Value, bits, parity, stop, polarity and baud rate of the decoder; auto: 115200), LIN (break, sync, PID = Value & 3F, 2 data bytes from Value, enhanced checksum), CAN (ID = Value, 29 bit when > 7FF, 4 data bytes, CRC, stuffing, ACK; auto: 125 k), 1-Wire (reset, presence, Skip ROM, function command = Value), NEC IR (address, command from Value), WS2812 (1 .. 14 LEDs: 7 test colors or Value 0xRRGGBB for all, color order of the decoder), Pulse / Counter (burst) |
+
+| VCD playback (`Play`) | File: the next / previous `*.VCD` of the root (Left / Right); Channel: the variable of the file; Sweep: the time scale; Run: single / cyclic; Repeats: cycles of a cyclic run, 0 = endless | one signal of a VCD file (this application, GTKWave, PulseView; scalar variables, any `$timescale`) on Wave Out; **F4** plays, any key stops (see below) |
+
+**VCD playback.** The setup page shows the number of edges and the length
+of the cycle (`412 edges 1.20ms`); `cut` when the file has more edges than
+fit (about 3900 per channel: the rest is not played). The cycle lasts from the
+first time stamp of the file to the last one, so a pause at the end of the
+file is kept. The playback is exact to the sample of 250 ns (the DMA writes at
+most 4 MS/s): the edges are rounded to the nearest sample, two edges in one
+sample cancel (a pulse shorter than 250 ns is lost; the setup line does not
+warn about it). **Sweep** is the time scale: `x10 slower` stretches the time of
+the file ten times (a capture of 24 MS/s needs at least `x6`, the next
+`x10`), `x10 faster` compresses it. Up to 1073 s of the replay time fit
+(`too long: faster sweep`). Run `single` plays the file once and holds the
+last level, `cyclic` repeats it without a gap (Repeats 0: until a key is
+pressed). While playing the screen is not updated (the table of the DMA must
+be filled in time) and the decoded frames are decoded again afterwards; if the
+playback is too slow for it the status says `underrun`. The memory of the
+decoded frames holds the edges while the setup page is open.
 
 The line at the bottom of the generator page shows what will be generated
 and, when the sample rate of the analyzer is too low to see it, the rate
