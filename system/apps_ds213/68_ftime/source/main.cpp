@@ -58,7 +58,7 @@ namespace
   const int LogSteps = sizeof(arrLogStep) / sizeof(arrLogStep[0]);
   int nLogStep = 3;                // 1 s
 
-  enum { ItMode, ItSource, ItCouple, ItSpan, ItStep, ItCursor, Items };
+  enum { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItCursor, Items };
   int nItem = ItStep;
 
   // ------------------------------------------------------------ data
@@ -80,8 +80,10 @@ namespace
   uint32_t gLogT0 = 0, gLogNext = 0;
   int gLogRate = 10;               // the sample rate that follows the signal
 
-  // the input
-  int gRange = 4;                  // 1 V/div
+  // the input: V/div -1 auto (follows the signal), 0..7 fixed 50 mV .. 10 V
+  int nVdiv = -1;
+  int gRange = 4;                  // 1 V/div: the range now
+  const char* const arrVdiv[8] = { "50mV", "100mV", "200mV", "500mV", "1V", "2V", "5V", "10V" };
   char status[48] = "";
   uint16_t statusClr = clrText;
   uint8_t gSector[512];
@@ -291,8 +293,17 @@ namespace
   {
     Bar(0, 0, W, TitleH, clrBar);
     char s[60], *p = s;
-    strcpy(p, "Frequency vs time  "); p += strlen(p);
+    strcpy(p, "Freq vs time  "); p += strlen(p);
     strcpy(p, nMode == ModeLog ? "Log" : "Capture"); p += strlen(p);
+    // the input and its V/div now
+    strcpy(p, "  CH"); p += 4; *p++ = '1' + nSource; *p = 0;
+    if (!Digital())
+    {
+      *p++ = ' ';
+      strcpy(p, arrVdiv[gRange]); p += strlen(p);
+      strcpy(p, "/div"); p += 4;
+      if (nVdiv < 0) { strcpy(p, " auto"); p += 5; }
+    }
     Text(4, 0, clrText, s);
     const char* st = bRun ? "RUN" : "STOP";
     int w = strlen(st) * 8;
@@ -425,6 +436,10 @@ namespace
       case ItMode: strcpy(s, nMode == ModeLog ? "Log" : "Capture"); break;
       case ItSource: strcpy(s, "CH"); s[2] = '1' + nSource; s[3] = 0; break;
       case ItCouple: strcpy(s, Digital() ? "--" : bAc ? "AC" : "DC"); break;
+      case ItVdiv:
+        // the range now is in the title
+        strcpy(s, Digital() ? "--" : nVdiv < 0 ? "Auto" : arrVdiv[nVdiv]);
+        break;
       case ItSpan:
         if (nMode == ModeLog) strcpy(s, "Span auto");
         else { strcpy(s, "Span "); PutTime(s + 5, Used * SampleTime(nRate)); }
@@ -449,10 +464,10 @@ namespace
       ItemText(it, s);
       int w = strlen(s) * 8;
       bool sel = it == nItem;
-      bool off = (it == ItCouple && Digital()) || (it == ItSpan && nMode == ModeLog);
+      bool off = ((it == ItCouple || it == ItVdiv) && Digital()) || (it == ItSpan && nMode == ModeLog);
       if (sel) Bar(x - 2, y + 1, x + w + 2, y + 14, clrSel);
       Text(x, y, sel ? clrText : off ? RGB565(505050) : clrDim, s);
-      x += w + 8;
+      x += w + 6;
     }
     Text(3, MenuY + 14, clrDim, nMode == ModeLog ? "F1 run F3 clear F4 CSV" : "F1 run F3 single F4 CSV");
     int w = strlen(status) * 8;
@@ -469,6 +484,7 @@ namespace
 
   void DrawPlot()
   {
+    DrawTitle();                  // the V/div may have changed
     UpdateScale();
     DrawGrid();
     DrawCurve();
@@ -540,6 +556,8 @@ namespace
       if (gX[i] < mn) mn = gX[i];
       if (gX[i] > mx) mx = gX[i];
     }
+    if (nVdiv >= 0)
+      return n;                             // fixed V/div
     if ((mn >= 250 || mx <= 5) && gRange < 7) { gRange++; rangeChanged = true; }
     else if (pp < 40 && gRange > 0 && mn > 5 && mx < 250) { gRange--; rangeChanged = true; }
     return n;
@@ -790,6 +808,12 @@ namespace
         break;
       case ItSource: nSource = (nSource + d + 4) % 4; break;
       case ItCouple: if (!Digital()) bAc = !bAc; break;
+      case ItVdiv:
+        // Auto, 50mV .. 10V
+        if (Digital()) return;
+        nVdiv = max(-1, min(7, nVdiv + d));
+        if (nVdiv >= 0) gRange = nVdiv;
+        break;
       case ItSpan:
         if (nMode == ModeLog) return;
         nRate = max(0, min(Fra::Rates - 1, nRate + d));

@@ -13,8 +13,9 @@ bitstream of SYS at 0x0802C000).
   80 % of the step and 20 s), more of them during half of the step, the
   mean of all whole periods; the last 3000 points (a ring).
 - Edges: analog with the threshold in the middle of min..max, hysteresis
-  1/8, the time interpolated; digital between the samples. The V/div
-  follows the signal.
+  1/8, the time interpolated; digital between the samples.
+- V/div: Auto (from 1 V/div: lower when the signal < 40 ADC steps, higher
+  when all samples are at one end) or fixed 50 mV .. 10 V; in the title.
 - Keys: Up / Down item, Left / Right change (Cursor: the points), F1 run /
   stop, F3 one capture / clear the log, F4 `FTnnn.CSV` (`t_s;f_Hz`), F2 exit.
 - `source/ftime.h`: edges, windows, mean, axis scale; host test
