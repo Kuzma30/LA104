@@ -59,7 +59,7 @@ namespace
   const int LogSteps = sizeof(arrLogStep) / sizeof(arrLogStep[0]);
   int nLogStep = 3;                // 1 s
 
-  enum { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItZoom, ItCursor, Items };
+  enum { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItZoom, ItMove, ItCursor, Items };
   const int FirstRow2 = ItZoom;    // the items of the second row
   int nItem = ItStep;
 
@@ -552,6 +552,7 @@ namespace
         strcpy(s, "Zoom ");
         if (!nZoom) strcpy(s + 5, bFit ? "fit" : "all"); else { s[5] = 'x'; PutU(s + 6, 1u << nZoom); }
         break;
+      case ItMove: strcpy(s, "Move"); break;
       case ItCursor: strcpy(s, "Cursor"); break;
     }
   }
@@ -567,7 +568,8 @@ namespace
       ItemText(it, s);
       int w = strlen(s) * 8;
       bool sel = it == nItem;
-      bool off = ((it == ItCouple || it == ItVdiv) && Digital()) || (it == ItSpan && nMode == ModeLog);
+      bool off = ((it == ItCouple || it == ItVdiv) && Digital()) || (it == ItSpan && nMode == ModeLog) ||
+                 (it == ItMove && !nZoom);
       if (sel) Bar(x - 2, y + 1, x + w + 2, y + 14, clrSel);
       Text(x, y, sel ? clrText : off ? RGB565(505050) : clrDim, s);
       x += w + 6;
@@ -988,6 +990,36 @@ namespace
         // the last point of a log (followed) at the right, else in the middle
         gViewT0 = tc - ViewLen() * (nMode == ModeLog && nCursor < 0 ? 0.9f : 0.5f);
         ClampView();
+        DrawPlot();
+        DrawMenu();
+        return;
+      }
+      case ItMove:
+      {
+        // the window by a division (1/10 of the screen); the cursor keeps
+        // its place on the screen (a log follows its last point again when
+        // the cursor gets there)
+        if (!nZoom) return;
+        float old = gViewT0;
+        gViewT0 += d * ViewLen() / 10;
+        ClampView();
+        float shift = gViewT0 - old;
+        int c = CursorIndex();
+        if (c >= 0 && shift != 0)
+        {
+          float pt = nMode == ModeLog ? LogStepT() : gStepT;
+          float off = nMode == ModeLog ? 0 : 0.5f;
+          float tc = (nMode == ModeCapture && nCursor < 0) ? gViewT0 + ViewLen() / 2 - shift : TimeOf(c);
+          int k = (int)((tc + shift) / pt - off + 0.5f);
+          // inside the view
+          int i0, i1;
+          VisibleRange(i0, i1);
+          if (k < i0 + 1) k = i0 + 1;
+          if (k > i1 - 1) k = i1 - 1;
+          if (k < 0) k = 0;
+          if (k > gCount - 1) k = gCount - 1;
+          nCursor = (nMode == ModeLog && k == gCount - 1) ? -1 : k;
+        }
         DrawPlot();
         DrawMenu();
         return;

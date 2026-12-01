@@ -17,7 +17,8 @@ bitstream of SYS at 0x0802C000).
   step or mode. As a chart recorder:
   the axis is the whole record, each point appears at once.
 - Zoom: all, fit (the recorded points), x2, x4 ... (at least 8 points), the
-  window around the cursor
+  window around the cursor; Move (x2 and more): the window by 1/10 of the
+  screen, the cursor keeps its place on the screen
   (it follows the last point of a log); a bar above the plot shows the
   axis, the recorded part, the window and the cursor.
 - Edges: analog with the threshold in the middle of min..max, hysteresis
