@@ -14,6 +14,7 @@
 "Decode" = "Декодер"
 "Meas" = "Вим."
 "Tools" = "Інстр"
+"Mask" = "Маска"
 "Generator" = "Генератор"
 "Wave" = "Сиг."
 "Mod" = "Мод"
@@ -135,6 +136,25 @@
 "Err file" = "Пом.файл"
 "Err1 " = "Пом1 "
 "Err2 " = "Пом2 "
+
+# ---- меню Math (MenuMath.cpp; "Math", "V/d" вище), КІХ-фільтр FILTER.TXT
+"FIR F4" = "КІХ F4"
+"sample" = "зразок"
+"error" = "помилка"
+"loaded" = "є"
+
+# ---- меню Mask (MenuMask.cpp): 9 знаків з значенням
+"Src" = "Дж."
+"Coll" = "Зб."
+"Exp" = "Розш"
+"Blur" = "Розм"
+"Action" = "Дія"
+"Show" = "Вид"
+"Pass" = "Норма"
+"Fail" = "Збій"
+"Beep" = "Звук"
+"Beep+Stop" = "Звук+Стоп"
+"Stop" = "Стоп"
 
 # ---- меню Decode (MenuDecode.cpp, DecoderCore.cpp)
 "Protocol" = "Протокол"

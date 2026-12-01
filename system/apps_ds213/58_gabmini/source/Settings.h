@@ -441,8 +441,13 @@ public:
 		uint8_t arrMeasType[MeasSlots];  // CMeasCore::EType
 		uint8_t arrMeasSrc[MeasSlots];   // 0 CH1, 1 CH2, 2 CH3, 3 CH4
 		uint8_t nStat;                   // statistics: 0 off, 1 on
-		uint8_t nMath;                   // 0 off, else X op Y of A, B, R1..R4 (Tools::MathCode)
+		uint8_t nMath;                   // operator (MathCh::EOp), 0 off
+		uint8_t nMathA, nMathB, nMathC;  // operands (MathCh::EOperand)
+		int16_t nMathK;                  // the constant K in 10 mV
 		uint8_t nMathRes;                // V/div of the math trace (AnalogChannel::eResolution)
+		uint8_t nMaskSrc;                // mask test: 0 CH1, 1 CH2
+		uint8_t nMaskAction;             // Mask::EAction
+		uint8_t nMaskShow;               // the envelope drawn
 		uint8_t nFft;                    // 0 off, 1 CH1, 2 CH2
 		uint8_t arrRef[4];               // references of CH1..CH4 shown (stored by Enter)
 		uint8_t arrBeam[2];              // CH1, CH2 trace width - 1 (0..2)

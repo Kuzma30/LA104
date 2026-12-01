@@ -22,6 +22,8 @@ public:
 	CWndMenuDecode		m_wndMenuDecode;
 	CWndMenuMeas		m_wndMenuMeas;
 	CWndMenuTools		m_wndMenuTools;
+	CWndMenuMath		m_wndMenuMath;
+	CWndMenuMask		m_wndMenuMask;
 	CWndMenuSystem		m_wndMenuSystem;
 
 	CWndSigGraph		m_wndSignalGraph;

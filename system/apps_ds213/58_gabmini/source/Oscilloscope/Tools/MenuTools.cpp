@@ -590,22 +590,23 @@ namespace Tools
 		return true;
 	}
 
-	void MathText( int nMath, char* str )
+	bool RefRaw( int nSlot, int nIndex, int& nRaw )
 	{
-		static const char arrOp[4] = { '?', '+', '-', '*' };
-		if ( !nMath )
-		{
-			strcpy( str, "Off" );
-			return;
-		}
-		auto put = [&]( int o ) {
-			if ( o < 2 ) *str++ = o ? 'B' : 'A';
-			else { *str++ = 'R'; *str++ = (char)( '1' + o - 2 ); }
-		};
-		put( MathX( nMath ) );
-		*str++ = arrOp[ MathOp( nMath ) ];
-		put( MathY( nMath ) );
-		*str = 0;
+		const TRef& r = arrRefs[nSlot];
+		if ( !r.bValid )
+			return false;
+		float fJ = s_arrRefRatio[nSlot] == 1 ? (float)nIndex : nIndex * s_arrRefRatio[nSlot];
+		int j = (int)( fJ + 0.5f );
+		if ( j < r.nFirst || j >= r.nCount )
+			return false;
+		nRaw = nSlot >= 2 ? ( s_arrRefD[nSlot - 2][j >> 3] >> ( j & 7 ) ) & 1 : s_arrRefA[nSlot][j];
+		return true;
+	}
+
+	void RefScale( int nSlot, float& fA, float& fB )
+	{
+		fA = arrRefs[nSlot].fA;
+		fB = arrRefs[nSlot].fB;
 	}
 }
 
@@ -614,14 +615,13 @@ namespace Tools
 
 // ---------------------------------------------------------------- item
 static const char* const s_arrFft[] = { "Off", "CH1", "CH2" };
-static const char* const s_arrIds[CItemTools::Count] = { "Math", "V/d", "FFT", "R1", "R2", "R3", "R4", "Save", "Zero cal" };
+static const char* const s_arrIds[CItemTools::Count] = { "FFT", "R1", "R2", "R3", "R4", "Save", "Zero cal" };
 // rows of a tool: label above the value, or both on one row
-static const uint8_t s_arrRows[CItemTools::Count] = { 2, 1, 1, 1, 1, 1, 1, 2, 2 };
+static const uint8_t s_arrRows[CItemTools::Count] = { 1, 1, 1, 1, 1, 2, 2 };
 
 void CItemTools::Create( CWnd* pParent )
 {
 	m_nSel = 0;
-	m_nField = 0;
 	m_bBmp = false;
 	m_bArmed = false;
 	m_strInfo[0][0] = m_strInfo[1][0] = m_strInfo[2][0] = 0;
@@ -655,29 +655,6 @@ void CItemTools::OnPaint()
 		str[0] = 0;
 		switch ( i )
 		{
-			case Math:
-			{
-				// the field changed by Left / Right in [ ] (F4: the next one)
-				int n = Settings.Extra.nMath;
-				Tools::MathText( n, str );
-				if ( bSel && n )
-				{
-					char t[16], *q = t;
-					const char* s0 = str;
-					int nLenX = str[0] == 'R' ? 2 : 1;
-					for ( int f = 0; f < 3; f++ )
-					{
-						int nLen = f == 0 ? nLenX : f == 1 ? 1 : (int)strlen( s0 );
-						if ( f == m_nField ) *q++ = '[';
-						memcpy( q, s0, nLen ); q += nLen; s0 += nLen;
-						if ( f == m_nField ) *q++ = ']';
-					}
-					*q = 0;
-					strcpy( str, t );
-				}
-				break;
-			}
-			case MathRes: p = CSettings::AnalogChannel::ppszTextResolution[ Settings.Extra.nMathRes ]; break;
 			case Fft: p = s_arrFft[ Settings.Extra.nFft ]; break;
 			case Ref1: case Ref2: case Ref3: case Ref4:
 			{
@@ -728,43 +705,6 @@ void CItemTools::OnKey( int nKey )
 
 	switch ( m_nSel )
 	{
-		case Math:
-		{
-			static int s_nLast = Tools::MathCode( 1, 0, 1 );   // A+B
-			int n = e.nMath;
-			if ( bEnter && n )
-			{
-				m_nField = ( m_nField + 1 ) % 3;
-				Invalidate();
-				return;
-			}
-			if ( bLeft || bRight )
-			{
-				int d = bRight ? 1 : -1;
-				if ( !n )
-				{
-					// on again with the last combination
-					n = s_nLast;
-					m_nField = 1;
-				} else
-				{
-					int op = Tools::MathOp( n ), x = Tools::MathX( n ), y = Tools::MathY( n );
-					const int N = Tools::MathOperands;
-					if ( m_nField == 0 ) x = ( x + d + N ) % N;
-					if ( m_nField == 2 ) y = ( y + d + N ) % N;
-					if ( m_nField == 1 ) op = ( op + d + 4 ) % 4;      // 0: off
-					n = Tools::MathCode( op, x, y );
-					if ( n ) s_nLast = n;
-				}
-				e.nMath = n;
-				bGraph = true;
-			}
-			break;
-		}
-		case MathRes:
-			if ( bLeft && e.nMathRes > 0 ) { e.nMathRes--; bGraph = true; }
-			if ( bRight && e.nMathRes < CSettings::AnalogChannel::_ResolutionMax ) { e.nMathRes++; bGraph = true; }
-			break;
 		case Fft:
 			if ( bLeft || bRight )
 			{
@@ -844,8 +784,6 @@ void CItemTools::OnKey( int nKey )
 {
 	CWnd::Create( "CWndMenuTools", dwFlags, CRect( 320 - CWndMenuItem::MarginLeft, 20, 400, 240 ), pParent );
 	CSettings::TExtra& e = Settings.Extra;
-	if ( e.nMath > Tools::MathCode( 3, 5, 5 ) ) e.nMath = 0;
-	if ( e.nMathRes > CSettings::AnalogChannel::_ResolutionMax ) e.nMathRes = CSettings::AnalogChannel::_1V;
 	if ( e.nFft > 2 ) e.nFft = 0;
 	memset( e.arrRef, 0, sizeof( e.arrRef ) );   // the references are not stored
 	m_itmTools.Create( this );

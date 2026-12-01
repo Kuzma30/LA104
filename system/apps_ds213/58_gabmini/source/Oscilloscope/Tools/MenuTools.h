@@ -2,10 +2,7 @@
 #include <Framework.h>
 #include <Settings.h>
 
-// LA104: tab Tools
-//   Math     X op Y of A = CH1, B = CH2, R1..R4 (references), + - *, in
-//            volts: Left / Right changes the field in [ ], F4 the next field
-//   Math V/d scale of the math trace (V/div, for A*B V^2/div)
+// LA104: tab Tools (the math trace: tab Math)
 //   FFT      Off, CH1, CH2: spectrum of 1024 samples from the screen start
 //            (256 with the buffer Buf:Scr), the peak interpolated between bins
 //   R1..R4   references of CH1..CH4, Off / On; Enter stores the whole buffer
@@ -21,9 +18,8 @@
 class CItemTools : public CWndMenuItem
 {
 public:
-	enum { Math, MathRes, Fft, Ref1, Ref2, Ref3, Ref4, Save, Zero, Count };
+	enum { Fft, Ref1, Ref2, Ref3, Ref4, Save, Zero, Count };
 	int m_nSel;
-	int m_nField;            // Math: 0 X, 1 op, 2 Y
 	bool m_bBmp;             // Save: BMP (else CSV)
 	char m_strInfo[3][32];   // result of the last save (CSV, BMP), calibration
 	bool m_bArmed;           // Zero: first Enter asks, the second runs
@@ -90,14 +86,10 @@ namespace Tools
 	bool RefValue( int nSlot, int nIndex, float& fValue );
 	bool RefShown( int nSlot );
 
-	// math: operands 0 A (CH1), 1 B (CH2), 2..5 R1..R4; ops 1 +, 2 -, 3 *
-	// (Settings.Extra.nMath = 0 off, else 1 + (op - 1) * 36 + x * 6 + y)
-	enum { MathOperands = 6 };
-	inline int MathOp( int n ) { return n ? 1 + ( n - 1 ) / 36 : 0; }
-	inline int MathX( int n ) { return n ? ( n - 1 ) / 6 % 6 : 0; }
-	inline int MathY( int n ) { return n ? ( n - 1 ) % 6 : 1; }
-	inline int MathCode( int op, int x, int y ) { return op ? 1 + ( op - 1 ) * 36 + x * 6 + y : 0; }
-	void MathText( int nMath, char* str );
+	// the raw value of the reference at the buffer index of now (analog:
+	// the ADC byte, digital 0 / 1) and its scale: volts = fA + fB * raw
+	bool RefRaw( int nSlot, int nIndex, int& nRaw );
+	void RefScale( int nSlot, float& fA, float& fB );
 
 	bool SaveCsv( char* pName );        // pName gets the file name
 	bool SaveBmp( char* pName );

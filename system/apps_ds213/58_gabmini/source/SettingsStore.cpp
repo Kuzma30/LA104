@@ -5,8 +5,9 @@
 namespace SettingsStore
 {
     static const char* const FileName = "MINIOSC.CFG";
-    enum { Magic = 0x46434d47, Version = 8 };   // "GMCF", 6: without the beam width,
-                                                // 7: without the USB decoder
+    enum { Magic = 0x46434d47, Version = 9 };   // "GMCF", 6: without the beam width,
+                                                // 7: without the USB decoder,
+                                                // 8: math X op Y (one byte), no mask
     static int s_nFileVersion = Version;
     enum { SectorSize = BIOS::FAT::SectorSize };
     typedef TSettingsIo<SectorSize> TIo;
@@ -157,7 +158,13 @@ namespace SettingsStore
             io.Raw(Settings.Extra.arrMeasSrc[i]);
         }
         io.Raw(Settings.Extra.nStat);
-        io.Raw(Settings.Extra.nMath);
+        if ( s_nFileVersion >= 9 )
+            io.Int(Settings.Extra.nMath, 0, 13);
+        else
+        {
+            uint8_t nOld = 0;   // the math of version 8 starts off
+            io.Raw(nOld);
+        }
         io.Raw(Settings.Extra.nMathRes);
         io.Raw(Settings.Extra.nFft);
 
@@ -169,6 +176,18 @@ namespace SettingsStore
         {
             io.Int(Settings.Extra.arrBeam[0], 0, 2);
             io.Int(Settings.Extra.arrBeam[1], 0, 2);
+        }
+
+        // math of 3 operands, mask test (version 9)
+        if ( s_nFileVersion >= 9 )
+        {
+            io.Int(Settings.Extra.nMathA, 0, 6);
+            io.Int(Settings.Extra.nMathB, 0, 6);
+            io.Int(Settings.Extra.nMathC, 0, 6);
+            io.Int(Settings.Extra.nMathK, -9999, 9999);
+            io.Int(Settings.Extra.nMaskSrc, 0, 1);
+            io.Int(Settings.Extra.nMaskAction, 0, 3);
+            io.Int(Settings.Extra.nMaskShow, 0, 1);
         }
     }
 

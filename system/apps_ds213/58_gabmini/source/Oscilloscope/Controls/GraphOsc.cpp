@@ -656,23 +656,17 @@ void CWndOscGraph::OnPaintTY()
 
 	ui16 clrm = Settings.Math.uiColor;
 
-	// LA104: math trace (Tools), A = CH1, B = CH2 in volts, scale Extra.nMathRes
+	// LA104: math trace (tab Math, MathCh), in volts, scale Extra.nMathRes
 	int nMath = Settings.Extra.nMath;
-	float fA1 = 0, fB1 = 0, fA2 = 0, fB2 = 0, fMathK = 0;
+	float fMathK = 0;
 	if ( nMath )
 	{
-		float fP1 = CSettings::AnalogChannel::pfValueProbe[ Settings.CH1.Probe ];
-		float fP2 = CSettings::AnalogChannel::pfValueProbe[ Settings.CH2.Probe ];
-		fA1 = Ch1fast.Q * Ch1fast.fMultiplier / 65536.0f * fP1;
-		fB1 = Ch1fast.K * Ch1fast.fMultiplier / 65536.0f * fP1;
-		fA2 = Ch2fast.Q * Ch2fast.fMultiplier / 65536.0f * fP2;
-		fB2 = Ch2fast.K * Ch2fast.fMultiplier / 65536.0f * fP2;
+		MathCh::Begin( Ch1fast, Ch2fast );
 		// volts -> pixels (25 per division)
 		fMathK = BlkY / CSettings::AnalogChannel::pfValueResolution[ Settings.Extra.nMathRes ];
 	}
 	// the references R1..R4 (Tools): analog in volts at the V/div and
 	// position of their channel now, digital at the position of CH3 / CH4
-	int nMathOp = Tools::MathOp( nMath ), nMathX = Tools::MathX( nMath ), nMathY = Tools::MathY( nMath );
 	bool arrRefOn[Tools::Refs], bAnyRef = false;
 	float arrRefK[Tools::Refs];
 	int arrRefZero[Tools::Refs], arrRefLow[Tools::Refs], arrRefHigh[Tools::Refs], arrPrevRef[Tools::Refs];
@@ -680,7 +674,7 @@ void CWndOscGraph::OnPaintTY()
 	{
 		arrPrevRef[r] = -1;
 		arrRefOn[r] = Tools::RefShown( r );
-		bool bUsed = arrRefOn[r] || ( nMath && ( nMathX == r + 2 || nMathY == r + 2 ) );
+		bool bUsed = arrRefOn[r] || MathCh::NeedsRef( r );
 		bAnyRef = bAnyRef || bUsed;
 		const Tools::TRef& ref = Tools::arrRefs[r];
 		if ( !ref.bValid )
@@ -706,8 +700,12 @@ void CWndOscGraph::OnPaintTY()
 			arrRefHigh[r] = ( nHigh * H ) >> 8;
 		}
 	}
-	if ( bAnyRef )
+	if ( bAnyRef || nMath )
 		Tools::RefBegin();
+	// the mask envelope (tab Mask) when made at this width
+	bool bMask = Settings.Extra.nMaskShow && Mask::Valid() && Mask::Cols() == nMax;
+	int nPrevMaskL = -1, nPrevMaskH = -1;
+	const ui16 clrMask = RGB565(ff6000);
 	int nIndex = Settings.Time.Shift;
 	bool bDecode = DecodeUi::BeginFrame( nIndex, nMax );
 
@@ -901,25 +899,13 @@ void CWndOscGraph::OnPaintTY()
 			arrPrevRef[r] = nY;
 		}
 
-		// math X op Y of A, B, R1..R4 (a missing operand: no point)
-		float arrOp[2];
-		bool bMath = nMath != 0;
-		for ( int k = 0; k < 2 && bMath; k++ )
-		{
-			int o = k ? nMathY : nMathX;
-			if ( o < 2 )
-			{
-				bMath = Sample.value != BIOS::ADC::NoData;
-				arrOp[k] = o ? fA2 + fB2 * Sample.CH2 : fA1 + fB1 * Sample.CH1;
-			} else
-			{
-				bMath = arrRefHave[o - 2];
-				arrOp[k] = arrRefV[o - 2];
-			}
-		}
+		// math of A, B, C (a missing operand: no point)
+		float m = 0;
+		bool bMath = nMath != 0 && MathCh::At( nIndex, nIndex < nMaxIndex ? Sample.value : BIOS::ADC::NoData, arrRefV, arrRefHave, m );
+		if ( !bMath )
+			nPrevm = -1;
 		if ( bMath )
 		{
-			float m = nMathOp == 1 ? arrOp[0] + arrOp[1] : nMathOp == 2 ? arrOp[0] - arrOp[1] : arrOp[0] * arrOp[1];
 			int nY = H / 2 + (int)( m * fMathK );
 			CUtils::Clamp<int>( nY, 0, H - 1 );
 			if ( nPrevm == -1 )
@@ -928,6 +914,20 @@ void CWndOscGraph::OnPaintTY()
 			for ( int _y = nBottom; _y <= nTop; _y++ )
 				column[_y] = clrm;
 			nPrevm = nY;
+		}
+
+		// mask envelope (tab Mask): the low and high lines
+		if ( bMask )
+		{
+			int nLow, nHigh;
+			Mask::Envelope( x, nLow, nHigh );
+			int yl = ( nLow * H ) >> 8, yh = ( nHigh * H ) >> 8;
+			if ( nPrevMaskL < 0 ) { nPrevMaskL = yl; nPrevMaskH = yh; }
+			for ( int _y = min( yl, nPrevMaskL ); _y <= max( yl, nPrevMaskL ); _y++ )
+				column[_y] = clrMask;
+			for ( int _y = min( yh, nPrevMaskH ); _y <= max( yh, nPrevMaskH ); _y++ )
+				column[_y] = clrMask;
+			nPrevMaskL = yl; nPrevMaskH = yh;
 		}
 
 		if ( bHist )

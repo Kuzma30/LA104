@@ -334,6 +334,9 @@ void CSettings::Reset()
 	Extra.arrMeasType[3] = 5; Extra.arrMeasSrc[3] = 1;
 	Extra.nStat = 0;
 	Extra.nMath = 0;
+	Extra.nMathA = 0; Extra.nMathB = 1; Extra.nMathC = 6;
+	Extra.nMathK = 0;
+	Extra.nMaskSrc = 0; Extra.nMaskAction = 0; Extra.nMaskShow = 1;
 	Extra.nMathRes = CSettings::AnalogChannel::_1V;
 	Extra.nFft = 0;
 	memset( Extra.arrRef, 0, sizeof( Extra.arrRef ) );

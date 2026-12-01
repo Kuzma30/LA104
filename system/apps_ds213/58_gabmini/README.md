@@ -136,9 +136,6 @@ keeps the previous sweep only when it was taken with the same settings.
   come from the whole sample buffer. Stat: Left / Right on / off, F4
   reset; shows count, min, max, mean of the selected measurement.
 - **Tools**:
-  - Math: X op Y, operands A (CH1), B (CH2), R1..R4, ops + - *, in volts,
-    magenta trace; Left / Right changes the field in [ ], F4 the next field;
-    scale "Math V/d"
   - FFT: spectrum of CH1 or CH2 (1024 samples from the screen start, 256
     with Buf:Scr; Hann window, bins to fs/2, 10 dB grid, 0 dB = full scale
     sine), peak frequency and level interpolated between the bins, the bin
@@ -188,6 +185,22 @@ files are ignored once).
 `system/os_library/build/libbios_ds203.so`. Memory on the DS203
 (`source/app_ds203.lds`), needs the STM32F103VE (512 KB flash, 64 KB RAM) of
 HW 2.6x / 2.7x:
+- **Math** (after gabonator/DS203): operator of three operands A, B, C:
+  A, A+B+C, A-B+C, B-A+C, A*B+C, A*B*C, A/B+C, min(A,B)+C, max(A,B)+C,
+  A>B+C, A<B+C (1 V when true), F(A)+C, F(A)/B+C; operands CH1, CH2,
+  R1..R4, the constant K (volts, F4 changes the step 0.01 / 0.1 / 1 V);
+  V/d scale. F(A): FIR filter from FILTER.TXT (# comments, the count
+  1..255, then the coefficients -128..127 with decimals, newest sample
+  first, not normalized; F4 on "FIR F4" loads it, a sample derivation
+  filter 1, -1 is written when missing). Coefficients Q8, the ring of raw
+  samples in .bss_hi.
+- **Mask** (after gabonator/DS203): pass / fail test of CH1 or CH2 against
+  an envelope (low / high per screen column, 0..255 graph units, .bss_hi).
+  Reset (F4: the trace now), Coll (collect: every capture widens it),
+  Exp (+-1 unit), Blur (widest / narrowest of the neighbours), Action
+  None / Beep / Beep+Stop / Stop, Show, Pass / Fail counters (F4 clears).
+  Every complete capture is tested (MainWnd), not in roll mode.
+
 - code at 0x08040000, 144 KB (then 16 KB for the translation), above the factory data at 0x0802C000..0x0803FFFF
   (FPGA bitstream, calibration; the loader refuses to write there)
 - RAM 0x20004400, 0x6200 bytes, the stack of the OS below it

@@ -24,6 +24,8 @@ void CMainWnd::Create()
 	m_wndMenuDecode.Create( this, WsHidden );
 	m_wndMenuMeas.Create( this, WsHidden );
 	m_wndMenuTools.Create( this, WsHidden );
+	m_wndMenuMath.Create( this, WsHidden );
+	m_wndMenuMask.Create( this, WsHidden );
 	m_wndMenuSystem.Create( this, WsHidden );
 
 	// signal generator, the output keeps running in all tabs
@@ -124,6 +126,16 @@ void CMainWnd::ToggleRunStop()
 		m_wndMenuInput.m_itmTrig.Invalidate();
 	if ( m_wndGraph.IsVisible() )
 		m_wndGraph.Invalidate();
+}
+
+// the mask test (tab Mask) of a complete capture; a fail may stop
+static void _MaskTest()
+{
+	if ( !Mask::Valid() )
+		return;
+	if ( Mask::OnCapture() && Settings.Trig.State == CSettings::Trigger::_Stop &&
+		MainWnd.m_wndMenuInput.m_itmTrig.IsVisible() )
+		MainWnd.m_wndMenuInput.m_itmTrig.Invalidate();
 }
 
 static bool _AnalogOn(int nCh)
@@ -392,6 +404,7 @@ void CMainWnd::AutoSet()
 				m_lLastRequested = lNow;
 			}
 
+			_MaskTest();
 			CWnd::WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
 		}
 
@@ -432,6 +445,8 @@ void CMainWnd::AutoSet()
          			// the acquisition continues when it is not restarted below,
          			// the next copy reads the same samples again
          			Sampler::Copy( bScreenReady, true );
+         			if ( bScreenReady )
+         				_MaskTest();
 
          			// redraw the screen even when the sampler is not full
          			WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
