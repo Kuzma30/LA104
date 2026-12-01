@@ -16,6 +16,7 @@
 
 #include <library.h>
 #include "ftime.h"
+#include "hw.h"
 #include "../../67_freq/source/fra.h"
 
 using namespace BIOS;
@@ -59,7 +60,7 @@ namespace
   const int LogSteps = sizeof(arrLogStep) / sizeof(arrLogStep[0]);
   int nLogStep = 3;                // 1 s
 
-  enum { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItZoom, ItMove, ItCursor, Items };
+  enum { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItMeth, ItZoom, ItMove, ItCursor, Items };
   const int FirstRow2 = ItZoom;    // the items of the second row
   int nItem = ItStep;
 
@@ -84,6 +85,14 @@ namespace
   uint32_t gLogT0 = 0, gLogNext = 0, gLogDeadline = 0;
   int gLogRate = 10;               // the sample rate that follows the signal
   bool gSaved = true;              // the log is in a CSV (or empty)
+  // log: the frequency from the ADC captures (0) or the edge counters of
+  // the FPGA (1, dated by the cycle counter: the CPU only reads them)
+  int nMeth = 1;
+  bool gHwReady = false;           // counting (threshold set, fast clock)
+  uint64_t gHwAcc = 0, gCycAcc = 0;   // the counter and the clock, 64 bits
+  uint32_t gHwLast = 0, gCycLast = 0;
+  uint64_t gHwC0 = 0, gHwT0 = 0;   // the start of the step: an edge
+  float gHwF = 0;                  // the last frequency (the wait for an edge)
 
   // the input: V/div -1 auto (follows the signal), 0..7 fixed 50 mV .. 10 V
   int nVdiv = -1;
@@ -555,6 +564,10 @@ namespace
         if (!nZoom) strcpy(s + 5, bFit ? "fit" : "all"); else { s[5] = 'x'; PutU(s + 6, 1u << nZoom); }
         break;
       case ItMove: strcpy(s, "Move"); break;
+      // the method in use; FPGA chosen without its counters: "ADC!"
+      case ItMeth:
+        strcpy(s, nMode != ModeLog || !nMeth ? "ADC" : Hw::Level() >= (nSource < 2 ? 2 : 1) ? "FPGA" : "ADC!");
+        break;
       case ItCursor: strcpy(s, "Cursor"); break;
     }
   }
@@ -571,7 +584,7 @@ namespace
       int w = strlen(s) * 8;
       bool sel = it == nItem;
       bool off = ((it == ItCouple || it == ItVdiv) && Digital()) || (it == ItSpan && nMode == ModeLog) ||
-                 (it == ItMove && !nZoom);
+                 (it == ItMove && !nZoom) || (it == ItMeth && nMode != ModeLog);
       if (sel) Bar(x - 2, y + 1, x + w + 2, y + 14, clrSel);
       Text(x, y, sel ? clrText : off ? RGB565(505050) : clrDim, s);
       x += w + 6;
@@ -784,6 +797,121 @@ namespace
     return 0;
   }
 
+  // ------------------------------------------------------------ counters
+  int HwNeed() { return nSource < 2 ? 2 : 1; }
+  bool HwUse() { return nMode == ModeLog && nMeth && Hw::Level() >= HwNeed(); }
+
+  // the counter and the clock extended to 64 bits (called often: the clock
+  // wraps after 59.6 s, a counter at 36 MHz after 119 s)
+  void HwPoll()
+  {
+    uint32_t c = Hw::Count(nSource);
+    uint32_t t = Hw::Cycles();
+    gHwAcc += (uint32_t)(c - gHwLast);
+    gCycAcc += (uint32_t)(t - gCycLast);
+    gHwLast = c;
+    gCycLast = t;
+  }
+
+  void HwRestart()
+  {
+    gHwLast = Hw::Count(nSource);
+    gCycLast = Hw::Cycles();
+  }
+
+  // an edge: the counter and the time in the middle between the read before
+  // the change and the read with it; false: no edge within the wait (the
+  // time of the last read); -1 in key: stopped by F1 / F2
+  int HwDate(float waitS, uint64_t& c, uint64_t& t)
+  {
+    HwPoll();
+    uint64_t c0 = gHwAcc, tPrev = gCycAcc;
+    uint64_t tEnd = gCycAcc + (uint64_t)(waitS * 72e6f);
+    uint32_t keyT = SYS::GetTick();
+    while (gCycAcc < tEnd)
+    {
+      HwPoll();
+      if (gHwAcc != c0)
+      {
+        c = gHwAcc;
+        t = (tPrev + gCycAcc) / 2;
+        return 1;
+      }
+      tPrev = gCycAcc;
+      if (SYS::GetTick() - keyT > 20)
+      {
+        keyT = SYS::GetTick();
+        KEY::EKey k = KEY::GetKey();
+        if (k != KEY::None) gPendingKey = k;
+        if (k == KEY::F1 || k == KEY::Escape) return -1;
+      }
+    }
+    c = gHwAcc;
+    t = gCycAcc;
+    return 0;
+  }
+
+  // one frequency from the counters: whole periods between the edge at the
+  // start of the step and the one at its end. The first step (and after
+  // one without edges) measures with the ADC: the V/div, the threshold of
+  // CH1 / CH2 from that capture, then the FPGA counts at 36 MHz
+  float MeasureHw()
+  {
+    float step = LogStepT();
+    float wait = gHwF > 0 ? 2.5f / gHwF : step * 0.2f;
+    if (wait > step * 0.2f) wait = step * 0.2f;
+    if (wait < 0.002f) wait = 0.002f;
+    if (!gHwReady)
+    {
+      float f = MeasureLog();
+      if (f <= 0)
+        return f;
+      if (nSource < 2)
+      {
+        int mn = 255, mx = 0;
+        for (int i = Skip; i < Samples; i++)
+        {
+          if (gX[i] < mn) mn = gX[i];
+          if (gX[i] > mx) mx = gX[i];
+        }
+        int hys = (mx - mn) / 8;
+        if (hys < 2) hys = 2;
+        Hw::SetThreshold(nSource, (uint8_t)((mn + mx) / 2), (uint8_t)hys);
+      }
+      ADC::ConfigureTimebase(Fra::RateTime[1]);   // 36 MS/s: up to 18 MHz exact
+      HwRestart();
+      gHwF = f;
+      wait = 2.5f / f;
+      if (wait > step * 0.2f) wait = step * 0.2f;
+      if (HwDate(wait, gHwC0, gHwT0) < 0)
+        return -1;
+      gHwReady = true;
+      return f;
+    }
+    uint64_t c, t;
+    int r = HwDate(wait, c, t);
+    if (r < 0)
+      return -1;
+    uint64_t dc = c - gHwC0;
+    int per = Hw::EdgesPerPeriod(nSource);
+    if (r > 0 && per == 2 && (dc & 1))
+    {
+      // both edges counted: whole periods end at an edge of the same kind
+      r = HwDate(wait, c, t);
+      if (r < 0) return -1;
+      dc = c - gHwC0;
+    }
+    float f = 0;
+    if (dc >= (uint64_t)per && t > gHwT0)
+      f = (float)((double)(dc / per) * 72e6 / (double)(t - gHwT0));
+    else
+      gHwReady = false;                   // no edges: the threshold again
+    gHwC0 = c;
+    gHwT0 = t;
+    gHwF = f;
+    return f;
+  }
+
   void LogClear()
   {
     gCount = 0;
@@ -798,9 +926,13 @@ namespace
   {
     uint32_t now = SYS::GetTick();
     if ((int32_t)(now - gLogNext) < 0)
+    {
+      if (gHwReady && HwUse())
+        HwPoll();                           // the counter and the clock: 64 bits
       return;
+    }
     gLogDeadline = gLogNext + (uint32_t)(LogStepT() * 500);
-    float f = MeasureLog();
+    float f = HwUse() ? MeasureHw() : MeasureLog();
     if (f < 0)
       return;                               // stopped by a key
     uint32_t stepMs = (uint32_t)(LogStepT() * 1000 + 0.5f);
@@ -853,13 +985,18 @@ namespace
   {
     bRun = true;
     ADC::Enable(true);
+    gHwReady = false;
+    gHwF = 0;
+    if (nMode == ModeLog && nMeth && Hw::Level() < HwNeed())
+      Status(clrWarn, nSource < 2 ? "ADC: no FPGA 2.66" : "ADC: no FPGA 2.62");
     if (nMode == ModeLog)
     {
       LogClear();
       gLogT0 = SYS::GetTick();
       gLogNext = gLogT0;
     }
-    status[0] = 0;
+    if (!(nMode == ModeLog && nMeth && Hw::Level() < HwNeed()))
+      status[0] = 0;
     DrawAll();
   }
 
@@ -938,8 +1075,17 @@ namespace
   // ------------------------------------------------------------ keys
   void Change(int d)
   {
+    // the input or the method changed: the counting starts again
+    if (nItem == ItSource || nItem == ItCouple || nItem == ItVdiv || nItem == ItMeth)
+      gHwReady = false;
     switch (nItem)
     {
+      case ItMeth:
+        if (nMode != ModeLog) return;
+        nMeth = !nMeth;
+        if (nMeth && Hw::Level() < HwNeed())
+          Status(clrWarn, nSource < 2 ? "no FPGA 2.66: ADC" : "no FPGA 2.62: ADC");
+        break;
       case ItMode:
         if (!Confirm(100 + ItMode, "again: lose the log")) return;
         nMode = nMode == ModeLog ? ModeCapture : ModeLog;

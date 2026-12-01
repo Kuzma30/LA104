@@ -21,6 +21,13 @@ bitstream of SYS at 0x0802C000).
   screen, the cursor keeps its place on the screen
   (it follows the last point of a log); a bar above the plot shows the
   axis, the recorded part, the window and the cursor.
+- Log method FPGA (default): the edge counters of the FPGA of this fork
+  (CH3 / CH4: 2.62+, CH1 / CH2: 2.66+, `source/hw.h`), counting at 36 MS/s;
+  at each step boundary the next edge is dated by the 72 MHz cycle counter
+  (DWT) between two counter reads; the frequency = whole periods between
+  dated edges. The first step (and one without edges) uses the ADC: V/div
+  and the comparator threshold of CH1 / CH2. ADC: captures (above). "ADC!":
+  FPGA chosen, no counters for the input.
 - Edges: analog with the threshold in the middle of min..max, hysteresis
   1/8, the time interpolated; digital between the samples.
 - V/div: Auto (from 1 V/div: lower when the signal < 40 ADC steps, higher
