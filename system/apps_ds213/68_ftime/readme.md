@@ -11,7 +11,12 @@ bitstream of SYS at 0x0802C000).
 - **Log**: one frequency every step (0.1 s .. 10 min): captures at a rate
   that follows the signal (16..64 samples per period, a capture at most
   80 % of the step and 20 s), more of them during half of the step, the
-  mean of all whole periods; the last 3000 points (a ring).
+  mean of all whole periods; a buffer of 4000 points: the longest record
+  is 4000 * step (shown as Max), it stops when full. As a chart recorder:
+  the axis is the whole record, each point appears at once.
+- Zoom: all, x2, x4 ... (at least 8 points), the window around the cursor
+  (it follows the last point of a log); a bar above the plot shows the
+  axis, the recorded part, the window and the cursor.
 - Edges: analog with the threshold in the middle of min..max, hysteresis
   1/8, the time interpolated; digital between the samples.
 - V/div: Auto (from 1 V/div: lower when the signal < 40 ADC steps, higher

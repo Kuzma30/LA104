@@ -36,9 +36,10 @@ namespace
 
   const int W = 400, H = 240;
   const int TitleH = 16;
-  const int PlotX = 58, PlotW = 334, PlotY = 24, PlotH = 153;   // 8 divisions of 19
+  const int ZoomY = TitleH + 2, ZoomH = 6;                       // the zoom bar
+  const int PlotX = 58, PlotW = 334, PlotY = 30, PlotH = 145;   // 8 divisions of 18
   const int InfoY = PlotY + PlotH + 14;                          // below the time labels
-  const int MenuY = InfoY + 15;
+  const int MenuY = InfoY + 15;                                  // two rows of items
 
   // ------------------------------------------------------------ settings
   enum { ModeCapture, ModeLog };
@@ -58,23 +59,25 @@ namespace
   const int LogSteps = sizeof(arrLogStep) / sizeof(arrLogStep[0]);
   int nLogStep = 3;                // 1 s
 
-  enum { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItCursor, Items };
+  enum { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItZoom, ItCursor, Items };
+  const int FirstRow2 = ItZoom;    // the items of the second row
   int nItem = ItStep;
 
   // ------------------------------------------------------------ data
   enum { Samples = 4096, Skip = Fra::SkipSamples, Used = Samples - Skip,
-    MaxEdges = 2048, MaxPoints = 3000 };
+    MaxEdges = 2048, MaxPoints = 4000 };
   __attribute__((section(".bss_hi"))) uint8_t gX[Samples];
   __attribute__((section(".bss_hi"), aligned(4))) float gEdge[MaxEdges];
   float gVal[MaxPoints];           // Hz, 0: none
   int gCount = 0;                  // points
-  // capture: the time of point k = (k + 0.5) * gStepT; log: the ring of the
-  // last MaxPoints, gFirst = the number of the oldest (its time first * step)
+  // the time of point k: capture (k + 0.5) * gStepT, log k * gStepT; the
+  // log stops when full (MaxPoints * step)
   float gStepT = 0;
-  uint32_t gFirst = 0;
-  int gHead = 0;                   // log: the index of the oldest
   float gSpanT = 0;                // capture: the length of the capture
-  int nCursor = -1;                // -1: the last point
+  int nCursor = -1;                // -1: the last point (follows it)
+  // the view (zoom): 1 / 2^nZoom of the whole axis from gViewT0
+  int nZoom = 0;
+  float gViewT0 = 0;
   bool bRun = false;
   // log: the start, the next point
   uint32_t gLogT0 = 0, gLogNext = 0;
@@ -191,30 +194,69 @@ namespace
   float SampleTime(int rate) { return Fra::RateDiv[rate] / 72e6f; }
   bool Digital() { return nSource >= 2; }
 
-  // the value of the i-th point (0: the oldest) and its time
-  float Val(int i) { return nMode == ModeLog ? gVal[(gHead + i) % MaxPoints] : gVal[i]; }
+  // the value of the i-th point and its time
+  float Val(int i) { return gVal[i]; }
+  float LogStepT() { return arrLogStep[nLogStep]; }
   float TimeOf(int i)
   {
     if (nMode == ModeLog)
-      return (gFirst + i) * gStepT;
+      return i * LogStepT();
     return (i + 0.5f) * gStepT;
   }
-  // the time axis: 0 .. span (capture), the first .. the last point (log)
-  float AxisT0() { return nMode == ModeLog ? gFirst * gStepT : 0; }
-  float AxisT1()
+  // the whole time axis: 0 .. span (capture), 0 .. the longest log (as the
+  // paper of a chart recorder)
+  float AxisLen()
   {
     if (nMode == ModeCapture)
       return gSpanT > 0 ? gSpanT : Used * SampleTime(nRate);
-    float t1 = (gFirst + (gCount > 1 ? gCount - 1 : 1)) * gStepT;
-    // at least 10 steps wide
-    float t0 = AxisT0();
-    return t1 - t0 < 10 * gStepT ? t0 + 10 * gStepT : t1;
+    return MaxPoints * LogStepT();
+  }
+  // the time of one point (the shortest view: 8 of them)
+  float PointT() { return nMode == ModeLog ? LogStepT() : gStepT > 0 ? gStepT : arrStep[nStep]; }
+  int MaxZoom()
+  {
+    int z = 0;
+    while (z < 16 && AxisLen() / (1 << (z + 1)) >= 8 * PointT()) z++;
+    return z;
+  }
+  float ViewLen() { return AxisLen() / (1 << nZoom); }
+  void ClampView()
+  {
+    if (nZoom > MaxZoom()) nZoom = MaxZoom();
+    float w = ViewLen(), len = AxisLen();
+    if (gViewT0 > len - w) gViewT0 = len - w;
+    if (gViewT0 < 0) gViewT0 = 0;
   }
 
   int CursorIndex()
   {
     if (!gCount) return -1;
     return nCursor < 0 || nCursor >= gCount ? gCount - 1 : nCursor;
+  }
+
+  // the view follows the cursor (and the last point while it follows that)
+  void FollowCursor()
+  {
+    ClampView();
+    int c = CursorIndex();
+    // capture without a moved cursor: the view stays
+    if (c < 0 || (nMode == ModeCapture && nCursor < 0)) return;
+    float t = TimeOf(c), w = ViewLen();
+    if (t < gViewT0) gViewT0 = t - w * 0.05f;
+    else if (t > gViewT0 + w) gViewT0 = t - w * (nCursor < 0 ? 0.9f : 0.95f);
+    ClampView();
+  }
+
+  // the points in the view (and one more on each side)
+  void VisibleRange(int& i0, int& i1)
+  {
+    float pt = nMode == ModeLog ? LogStepT() : gStepT;
+    if (pt <= 0 || !gCount) { i0 = 0; i1 = -1; return; }
+    float off = nMode == ModeLog ? 0 : 0.5f;
+    i0 = (int)(gViewT0 / pt - off) - 1;
+    i1 = (int)((gViewT0 + ViewLen()) / pt - off) + 1;
+    if (i0 < 0) i0 = 0;
+    if (i1 > gCount - 1) i1 = gCount - 1;
   }
 
   // ------------------------------------------------------------ drawing
@@ -270,7 +312,9 @@ namespace
   {
     float mn = 0, mx = 0;
     bool any = false;
-    for (int i = 0; i < gCount; i++)
+    int i0, i1;
+    VisibleRange(i0, i1);
+    for (int i = i0; i <= i1; i++)
     {
       float v = Val(i);
       if (v <= 0) continue;
@@ -285,8 +329,42 @@ namespace
   int YOf(float f) { return PlotY + PlotH - 1 - (int)((f - gBottom) / (gDiv * 8) * (PlotH - 1) + 0.5f); }
   int XOf(float t)
   {
-    float t0 = AxisT0(), t1 = AxisT1();
-    return PlotX + (int)((t - t0) / (t1 - t0) * (PlotW - 1) + 0.5f);
+    return PlotX + (int)((t - gViewT0) / ViewLen() * (PlotW - 1) + 0.5f);
+  }
+
+  // the zoom bar: the whole axis, the recorded part, the view (the frame) and
+  // the cursor
+  void DrawZoomBar()
+  {
+    Bar(0, TitleH, W, PlotY - 2, clrBack);
+    int x0 = PlotX, w = PlotW;
+    float len = AxisLen();
+    Bar(x0, ZoomY, x0 + w, ZoomY + ZoomH, RGB565(303040));
+    if (gCount)
+    {
+      float tEnd = nMode == ModeLog ? gCount * LogStepT() : len;
+      int xe = x0 + (int)(tEnd / len * w + 0.5f);
+      Bar(x0, ZoomY + 1, xe, ZoomY + ZoomH - 1, RGB565(707020));
+    }
+    int v0 = x0 + (int)(gViewT0 / len * w), v1 = x0 + (int)((gViewT0 + ViewLen()) / len * w + 0.5f);
+    if (v1 <= v0) v1 = v0 + 1;
+    Bar(v0, ZoomY - 1, v1, ZoomY, clrText);
+    Bar(v0, ZoomY + ZoomH, v1, ZoomY + ZoomH + 1, clrText);
+    Bar(v0, ZoomY - 1, v0 + 1, ZoomY + ZoomH + 1, clrText);
+    Bar(v1 - 1, ZoomY - 1, v1, ZoomY + ZoomH + 1, clrText);
+    int c = CursorIndex();
+    if (c >= 0)
+    {
+      int xc = x0 + (int)(TimeOf(c) / len * w);
+      Bar(xc, ZoomY - 1, xc + 1, ZoomY + ZoomH + 1, clrCur);
+    }
+    // the zoom
+    if (nZoom)
+    {
+      char s[8] = "x";
+      PutU(s + 1, 1u << nZoom);
+      Text(4, ZoomY - 5, clrDim, s);
+    }
   }
 
   void DrawTitle()
@@ -313,7 +391,7 @@ namespace
 
   void DrawGrid()
   {
-    Bar(0, TitleH, W, InfoY, clrBack);
+    Bar(0, PlotY - 2, W, InfoY, clrBack);
     // the frequency: 8 divisions, the labels with the digits the step needs
     float top = gBottom + 8 * gDiv;
     // the labels: one prefix for all, the decimals that show the step, the
@@ -351,7 +429,7 @@ namespace
     } else
     Text(PlotX + 3, PlotY + 1, clrDim, "Hz");
     // the time: 10 divisions, labels at 0, 5, 10
-    float t0 = AxisT0(), t1 = AxisT1();
+    float t0 = gViewT0, t1 = gViewT0 + ViewLen();
     for (int d = 0; d <= 10; d++)
     {
       int x = PlotX + d * (PlotW - 1) / 10;
@@ -371,8 +449,10 @@ namespace
   void DrawCurve()
   {
     int px = -1, py = 0;
-    int nDots = gCount <= PlotW / 3;      // few points: marks
-    for (int i = 0; i < gCount; i++)
+    int i0, i1;
+    VisibleRange(i0, i1);
+    int nDots = (i1 - i0) * 3 <= PlotW;   // few points: marks
+    for (int i = i0; i <= i1; i++)
     {
       float v = Val(i);
       if (v <= 0) { px = -1; continue; }
@@ -381,7 +461,7 @@ namespace
         Line(px, py, x, y, clrCurve);
       else
         Line(x, y, x, y, clrCurve);
-      if (nDots && y >= PlotY && y < PlotY + PlotH)
+      if (nDots && y >= PlotY && y < PlotY + PlotH && x >= PlotX && x < PlotX + PlotW)
         Bar(x - 1, y - 1, x + 2, y + 2, clrCurve);
       px = x; py = y;
     }
@@ -404,7 +484,8 @@ namespace
       Text(4, InfoY - 1, clrDim, nMode == ModeLog ? "F1: start the log" : "F1: run, F3: one capture");
       return;
     }
-    // the cursor, then min / max of the points
+    // the cursor (while it follows the last point of a log: the value
+    // now), then the mean and the peak to peak of the points on the screen
     char s[80], *q = s;
     q = PutTime(q, TimeOf(c)); *q++ = ' ';
     float v = Val(c);
@@ -412,7 +493,9 @@ namespace
     float mn = 0, mx = 0;
     double sum = 0;
     int n = 0;
-    for (int i = 0; i < gCount; i++)
+    int i0, i1;
+    VisibleRange(i0, i1);
+    for (int i = i0; i <= i1; i++)
     {
       float f = Val(i);
       if (f <= 0) continue;
@@ -426,7 +509,7 @@ namespace
       strcpy(q, "  avg "); q += 6; q = PutSI(q, (float)(sum / n), "", 7);
       strcpy(q, " pp "); q += 4; q = PutSI(q, mx - mn, "", 3);
     }
-    Text(4, InfoY - 1, clrText, s);
+    Text(4, InfoY - 1, bRun && nMode == ModeLog && nCursor < 0 ? clrCurve : clrText, s);
   }
 
   void ItemText(int it, char* s)
@@ -441,7 +524,8 @@ namespace
         strcpy(s, Digital() ? "--" : nVdiv < 0 ? "Auto" : arrVdiv[nVdiv]);
         break;
       case ItSpan:
-        if (nMode == ModeLog) strcpy(s, "Span auto");
+        // log: the longest record (all points * step)
+        if (nMode == ModeLog) { strcpy(s, "Max "); PutTime(s + 4, MaxPoints * LogStepT()); }
         else { strcpy(s, "Span "); PutTime(s + 5, Used * SampleTime(nRate)); }
         break;
       case ItStep:
@@ -450,6 +534,10 @@ namespace
         PutTime(s + 5, nMode == ModeLog ? arrLogStep[nLogStep] : arrStep[nStep]);
         break;
       }
+      case ItZoom:
+        strcpy(s, "Zoom ");
+        if (!nZoom) strcpy(s + 5, "all"); else { s[5] = 'x'; PutU(s + 6, 1u << nZoom); }
+        break;
       case ItCursor: strcpy(s, "Cursor"); break;
     }
   }
@@ -460,6 +548,7 @@ namespace
     int x = 3, y = MenuY;
     for (int it = 0; it < Items; it++)
     {
+      if (it == FirstRow2) { x = 3; y = MenuY + 15; }
       char s[24];
       ItemText(it, s);
       int w = strlen(s) * 8;
@@ -469,9 +558,14 @@ namespace
       Text(x, y, sel ? clrText : off ? RGB565(505050) : clrDim, s);
       x += w + 6;
     }
-    Text(3, MenuY + 14, clrDim, nMode == ModeLog ? "F1 run F3 clear F4 CSV" : "F1 run F3 single F4 CSV");
+    // the keys, or a status
     int w = strlen(status) * 8;
-    if (w) Text(W - w - 2, MenuY + 14, statusClr, status);
+    if (w) Text(W - w - 2, MenuY + 15, statusClr, status);
+    else
+    {
+      const char* k = nMode == ModeLog ? "F1 run F3 clear F4 CSV" : "F1 run F3 single F4 CSV";
+      Text(W - strlen(k) * 8 - 2, MenuY + 15, clrDim, k);
+    }
   }
 
   void Status(uint16_t c, const char* s)
@@ -485,6 +579,8 @@ namespace
   void DrawPlot()
   {
     DrawTitle();                  // the V/div may have changed
+    FollowCursor();
+    DrawZoomBar();
     UpdateScale();
     DrawGrid();
     DrawCurve();
@@ -582,6 +678,7 @@ namespace
       if (stepS < 1) stepS = 1;
       gStepT = stepS * ts;
       gSpanT = Used * ts;
+      if (nCursor >= MaxPoints) nCursor = -1;
       gCount = Ft::Windows(gEdge, n, 0, Used, stepS, gVal, MaxPoints);
       int valid = 0;
       for (int i = 0; i < gCount; i++)
@@ -592,7 +689,7 @@ namespace
       if (n < 2) Status(clrWarn, "no signal: longer span");
       else if (Used / (float)n < 4) Status(clrWarn, "< 4 samples/period");
       else if (!gCount) Status(clrWarn, "step > span");
-      else if (gCount == MaxPoints && stepS * gCount < Used - stepS) Status(clrWarn, "3000 points");
+      else if (gCount == MaxPoints && stepS * gCount < Used - stepS) Status(clrWarn, "4000 points");
       else if (!valid) Status(clrWarn, "no period");
       else if (status[0]) { status[0] = 0; DrawMenu(); }
       return;
@@ -670,24 +767,12 @@ namespace
   void LogClear()
   {
     gCount = 0;
-    gHead = 0;
-    gFirst = 0;
     nCursor = -1;
-    gStepT = arrLogStep[nLogStep];
+    gViewT0 = 0;
+    gStepT = LogStepT();
   }
 
-  void LogPush(float f)
-  {
-    if (gCount < MaxPoints)
-      gVal[(gHead + gCount++) % MaxPoints] = f;
-    else
-    {
-      gVal[gHead] = f;
-      gHead = (gHead + 1) % MaxPoints;
-      gFirst++;
-      if (nCursor > 0) nCursor--;
-    }
-  }
+  void Stop();
 
   void LogStep()
   {
@@ -697,14 +782,24 @@ namespace
     float f = MeasureLog();
     if (f < 0)
       return;                               // stopped by a key
-    uint32_t stepMs = (uint32_t)(arrLogStep[nLogStep] * 1000 + 0.5f);
+    uint32_t stepMs = (uint32_t)(LogStepT() * 1000 + 0.5f);
     // the points missed (a capture longer than the step): gaps
     uint32_t k = (now - gLogT0) / stepMs;
-    while (gFirst + gCount < k)
-      LogPush(0);
-    LogPush(f);
-    gLogNext = gLogT0 + (gFirst + gCount) * stepMs;
-    if (f <= 0) Status(clrWarn, "no signal");
+    while ((uint32_t)gCount < k && gCount < MaxPoints)
+      gVal[gCount++] = 0;
+    if (gCount < MaxPoints)
+      gVal[gCount++] = f;
+    gLogNext = gLogT0 + gCount * stepMs;
+    if (gCount >= MaxPoints)
+    {
+      // the record is full: the time of all points
+      char s[24];
+      strcpy(s, "full ");
+      PutTime(s + 5, MaxPoints * LogStepT());
+      Stop();
+      Status(clrWarn, s);
+    }
+    else if (f <= 0) Status(clrWarn, "no signal");
     else if (status[0]) status[0] = 0, DrawMenu();
     DrawPlot();
   }
@@ -803,8 +898,8 @@ namespace
       case ItMode:
         nMode = nMode == ModeLog ? ModeCapture : ModeLog;
         bRun = false;
-        gCount = 0; nCursor = -1; gSpanT = 0; gFirst = 0; gHead = 0;
-        gStepT = nMode == ModeLog ? arrLogStep[nLogStep] : 0;
+        gCount = 0; nCursor = -1; gSpanT = 0; gViewT0 = 0; nZoom = 0;
+        gStepT = nMode == ModeLog ? LogStepT() : 0;
         break;
       case ItSource: nSource = (nSource + d + 4) % 4; break;
       case ItCouple: if (!Digital()) bAc = !bAc; break;
@@ -817,7 +912,8 @@ namespace
       case ItSpan:
         if (nMode == ModeLog) return;
         nRate = max(0, min(Fra::Rates - 1, nRate + d));
-        gCount = 0; gSpanT = 0;
+        gCount = 0; gSpanT = 0; nCursor = -1;
+        ClampView();
         break;
       case ItStep:
         if (nMode == ModeLog)
@@ -828,13 +924,39 @@ namespace
         } else
         {
           nStep = max(0, min(Steps - 1, nStep + d));
-          gCount = 0;
+          gCount = 0; nCursor = -1;
         }
+        ClampView();
         break;
+      case ItZoom:
+      {
+        // around the cursor (or the middle of the view)
+        int c = CursorIndex();
+        bool bCur = c >= 0 && (nMode == ModeLog || nCursor >= 0);
+        float tc = bCur ? TimeOf(c) : gViewT0 + ViewLen() / 2;
+        nZoom = max(0, min(MaxZoom(), nZoom + d));
+        gViewT0 = tc - ViewLen() / 2;
+        ClampView();
+        DrawPlot();
+        DrawMenu();
+        return;
+      }
       case ItCursor:
         if (gCount)
         {
-          int c = CursorIndex() + d;
+          // a step of a pixel of the view (at least one point)
+          float pt = nMode == ModeLog ? LogStepT() : gStepT;
+          int jump = pt > 0 ? (int)(ViewLen() / PlotW / pt) : 1;
+          if (jump < 1) jump = 1;
+          int c = CursorIndex();
+          if (nMode == ModeCapture && nCursor < 0)
+          {
+            // the first move in a capture: from the middle of the view
+            float pt2 = gStepT > 0 ? gStepT : 1;
+            c = (int)((gViewT0 + ViewLen() / 2) / pt2);
+            if (c > gCount - 1) c = gCount - 1;
+          }
+          c += d * jump;
           nCursor = max(0, min(gCount - 1, c));
           if (nMode == ModeLog && nCursor == gCount - 1) nCursor = -1;   // follows the last
         }
