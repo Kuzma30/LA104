@@ -1,7 +1,8 @@
 MEMORY
 {
 /*  rom (rx)  : ORIGIN = 0x0801ed00, LENGTH = 60K*/
-  rom (rx) : ORIGIN = 0x08022000, LENGTH = 40K
+  /* 16K: 0x08026000.. is the frequency over time (68_ftime) */
+  rom (rx) : ORIGIN = 0x08022000, LENGTH = 16K
 
   ram (rwx) : ORIGIN = 0x20004800, LENGTH = 16K
   null (rwx): ORIGIN = 0x00001000, LENGTH = 4K

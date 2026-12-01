@@ -1,7 +1,8 @@
 # 68_ftime: frequency over time for the DS203 (LA104 OS)
 
 A plot of the frequency of one input (CH1, CH2 analog; CH3, CH4 digital)
-against the time; `ftime.elf` at 0x0802C000 (after the FPGA test).
+against the time; `ftime.elf` at 0x08026000 (after the FPGA test, below the FPGA
+bitstream of SYS at 0x0802C000).
 
 - **Capture**: one capture of 4096 samples (the first 200 skipped), span
   54 us .. 130 s, cut into windows of the step (100 ns .. 10 s, at least

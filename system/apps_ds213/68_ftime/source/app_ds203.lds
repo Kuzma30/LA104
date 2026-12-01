@@ -1,9 +1,10 @@
 MEMORY
 {
   null (rwx): ORIGIN = 0x00001000, LENGTH = 4K
-  /* after the FPGA test (0x08022000..0x0802BFFF), below the oscilloscope
-     (0x08040000): no flashing when switching applications */
-  rom (rx) : ORIGIN = 0x0802C000, LENGTH = 32K
+  /* after the FPGA test (0x08022000..0x08025FFF), below the FPGA bitstream
+     and the calibration of SYS at 0x0802C000..0x0803FFFF (the OS refuses to
+     write there): no flashing when switching applications */
+  rom (rx) : ORIGIN = 0x08026000, LENGTH = 24K
   /* as the other applications: 0x20004400.., >= 1.5 KB stack below the OS */
   ram (rwx) : ORIGIN = 0x20004400, LENGTH = 0x6200
   /* RAM above the OS (64 KB RAM of the STM32F103VE), zeroed by the loader */
