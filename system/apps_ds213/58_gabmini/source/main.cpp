@@ -39,6 +39,7 @@ __attribute__((__section__(".entry")))
 #endif
 int _main(void)
 {    
+    StackGuard::Fill();
     // the translation (LANG.CFG, LANG/<code>/OSC.TXT); scratch: the sample
     // memory, not used yet
     {

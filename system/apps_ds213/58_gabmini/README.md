@@ -199,7 +199,8 @@ HW 2.6x / 2.7x:
   Reset (F4: the trace now), Coll (collect: every capture widens it),
   Exp (+-1 unit), Blur (widest / narrowest of the neighbours), Action
   None / Beep / Beep+Stop / Stop, Show, Pass / Fail counters (F4 clears).
-  Every complete capture is tested (MainWnd), not in roll mode.
+  Every complete capture is tested (MainWnd), not in roll mode and not in
+  the full screen (300 columns).
 
 - code at 0x08040000, 144 KB (then 16 KB for the translation), above the factory data at 0x0802C000..0x0803FFFF
   (FPGA bitstream, calibration; the loader refuses to write there)
@@ -240,7 +241,8 @@ icon is full and cyan with a plug, the System tab shows "4.6V USB".
 
 ## System
 
-Tab `System` (after Tools; `common/system.h`, the logic analyzer uses the
+Tab `System` (after Mask; Stack: the stack never used since the start,
+main.cpp fills the RAM between .got and the stack with a pattern; `common/system.h`, the logic analyzer uses the
 same settings):
 
 - Language: EN or a directory of `LANG/` (`LANG.CFG`); the texts change at

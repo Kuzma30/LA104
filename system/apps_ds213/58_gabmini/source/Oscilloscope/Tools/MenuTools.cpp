@@ -613,6 +613,40 @@ namespace Tools
 #include "../../../../common/system.h"
 #include "../../../../common/battery.h"
 
+// ---------------------------------------------------------------- stack
+namespace StackGuard
+{
+#if defined(DS203) && defined(_ARM)
+	extern "C" char _addressGotEnd[];
+	enum : uint32_t { Pattern = 0xa5c3a5c3 };
+	static uint32_t* Begin() { return (uint32_t*)( ( (uint32_t)_addressGotEnd + 3 ) & ~3u ); }
+
+	__attribute__((noinline)) void Fill()
+	{
+		// up to 256 bytes below the stack pointer now (this function and
+		// the interrupts)
+		uint32_t nSp;
+		__asm volatile ( "mov %0, sp" : "=r"( nSp ) );
+		uint32_t* p = Begin();
+		uint32_t* pEnd = (uint32_t*)( ( nSp - 256 ) & ~3u );
+		while ( p < pEnd )
+			*p++ = Pattern;
+	}
+
+	int Free()
+	{
+		uint32_t* p = Begin();
+		int n = 0;
+		while ( p[n] == Pattern && n < 4096 )
+			n++;
+		return n * 4;
+	}
+#else
+	void Fill() {}
+	int Free() { return -1; }
+#endif
+}
+
 // ---------------------------------------------------------------- item
 static const char* const s_arrFft[] = { "Off", "CH1", "CH2" };
 static const char* const s_arrIds[CItemTools::Count] = { "FFT", "R1", "R2", "R3", "R4", "Save", "Zero cal" };
@@ -808,7 +842,7 @@ void CItemTools::OnKey( int nKey )
 }
 
 // ---------------------------------------------------------------- system
-static const char* const s_arrSysIds[CItemSystem::Count] = { "Language", "Bright", "Volume", "Sleep", "Battery" };
+static const char* const s_arrSysIds[CItemSystem::Count] = { "Language", "Bright", "Volume", "Sleep", "Battery", "Stack" };
 static const char* const s_arrSleep[Sleep::Choices] = { "Off", "1 min", "2 min", "5 min", "10 min", "30 min" };
 static System::TLanguages s_langs;
 static char s_strLang[4];
@@ -859,6 +893,14 @@ void CItemSystem::OnPaint()
 				else _Percent( str, System::Volume() );
 				break;
 			case SleepTime: p = s_arrSleep[ Sleep::Choice() ]; break;
+			case StackFree:
+			{
+				// the stack never used since the start (main.cpp), bytes
+				int n = StackGuard::Free();
+				if ( n < 0 ) p = "-";
+				else { strcpy( str, CUtils::itoa( n ) ); strcat( str, " B" ); }
+				break;
+			}
 			default:
 			{
 				// PC2 / ADC2 (common/battery.h), mV
@@ -898,7 +940,7 @@ void CItemSystem::OnKey( int nKey )
 		Invalidate();
 		return;
 	}
-	if ( nKey == BIOS::KEY::Down && m_nSel < Count - 2 )   // Battery: not selectable
+	if ( nKey == BIOS::KEY::Down && m_nSel < Count - 3 )   // Battery, Stack: not selectable
 	{
 		m_nSel++;
 		Invalidate();

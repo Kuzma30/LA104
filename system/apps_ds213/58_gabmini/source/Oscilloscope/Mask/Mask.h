@@ -10,7 +10,7 @@
 // tested: a sample outside the envelope is a fail (beep / stop).
 namespace Mask
 {
-	enum { Columns = 400 };
+	enum { Columns = 300 };   // the graph without the full screen (CWndGraph::MaxX)
 	enum EAction { None, Beep, BeepStop, Stop, ActionCount };
 
 	bool Valid();

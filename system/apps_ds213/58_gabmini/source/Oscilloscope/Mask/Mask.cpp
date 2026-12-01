@@ -115,7 +115,7 @@ namespace Mask
 
 	bool OnCapture()
 	{
-		if ( !s_nCols || s_nCols != min( (int)CWndGraph::Columns(), (int)Columns ) )
+		if ( !s_nCols || s_nCols != (int)CWndGraph::Columns() )   // not in the full screen
 			return false;
 		CSettings::Calibrator::FastCalc fast;
 		Prepare( fast );

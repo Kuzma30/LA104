@@ -38,7 +38,8 @@ class CItemSystem : public CWndMenuItem
 {
 public:
 	// Battery: the voltage the SYS reports (read only)
-	enum { Language, Brightness, Volume, SleepTime, Battery, Count };
+	// Stack: the stack never used since the start (StackGuard)
+	enum { Language, Brightness, Volume, SleepTime, Battery, StackFree, Count };
 	int m_nSel;
 	void Create( CWnd* pParent );
 	virtual void OnPaint() override;
@@ -62,6 +63,15 @@ public:
 	virtual void Create( CWnd* pParent, int dwFlags );
 	virtual void OnMessage( CWnd* pSender, int code, uintptr_t data ) override;
 };
+
+// the free stack of the application (DS203): the RAM between the end of
+// the variables (.got) and the stack is filled with a pattern at the start;
+// the untouched part is the margin that was never used (-1: unknown)
+namespace StackGuard
+{
+	void Fill();
+	int Free();
+}
 
 namespace Tools
 {

@@ -46,6 +46,9 @@ namespace Sampler
 	// values are converted to the values the ADC would give for the same
 	// voltage at the current V/div and position (table of 256 values per
 	// channel, made when the settings change)
+#if defined(DS203)
+	__attribute__((section(".bss_hi")))
+#endif
 	static uint8_t arrLut[2][256];
 	static int arrLutKey[2][4] = { { -1, -1, -1, -1 }, { -1, -1, -1, -1 } };
 
