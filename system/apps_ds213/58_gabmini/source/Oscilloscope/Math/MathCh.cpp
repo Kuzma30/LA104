@@ -8,8 +8,8 @@ namespace MathCh
 	static const char* const s_arrOperand[OperandCount] = { "CH1", "CH2", "R1", "R2", "R3", "R4", "K" };
 
 	// FIR: coefficients * 256, the raw values of A (ring); in .bss_hi
-	__attribute__((section(".bss_hi"))) static int16_t s_arrCoef[MaxTaps];
-	__attribute__((section(".bss_hi"))) static uint8_t s_arrRing[MaxTaps];
+	__attribute__((section(".bss_hi"), aligned(4))) static int16_t s_arrCoef[MaxTaps];
+	__attribute__((section(".bss_hi"), aligned(4))) static uint8_t s_arrRing[MaxTaps];
 	static int s_nTaps = 0;
 	static int s_nCoefSum = 0;          // sum of the coefficients * 256
 	static int s_nRingPos = 0, s_nLastIndex = -0x7fffffff;

@@ -4,8 +4,8 @@
 
 namespace Mask
 {
-	__attribute__((section(".bss_hi"))) static uint8_t s_arrLow[Columns];
-	__attribute__((section(".bss_hi"))) static uint8_t s_arrHigh[Columns];
+	__attribute__((section(".bss_hi"), aligned(4))) static uint8_t s_arrLow[Columns];
+	__attribute__((section(".bss_hi"), aligned(4))) static uint8_t s_arrHigh[Columns];
 	static int s_nCols = 0;              // 0: no envelope
 	static bool s_bCollect = false;
 	static uint32_t s_nPassed = 0, s_nFailed = 0;

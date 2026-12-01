@@ -10,7 +10,7 @@ namespace Sampler
 #if defined(DS203)
 	__attribute__((section(".bss_hi")))
 #endif
-	static uint8_t memory[Samples * BytesPerSample];
+	__attribute__((aligned(4))) static uint8_t memory[Samples * BytesPerSample];
 	static int nValid = 0;
 	static uint32_t nSequence = 0;
 	static int nLength = Samples;

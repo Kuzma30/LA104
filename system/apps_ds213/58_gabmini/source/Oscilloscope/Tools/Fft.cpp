@@ -12,7 +12,7 @@ namespace Fft
 #if defined(DS203)
 	__attribute__((section(".bss_hi")))
 #endif
-	static int16_t s_arrData[NMax];
+	__attribute__((aligned(4))) static int16_t s_arrData[NMax];
 
 	// result of the last Paint, for the cursors
 	static bool s_bValid = false;
