@@ -88,12 +88,13 @@ namespace AutoSet
 		return st;
 	}
 
-	// acquisition time of the whole buffer + margin, at most 1.5 s
+	// acquisition time of the whole buffer + margin, at most 3 s (20 ms/div:
+	// 2.7 s; a capture that is not full has old samples after the new ones)
 	static int Timeout()
 	{
 		float fMs = BIOS::ADC::NumSamples * 1000.0f / SampleRate( Settings.Time.Resolution );
 		int n = (int)fMs * 6 / 5 + 50;
-		return min( n, 1500 );
+		return min( n, 3000 );
 	}
 
 	static int Clamp( int v, int lo, int hi )
@@ -132,6 +133,12 @@ namespace AutoSet
 		CSettings::AnalogChannel::eResolution arrOrigRes[2] = { Settings.CH1.Resolution, Settings.CH2.Resolution };
 		si16 arrOrigPos[2] = { Settings.CH1.u16Position, Settings.CH2.u16Position };
 		CSettings::TimeBase::EResolution origTime = Settings.Time.Resolution;
+		// the whole buffer of single samples while measuring: Buf:Scr took
+		// a screen only (16 ms at 1 ms/div, less than a period of 20 Hz),
+		// Buf:Peak gives pairs of min / max; the buffer mode of the user
+		// is back at the end
+		CSettings::TimeBase::EBuffer origBuffer = Settings.Time.Buffer;
+		Settings.Time.Buffer = CSettings::TimeBase::_BufFull;
 
 		// ---- vertical: start at 10 V/div, 1 ms/div (window of 136 ms, min / max
 		// of a faster signal still come from its samples)
@@ -249,6 +256,7 @@ namespace AutoSet
 
 		if ( nSource < 0 )
 		{
+			Settings.Time.Buffer = origBuffer;
 			Settings.Time.Resolution = origTime;
 			CCoreOscilloscope::ConfigureAdc();
 			CCoreOscilloscope::ConfigureTrigger();
@@ -279,7 +287,7 @@ namespace AutoSet
 				break;
 			}
 			if ( nRes >= CSettings::TimeBase::_20ms )
-				break;   // slower than ~7 Hz, or not periodic
+				break;   // slower than ~2 Hz, or not periodic
 			nRes = min( nRes + 3, (int)CSettings::TimeBase::_20ms );
 		}
 
@@ -304,6 +312,7 @@ namespace AutoSet
 		Settings.Trig.Sync = CSettings::Trigger::_Auto;
 		Settings.Trig.State = CSettings::Trigger::_Run;
 		Settings.Trig.nLastChange = BIOS::SYS::GetTick();
+		Settings.Time.Buffer = origBuffer;
 		Settings.Time.InvalidFirst = 30;
 		if ( Settings.Time.Shift < Settings.Time.InvalidFirst )
 			Settings.Time.Shift = Settings.Time.InvalidFirst;

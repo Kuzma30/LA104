@@ -174,7 +174,10 @@ in GENWAVE.DAT on the disk, the label shows the result), PID.
 
 F3 automatic setup: V/div and position of CH1 / CH2 (the signal takes 4..6
 divisions in the middle), time base for 2.5..6 periods, rising edge
-trigger in the middle of the larger signal (Auto).
+trigger in the middle of the larger signal (Auto). It measures with the
+whole buffer of single samples whatever Buf is (Buf:Scr gave a screen of
+samples, less than a period of a slow signal; Buf:Peak pairs); signals
+down to about 2 Hz, below 20 Hz a few seconds.
 
 Settings are kept in MINIOSC.CFG (format 8; formats 6 and 7 load, older
 files are ignored once).
