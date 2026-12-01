@@ -65,10 +65,10 @@ namespace System
     Sleep::State().nChoice = best;
   }
 
-  // reads SYSTEM.CFG (or SLEEP.CFG) and applies the brightness
-  inline void Load()
+  // reads SYSTEM.CFG (or SLEEP.CFG) and applies the brightness; sector:
+  // 512 bytes of scratch (the versions without it take them from the stack)
+  inline void Load(uint8_t* sector)
   {
-    uint8_t sector[512];
     if (BIOS::FAT::Open("SYSTEM.CFG", BIOS::FAT::IoRead) == BIOS::FAT::EOk)
     {
       int n = BIOS::FAT::GetFileSize();
@@ -111,10 +111,9 @@ namespace System
     return p;
   }
 
-  inline bool Save()
+  inline bool Save(uint8_t* sector)
   {
-    uint8_t sector[512];
-    memset(sector, 0, sizeof(sector));
+    memset(sector, 0, 512);
     char* p = (char*)sector;
     p = _Put(p, "sleep=", Sleep::Minutes());
     p = _Put(p, "bright=", Sleep::Brightness());
@@ -158,18 +157,16 @@ namespace System
   }
 
   // the code of LANG.CFG, "EN" when none
-  inline void CurrentLanguage(char* code)
+  inline void CurrentLanguage(char* code, uint8_t* sector)
   {
-    uint8_t sector[512];
     Lang::ReadCode(code, sector);
     if (!code[0])
       strcpy(code, "EN");
   }
 
-  inline bool SetLanguage(const char* code)
+  inline bool SetLanguage(const char* code, uint8_t* sector)
   {
-    uint8_t sector[512];
-    memset(sector, 0, sizeof(sector));
+    memset(sector, 0, 512);
     strcpy((char*)sector, code);
     int n = strlen(code);
     sector[n++] = '\r';
@@ -180,4 +177,10 @@ namespace System
     BIOS::FAT::Close(n);
     return ok;
   }
+
+  // the same with the scratch sector on the stack
+  inline void Load() { uint8_t sector[512]; Load(sector); }
+  inline bool Save() { uint8_t sector[512]; return Save(sector); }
+  inline void CurrentLanguage(char* code) { uint8_t sector[512]; CurrentLanguage(code, sector); }
+  inline bool SetLanguage(const char* code) { uint8_t sector[512]; return SetLanguage(code, sector); }
 }

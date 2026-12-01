@@ -291,8 +291,8 @@ namespace SettingsStore
 
     void Load()
     {
-        uint8_t arrSector[SectorSize <= 512 ? SectorSize : 1];
-        uint8_t* pSector = Scratch(arrSector);
+        // at the start: the sample memory is not used yet (not the stack)
+        uint8_t* pSector = Sampler::GetBuffer();
 
         // first pass only checks the file, the settings are changed only
         // when the whole file is valid

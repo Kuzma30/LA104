@@ -851,7 +851,9 @@ void CItemSystem::Create( CWnd* pParent )
 {
 	m_nSel = 0;
 	System::FindLanguages( s_langs );
-	System::CurrentLanguage( s_strLang );
+	// the sector: the averaging buffer of the graph (not on the stack)
+	System::CurrentLanguage( s_strLang, MainWnd.m_wndGraph.GetScratch() );
+	MainWnd.m_wndGraph.ClearAverage();
 	CWndMenuItem::Create( NULL, RGB565(b0b0b0), Count * 2, pParent );
 }
 
@@ -964,7 +966,8 @@ void CItemSystem::OnKey( int nKey )
 			if ( strcmp( s_langs.code[k], s_strLang ) == 0 )
 				return;
 			strcpy( s_strLang, s_langs.code[k] );
-			System::SetLanguage( s_strLang );
+			System::SetLanguage( s_strLang, MainWnd.m_wndGraph.GetScratch() );
+			MainWnd.m_wndGraph.ClearAverage();
 			// the translation again (scratch: the sample memory, the
 			// acquisition starts again), then the whole screen
 			int n;
@@ -998,7 +1001,8 @@ void CItemSystem::OnKey( int nKey )
 			Sleep::SetChoice( Sleep::Choice() + d );
 			break;
 	}
-	System::Save();
+	System::Save( MainWnd.m_wndGraph.GetScratch() );
+	MainWnd.m_wndGraph.ClearAverage();
 	Invalidate();
 }
 

@@ -32,4 +32,5 @@ namespace MathCh
 	bool FirLoad();
 	int FirTaps();      // 0: not loaded
 	void FirSample();   // writes the sample filter (a derivation: 1, -1)
+	void FirPrepare();  // F(A) chosen: the file loaded once (from the menu)
 }

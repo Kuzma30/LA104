@@ -49,7 +49,7 @@ int _main(void)
         memset(scratch, 0, n);
     }
     SettingsStore::Load();
-    System::Load();
+    System::Load( Sampler::GetBuffer() );   // scratch: not on the stack
     app.Create();
     // zero calibration of the channels (Tools: Zero cal)
     Tools::LoadCalibration();

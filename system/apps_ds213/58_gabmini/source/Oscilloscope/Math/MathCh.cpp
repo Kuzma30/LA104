@@ -1,5 +1,6 @@
 #include "MathCh.h"
 #include <Oscilloscope/Tools/MenuTools.h>
+#include <MainWnd.h>
 
 namespace MathCh
 {
@@ -51,10 +52,15 @@ namespace MathCh
 		s_arrA[1] = fc2.Q * fc2.fMultiplier / 65536.0f * fP2;
 		s_arrB[1] = fc2.K * fc2.fMultiplier / 65536.0f * fP2;
 		s_nLastIndex = -0x7fffffff;
+	}
+
+	// the first use of F(A): the file, a sample one when there is none
+	// (from the menu, not from the paint: the file needs a sector buffer)
+	void FirPrepare()
+	{
 		int nOp = Settings.Extra.nMath;
 		if ( ( nOp == FirAdd || nOp == FirDivAdd ) && !s_nTaps && !s_bTried )
 		{
-			// the first use: the file, a sample one when there is none
 			s_bTried = true;
 			if ( !FirLoad() )
 			{
@@ -277,7 +283,8 @@ namespace MathCh
 
 	bool FirLoad()
 	{
-		uint8_t sector[BIOS::FAT::SectorSize];
+		// the sector: the averaging buffer of the graph (the stack is short)
+		uint8_t* sector = MainWnd.m_wndGraph.GetScratch();
 		s_nTaps = 0;
 		if ( BIOS::FAT::Open( "FILTER.TXT", BIOS::FAT::IoRead ) != BIOS::FAT::EOk )
 			return false;
@@ -301,6 +308,7 @@ namespace MathCh
 			if ( n != nCount ) n = 0;
 		}
 		BIOS::FAT::Close();
+		MainWnd.m_wndGraph.ClearAverage();
 		s_nTaps = n;
 		s_nLastIndex = -0x7fffffff;
 		return n > 0;
@@ -322,13 +330,14 @@ namespace MathCh
 			"# the first one to the newest sample:\n"
 			"1\n"
 			"-1\n";
-		uint8_t sector[BIOS::FAT::SectorSize];
-		memset( sector, 0, sizeof( sector ) );
+		uint8_t* sector = MainWnd.m_wndGraph.GetScratch();
+		memset( sector, 0, BIOS::FAT::SectorSize );
 		memcpy( sector, strSample, sizeof( strSample ) - 1 );
 		if ( BIOS::FAT::Open( "FILTER.TXT", BIOS::FAT::IoWrite ) == BIOS::FAT::EOk )
 		{
 			BIOS::FAT::Write( sector );
 			BIOS::FAT::Close( sizeof( strSample ) - 1 );
 		}
+		MainWnd.m_wndGraph.ClearAverage();
 	}
 }

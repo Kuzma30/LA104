@@ -100,6 +100,7 @@ void CItemMath::OnKey( int nKey )
 			if ( d )
 			{
 				e.nMath = ( e.nMath + d + MathCh::OpCount ) % MathCh::OpCount;
+				MathCh::FirPrepare();
 				bGraph = true;
 			}
 			break;
@@ -175,6 +176,7 @@ void CItemMath::OnKey( int nKey )
 	if ( e.nMathC >= MathCh::OperandCount ) e.nMathC = MathCh::OK;
 	if ( e.nMathRes > CSettings::AnalogChannel::_ResolutionMax ) e.nMathRes = CSettings::AnalogChannel::_1V;
 	m_itmMath.Create( this );
+	MathCh::FirPrepare();   // F(A) stored in the settings
 }
 
 /*virtual*/ void CWndMenuMath::OnMessage( CWnd* pSender, int code, uintptr_t data )
