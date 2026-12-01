@@ -77,6 +77,7 @@ namespace
   int nCursor = -1;                // -1: the last point (follows it)
   // the view (zoom): 1 / 2^nZoom of the whole axis from gViewT0
   int nZoom = 0;
+  bool bFit = false;               // Zoom fit (between all and x2): the recorded part
   float gViewT0 = 0;
   bool bRun = false;
   // log: the start, the next point
@@ -220,9 +221,20 @@ namespace
     while (z < 16 && AxisLen() / (1 << (z + 1)) >= 8 * PointT()) z++;
     return z;
   }
-  float ViewLen() { return AxisLen() / (1 << nZoom); }
+  float ViewLen()
+  {
+    if (bFit && !nZoom)
+    {
+      // the recorded points (at least 8), growing with the log
+      if (nMode == ModeCapture) return AxisLen();
+      float l = (gCount > 8 ? gCount : 8) * LogStepT();
+      return l < AxisLen() ? l : AxisLen();
+    }
+    return AxisLen() / (1 << nZoom);
+  }
   void ClampView()
   {
+    if (bFit && !nZoom) { gViewT0 = 0; return; }
     if (nZoom > MaxZoom()) nZoom = MaxZoom();
     float w = ViewLen(), len = AxisLen();
     if (gViewT0 > len - w) gViewT0 = len - w;
@@ -360,6 +372,7 @@ namespace
       Bar(xc, ZoomY - 1, xc + 1, ZoomY + ZoomH + 1, clrCur);
     }
     // the zoom
+    if (bFit && !nZoom) Text(4, ZoomY - 5, clrDim, "fit");
     if (nZoom)
     {
       char s[8] = "x";
@@ -537,7 +550,7 @@ namespace
       }
       case ItZoom:
         strcpy(s, "Zoom ");
-        if (!nZoom) strcpy(s + 5, "all"); else { s[5] = 'x'; PutU(s + 6, 1u << nZoom); }
+        if (!nZoom) strcpy(s + 5, bFit ? "fit" : "all"); else { s[5] = 'x'; PutU(s + 6, 1u << nZoom); }
         break;
       case ItCursor: strcpy(s, "Cursor"); break;
     }
@@ -924,7 +937,7 @@ namespace
         if (!Confirm(100 + ItMode, "again: lose the log")) return;
         nMode = nMode == ModeLog ? ModeCapture : ModeLog;
         bRun = false;
-        gCount = 0; nCursor = -1; gSpanT = 0; gViewT0 = 0; nZoom = 0;
+        gCount = 0; nCursor = -1; gSpanT = 0; gViewT0 = 0; nZoom = 0; bFit = false;
         gStepT = nMode == ModeLog ? LogStepT() : 0;
         break;
       case ItSource: nSource = (nSource + d + 4) % 4; break;
@@ -961,8 +974,19 @@ namespace
         int c = CursorIndex();
         bool bCur = c >= 0 && (nMode == ModeLog || nCursor >= 0);
         float tc = bCur ? TimeOf(c) : gViewT0 + ViewLen() / 2;
-        nZoom = max(0, min(MaxZoom(), nZoom + d));
-        gViewT0 = tc - ViewLen() / 2;
+        // all, fit, x2, x4 ...
+        if (d > 0)
+        {
+          if (!nZoom && !bFit) bFit = true;
+          else if (nZoom < MaxZoom()) { bFit = false; nZoom++; }
+        } else
+        {
+          if (nZoom == 1) { nZoom = 0; bFit = true; }
+          else if (nZoom > 1) nZoom--;
+          else bFit = false;
+        }
+        // the last point of a log (followed) at the right, else in the middle
+        gViewT0 = tc - ViewLen() * (nMode == ModeLog && nCursor < 0 ? 0.9f : 0.5f);
         ClampView();
         DrawPlot();
         DrawMenu();
