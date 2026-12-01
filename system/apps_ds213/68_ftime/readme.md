@@ -1,0 +1,24 @@
+# 68_ftime: frequency over time for the DS203 (LA104 OS)
+
+A plot of the frequency of one input (CH1, CH2 analog; CH3, CH4 digital)
+against the time; `ftime.elf` at 0x0802C000 (after the FPGA test).
+
+- **Capture**: one capture of 4096 samples (the first 200 skipped), span
+  54 us .. 130 s, cut into windows of the step (100 ns .. 10 s, at least
+  one sample). Two or more rising edges in a window: the whole periods
+  between the first and the last; fewer: the period around the middle.
+- **Log**: one frequency every step (0.1 s .. 10 min): captures at a rate
+  that follows the signal (16..64 samples per period, a capture at most
+  80 % of the step and 20 s), more of them during half of the step, the
+  mean of all whole periods; the last 3000 points (a ring).
+- Edges: analog with the threshold in the middle of min..max, hysteresis
+  1/8, the time interpolated; digital between the samples. The V/div
+  follows the signal.
+- Keys: Up / Down item, Left / Right change (Cursor: the points), F1 run /
+  stop, F3 one capture / clear the log, F4 `FTnnn.CSV` (`t_s;f_Hz`), F2 exit.
+- `source/ftime.h`: edges, windows, mean, axis scale; host test
+  `test/test_ftime.cpp` (sine with noise, chirp, digital, short windows).
+- Renderer of the manual: `manual/render/ftime` (host BIOS with a synthetic
+  ADC).
+
+Build: `./build_ds203.sh` -> `build/68ftime3.elf` (copy as `ftime.elf`).
