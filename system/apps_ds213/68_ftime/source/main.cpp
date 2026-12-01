@@ -81,7 +81,7 @@ namespace
   float gViewT0 = 0;
   bool bRun = false;
   // log: the start, the next point
-  uint32_t gLogT0 = 0, gLogNext = 0;
+  uint32_t gLogT0 = 0, gLogNext = 0, gLogDeadline = 0;
   int gLogRate = 10;               // the sample rate that follows the signal
   bool gSaved = true;              // the log is in a CSV (or empty)
 
@@ -468,8 +468,10 @@ namespace
     int nDots = (i1 - i0) * 3 <= PlotW;   // few points: marks
     for (int i = i0; i <= i1; i++)
     {
+      // the measured points joined by lines, also over a point without a
+      // frequency (a missed step, no signal there)
       float v = Val(i);
-      if (v <= 0) { px = -1; continue; }
+      if (v <= 0) continue;
       int x = XOf(TimeOf(i)), y = YOf(v);
       if (px >= 0)
         Line(px, py, x, y, clrCurve);
@@ -753,8 +755,10 @@ namespace
       // all (an edge is +-1/2 sample: the resolution of one capture is about
       // 1 / 3900 of the frequency)
       double sumC = (double)c * (gEdge[n - 1] - gEdge[0]), sumT = gEdge[n - 1] - gEdge[0];
-      uint32_t t0 = SYS::GetTick(), tMax = (uint32_t)(step * 500);
-      for (int more = 0; more < 100 && SYS::GetTick() - t0 + (uint32_t)(Samples * SampleTime(gLogRate) * 1000) < tMax; more++)
+      // until half of the step after its planned start (the drawing and
+      // the next point must fit in the step)
+      uint32_t capMs = (uint32_t)(Samples * SampleTime(gLogRate) * 1000) + 1;
+      for (int more = 0; more < 100 && (int32_t)(gLogDeadline - (SYS::GetTick() + capMs)) > 0; more++)
       {
         if (!Capture(gLogRate))
           break;
@@ -795,6 +799,7 @@ namespace
     uint32_t now = SYS::GetTick();
     if ((int32_t)(now - gLogNext) < 0)
       return;
+    gLogDeadline = gLogNext + (uint32_t)(LogStepT() * 500);
     float f = MeasureLog();
     if (f < 0)
       return;                               // stopped by a key
