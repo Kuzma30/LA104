@@ -12,7 +12,9 @@ bitstream of SYS at 0x0802C000).
   that follows the signal (16..64 samples per period, a capture at most
   80 % of the step and 20 s), more of them during half of the step, the
   mean of all whole periods; a buffer of 4000 points: the longest record
-  is 4000 * step (shown as Max), it stops when full. As a chart recorder:
+  is 4000 * step (shown as Max), it stops when full. A log not saved
+  needs the key twice (within 3 s) to be lost: F1 new log, F3 clear, a new
+  step or mode. As a chart recorder:
   the axis is the whole record, each point appears at once.
 - Zoom: all, x2, x4 ... (at least 8 points), the window around the cursor
   (it follows the last point of a log); a bar above the plot shows the

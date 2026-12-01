@@ -82,6 +82,7 @@ namespace
   // log: the start, the next point
   uint32_t gLogT0 = 0, gLogNext = 0;
   int gLogRate = 10;               // the sample rate that follows the signal
+  bool gSaved = true;              // the log is in a CSV (or empty)
 
   // the input: V/div -1 auto (follows the signal), 0..7 fixed 50 mV .. 10 V
   int nVdiv = -1;
@@ -789,6 +790,7 @@ namespace
       gVal[gCount++] = 0;
     if (gCount < MaxPoints)
       gVal[gCount++] = f;
+    gSaved = false;
     gLogNext = gLogT0 + gCount * stepMs;
     if (gCount >= MaxPoints)
     {
@@ -802,6 +804,28 @@ namespace
     else if (f <= 0) Status(clrWarn, "no signal");
     else if (status[0]) status[0] = 0, DrawMenu();
     DrawPlot();
+  }
+
+  // ------------------------------------------------------------ confirm
+  // a log not saved is not lost by one key: the key (F1 a new log, F3
+  // clear, a new step or mode) must be pressed again within 3 s
+  int gConfirm = -1;
+  uint32_t gConfirmT = 0;
+
+  bool Confirm(int what, const char* text)
+  {
+    if (nMode != ModeLog || !gCount || gSaved)
+      return true;
+    uint32_t now = SYS::GetTick();
+    if (gConfirm == what && now - gConfirmT < 3000)
+    {
+      gConfirm = -1;
+      return true;
+    }
+    gConfirm = what;
+    gConfirmT = now;
+    Status(clrWarn, text);
+    return false;
   }
 
   // ------------------------------------------------------------ run
@@ -886,6 +910,7 @@ namespace
       if (FAT::Write(gSector) != FAT::EOk) ok = false;
     }
     ok = FAT::Close(total) == FAT::EOk && ok;
+    if (ok) gSaved = true;
     Status(ok ? clrOk : clrErr, ok ? name : "save error");
     return ok;
   }
@@ -896,6 +921,7 @@ namespace
     switch (nItem)
     {
       case ItMode:
+        if (!Confirm(100 + ItMode, "again: lose the log")) return;
         nMode = nMode == ModeLog ? ModeCapture : ModeLog;
         bRun = false;
         gCount = 0; nCursor = -1; gSpanT = 0; gViewT0 = 0; nZoom = 0;
@@ -918,6 +944,7 @@ namespace
       case ItStep:
         if (nMode == ModeLog)
         {
+          if (!Confirm(100 + ItStep + d * 10, "again: new log")) return;
           nLogStep = max(0, min(LogSteps - 1, nLogStep + d));
           // a new log with the new step
           if (bRun) Start(); else LogClear();
@@ -974,9 +1001,18 @@ namespace
       case KEY::Down: nItem = (nItem + 1) % Items; DrawMenu(); break;
       case KEY::Left: Change(-1); break;
       case KEY::Right: Change(1); break;
-      case KEY::F1: if (bRun) Stop(); else Start(); break;
+      case KEY::F1:
+        if (bRun) Stop();
+        else if (Confirm(1, "F1 again: new log")) Start();
+        break;
       case KEY::F3:
-        if (nMode == ModeLog) { LogClear(); gLogT0 = SYS::GetTick(); gLogNext = gLogT0; DrawPlot(); }
+        if (nMode == ModeLog)
+        {
+          if (!Confirm(3, "F3 again: clear")) break;
+          LogClear(); gLogT0 = SYS::GetTick(); gLogNext = gLogT0;
+          status[0] = 0;
+          DrawPlot(); DrawMenu();
+        }
         else { if (bRun) Stop(); ADC::Enable(true); CaptureOnce(); DrawAll(); }
         break;
       case KEY::F4: SaveCsv(); break;
