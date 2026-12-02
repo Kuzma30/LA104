@@ -4,6 +4,9 @@ namespace RPC
 {
   uint32_t GetRpcAdress(char* command)
   {
+    // page v3 draws on the screen of the device: no own screen
+    if (command[0] == 'L' && command[1] == 'C')
+      SCREEN::bRemote = true;
     if (strcmp(command, "DBG::Print")==0)
       return (uint32_t)BIOS::DBG::Print;
 
@@ -50,6 +53,8 @@ namespace RPC
     if (strcmp(command, "OSC::Restart")==0)
       return (uint32_t)BIOS::ADC::Restart2;     // Restart(0): no samples skipped
 
+    if (strcmp(command, "OSC::SetPeak")==0)
+      return (uint32_t)SCREEN::SetPeak;
     if (strcmp(command, "OSC::SetParam")==0)
       return (uint32_t)BIOS::ADC::SetParam;
 

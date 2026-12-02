@@ -323,11 +323,6 @@ public:
       int a = TakeInt(args); int b = TakeInt(args); int c = TakeInt(args); int d = TakeInt(args); char* e = TakeString(args);
       return ((int(*)(int, int, int, int, char*))(function))(a, b, c, d, e);
     }
-    if (strcmp(argInterface, "f") == 0)
-    {
-      float a = TakeFloat(args);
-      return ((int(*)(float))(function)) (a);
-    }
  
     BIOS::DBG::Print("Calling interface '%s' not supported.", argInterface);
     return 0;

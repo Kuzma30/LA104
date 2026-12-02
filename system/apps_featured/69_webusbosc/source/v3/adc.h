@@ -42,6 +42,7 @@ namespace BIOS
       TERMINAL::Print("{bulk:%d,bps:24}", count);
       for (int i=0; i<begin; i++)
         BIOS::ADC::Get();
+      SCREEN::Begin(samples);
 
       bool ok = TERMINAL::BulkTransfer(count, [](uint8_t* buf, int bytes)
       {
@@ -51,6 +52,7 @@ namespace BIOS
           {
             case 0:
               lastSample = BIOS::ADC::Get();
+              SCREEN::Sample(lastSample);
               buf[i] = lastSample & 0xff;
               lastSample >>= 8;
               index++;
@@ -68,6 +70,7 @@ namespace BIOS
         }
       });
 
+      SCREEN::End();
       if (!ok)
       {
         BIOS::DBG::Print("Bulk transfer failed!");
@@ -123,6 +126,10 @@ namespace BIOS
         }
         ConfigureTrigger(time, value*4, type, source);
       }
+      SCREEN::nTrigType = (int)type;
+      SCREEN::nTrigSrc = (int)source & 3;
+      SCREEN::nPeak = 0;        // the trigger mode resets the peak detection
+      SCREEN::Changed();
     }
 
     int ConfigureTimebase2(float f)
@@ -135,25 +142,38 @@ namespace BIOS
 		10e-3f, 20e-3f, 50e-3f, 100e-3f, 200e-3f, 500e-3f,
 		1.0f};
 
+      // LA104 fork: the nearest value of the table; positive floats compare
+      // as integers (no float library, the program must stay small)
+      union { float f; int32_t i; } v, t;
+      v.f = f;
+      int best = 0;
+      int32_t bestD = 0x7fffffff;
       for (int i=0; i<COUNT(arrTime); i++)
       {
-        float base = arrTime[i];
-        float thresh = base * 0.1f;
-        if (base * 0.9f <= f && f <= base*1.1f)
+        t.f = arrTime[i];
+        int32_t d = t.i > v.i ? t.i - v.i : v.i - t.i;
+        if (d < bestD)
         {
-          // align to constant
-          f = base;
-          BIOS::ADC::ConfigureTimebase(f);
-          return 0;
+          bestD = d;
+          best = i;
         }
       }
-      _ASSERT(0);
+      BIOS::ADC::ConfigureTimebase(arrTime[best]);
+      SCREEN::nTime = best;
+      SCREEN::nPeak = 0;
+      SCREEN::Changed();
       return 0;
     }
 
     void ConfigureInput2(EInput input, ECouple couple, EResolution res, int offset)
     {
       BIOS::ADC::ConfigureInput(input, couple, res, offset*4);
+      if ((int)input < 2)
+      {
+        SCREEN::arrCouple[(int)input] = (int)couple;
+        SCREEN::arrRes[(int)input] = (int)res;
+        SCREEN::Changed();
+      }
     }
 
     uint32_t SetParam(int attribute, int value)

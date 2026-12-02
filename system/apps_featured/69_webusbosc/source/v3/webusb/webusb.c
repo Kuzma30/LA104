@@ -228,7 +228,8 @@ static void set_aggregate_callback(
   uint16_t wValue
 );
 
-static const char* origin_url = "l.valky.eu/webusbds203v3";
+// LA104 fork: the landing page is the local server of web/v4 (serve.sh)
+static const char* origin_url = "localhost:8203/";
 
 static char serial_number[USB_SERIAL_NUM_LENGTH+1];
 
@@ -572,11 +573,10 @@ static void set_aggregate_callback(
 }
 
 void usb_set_serial_number(const char* serial) {
-    serial_number[0] = '\0';
-    if (serial) {
-        strncpy(serial_number, serial, USB_SERIAL_NUM_LENGTH);
-        serial_number[USB_SERIAL_NUM_LENGTH] = '\0';
-    }
+    int i = 0;
+    for (; serial && serial[i] && i < USB_SERIAL_NUM_LENGTH; i++)
+        serial_number[i] = serial[i];
+    serial_number[i] = '\0';
 }
 /*
  * Copyright (c) 2016, Devan Lai
@@ -656,7 +656,7 @@ static int webusb_control_vendor_request(usbd_device *usbd_dev,
 				size_t url_len = strlen(webusb_https_url);
 				url->bLength = WEBUSB_DT_URL_DESCRIPTOR_SIZE + url_len;
 				url->bDescriptorType = WEBUSB_DT_URL;
-				url->bScheme = WEBUSB_URL_SCHEME_HTTPS;
+				url->bScheme = WEBUSB_URL_SCHEME_HTTP;
 				memcpy(&url->URL, webusb_https_url, url_len);
 				*len = MIN(*len, url->bLength);
 				status = USBD_REQ_HANDLED;
