@@ -12,6 +12,7 @@ How to install:
   - When the firmware is run for the first time, it will ask for "shell.elf", copy all the elf files from [release 2019.12](https://github.com/gabonator/LA104/releases/tag/2019.12) to your device, and turn off/on
   - If the firmware is stuck and the last thing you see is "Image loaded at 0x........", you will need to rebuild the application for different address (contact me)
   - When the webusb application is running on DS203, it will ask you to connect it with your computer, a popup window should appear and after clicking on in, web application will be opened. If it is not, open following address: [https://l.valky.eu/webusbds203v2](https://l.valky.eu/webusbds203v2)
+  - LA104 fork (DS203): the COMM interface is vendor specific, so `cdc_acm` does not take the device on Linux; Chrome only needs access to the device file, e.g. `/etc/udev/rules.d/70-ds203-webusb.rules`: `SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="db42", MODE="0666"`. The program forces a new enumeration at start (the cable may stay connected). Open the page by hand (Chrome no longer shows the WebUSB notification).
   - For linux users: If the web application cannot communicate with your DS203 ("Unable to claim interface in developer console" in Chrome developer console), run `sudo rmmod cdc_acm`
   - For windows users: You will need a device driver for your computer to be able to communicate with DS203. Generate WinUSB driver for the DS203 using this tool [https://zadig.akeo.ie/](https://zadig.akeo.ie/)
 

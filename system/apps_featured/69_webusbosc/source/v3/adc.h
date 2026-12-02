@@ -80,6 +80,15 @@ namespace BIOS
       return 0;
     }
 
+    // LA104 fork: OSC::Restart() comes without arguments, BIOS::ADC::Restart
+    // takes the samples to skip: it got the leftover of r0 (a tick count,
+    // ~10^5) and every Transfer read that many samples first (minutes)
+    int Restart2()
+    {
+      BIOS::ADC::Restart(0);
+      return 0;
+    }
+
     bool Ready2()
     {
       if (isStreaming())

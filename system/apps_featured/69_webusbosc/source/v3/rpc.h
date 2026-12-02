@@ -48,7 +48,7 @@ namespace RPC
     if (strcmp(command, "OSC::ConfigureTimebase")==0)
       return (uint32_t)BIOS::ADC::ConfigureTimebase2;
     if (strcmp(command, "OSC::Restart")==0)
-      return (uint32_t)BIOS::ADC::Restart;
+      return (uint32_t)BIOS::ADC::Restart2;     // Restart(0): no samples skipped
 
     if (strcmp(command, "OSC::SetParam")==0)
       return (uint32_t)BIOS::ADC::SetParam;
