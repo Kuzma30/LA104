@@ -373,6 +373,42 @@ const GenDev = {
     }
   },
 
+  // the registers read back: DMA2 channel 4 plays the buffer, TIM7 paces it
+  async regs(link) {
+    const rd = async a => (await link.ret('MEM::Read32(' + this.hex(a) + ');')) >>> 0;
+    return { ccr: await rd(0x40020444), cndtr: await rd(0x40020448), cmar: await rd(0x40020450),
+             psc: await rd(0x40001428), arr: await rd(0x4000142C), cr1: await rd(0x40001400), dier: await rd(0x4000140C),
+             dac: await rd(0x40007400) };
+  },
+  async check(link, ptr, n, plan) {
+    const R = await this.regs(link);
+    this.lastRegs = R;
+    const bad = [];
+    if (R.cmar !== ptr) bad.push('DMA ' + this.hex(R.cmar) + ' != ' + this.hex(ptr));
+    if (!(R.ccr & 1)) bad.push('DMA off');
+    if (R.psc !== plan.div - 1 || R.arr !== plan.cnt - 1) bad.push('TIM7 ' + R.psc + '/' + R.arr + ' != ' + (plan.div - 1) + '/' + (plan.cnt - 1));
+    if (!(R.cr1 & 1)) bad.push('TIM7 off');
+    if (!(R.dac & 1)) bad.push('DAC off');
+    this.lastCheck = bad.length ? bad.join(', ') : 'ok';
+    if (bad.length) throw new Error('generator: ' + this.lastCheck);
+  },
+  diagText() {
+    const R = this.lastRegs;
+    if (!R) return '';
+    return 'DMA ' + this.hex(R.cmar) + ' n=' + R.cndtr + ' ccr=' + this.hex(R.ccr) + '\nTIM7 psc=' + R.psc + ' arr=' + R.arr +
+      ' cr1=' + this.hex(R.cr1) + ' dier=' + this.hex(R.dier) + '\nDAC_CR ' + this.hex(R.dac) + '  ' + (this.lastCheck || '');
+  },
+
+  // the first word of the buffer read back
+  async verify(link, ptr, buf) {
+    const want = (buf[0] | ((buf.length > 1 ? buf[1] : this.mirror[1] & 0xffff) << 16)) >>> 0;
+    const got = (await link.ret('MEM::Read32(' + this.hex(ptr) + ');')) >>> 0;
+    if (buf.length > 1 && got !== want) {
+      this.mirror = null;
+      throw new Error('generator: buffer check ' + got.toString(16) + ' != ' + want.toString(16));
+    }
+  },
+
   async ensureAnalog(link) {
     await this.m32(link, 0x40010800, 0xf0000, 0);          // PA4 analog
     await this.m32(link, 0x40007400, 0x1fff, 0x3);         // DAC ch1: EN1, BOFF1 (no output buffer)
@@ -420,6 +456,10 @@ const GenDev = {
 
   // applies a Gen.update result; ptr: MEM::GetBufferPtr of webusb.elf
   async apply(link, g, r, ptr) {
+    // never let the DMA play (or MEM::Write write) another place
+    if (!(ptr >= 0x20000000 && ptr < 0x2000C000)) throw new Error('generator: no buffer address');
+    // the DMA reads 16 bit words: webusb.elf 0081 had the buffer on an odd address
+    if (ptr & 1) throw new Error('generator: the buffer of webusb.elf is not aligned, update webusb.elf');
     if (r.kind !== 'hw') await this.hwDisable(link);
     if (r.kind === 'square') {
       await link.call('GEN::SetMode(1,0,0);');
@@ -432,6 +472,7 @@ const GenDev = {
       await this.w32(link, 0x40000814, 1);                 // TIM4_EGR = UG
     } else {
       await this.writeBuf(link, ptr, r.buf);
+      await this.verify(link, ptr, r.buf);
       let play = ptr;
       if (r.sw && r.sw.mode === Gen.M.Am) {
         // software AM: webusb.elf scales the wave of the buffer (GEN::Am)
@@ -440,6 +481,7 @@ const GenDev = {
       }
       await this.wave(link, play, r.buf);
       await this.analogTimer(link, r.plan);
+      await this.check(link, play, r.buf.length, r.plan);
       if (r.kind === 'hw') await this.hwEnable(link, g.wave === Gen.W.Noise ? 1 : 2, r.hw.mamp, r.hw.base);
     }
     this.r = r;

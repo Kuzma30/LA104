@@ -453,8 +453,15 @@ const App = {
     if (S.pid.mode !== 'off') return;    // the PID regulator owns the output
     const r = g.on ? this.genR : Gen.update(Object.assign({}, g, { wave: 0, offset: 0, mod: 0 }));
     Scope.job('gen', async link => {
-      await GenDev.apply(link, g, r, Scope.bufPtr);
-      this.updateLive();
+      try {
+        await GenDev.apply(link, g, r, Scope.bufPtr);
+        this.genError = '';
+      } catch (e) {
+        this.genError = e.message;
+        throw e;
+      } finally {
+        this.updateLive();
+      }
     });
   },
   genChanged(live) {
@@ -489,6 +496,8 @@ const App = {
       else if (g.mod && !r.mod) L.push(t('No AM for this wave'));
     }
     if (r.kind !== 'square' && r.kind !== 'dc') L.push(t('Swing') + ' ' + DS.si(g.ampl / 100 * Gen.FullScaleV, 'V') + ' ' + t('p-p') + ', ' + t('middle') + ' ' + DS.si(g.offset / 100 * Gen.FullScaleV, 'V'));
+    if (this.genError) L.push('! ' + this.genError);
+    if (Scope.link && GenDev.lastRegs && S.gen.on) L.push('', GenDev.diagText());
     if (!Scope.link) L.push(t('Not connected: preview only'));
     else if (!g.on) L.push(t('Output off (0 V)'));
     if (S.pid.mode !== 'off') L.push(t('The PID regulator drives the output'));

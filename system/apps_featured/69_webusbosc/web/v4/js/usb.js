@@ -86,8 +86,36 @@ class UsbLink {
     return p;
   }
 
-  async ret(cmd) {
-    const t = await this.call(cmd);
+  // reads and drops what comes from the device for ms; the bytes dropped
+  drain(ms) {
+    const job = () => new Promise(resolve => {
+      let n = 0;
+      this.waiter = d => { n += d.length; };
+      setTimeout(() => { this.waiter = null; resolve(n); }, ms);
+    });
+    const p = this.queue.then(job, job);
+    this.queue = p.catch(() => 0);
+    return p;
+  }
+
+  // the answers in step with the commands: a stale answer (of a command
+  // before the page connected, or one that came after its timeout) would
+  // be taken by the next command and every answer would be one late.
+  // MEM::GetBufferSize has a known answer (2048) and nothing may follow it.
+  async sync() {
+    for (let i = 0; i < 6; i++) {
+      await this.drain(i ? 120 : 200);
+      try {
+        const r = await this.ret('MEM::GetBufferSize();', 1000);
+        const extra = await this.drain(60);
+        if (r === 2048 && !extra) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  async ret(cmd, timeoutMs) {
+    const t = await this.call(cmd, timeoutMs);
     const m = /ret:(-?\d+)/.exec(t);
     return m ? parseInt(m[1], 10) : 0;
   }

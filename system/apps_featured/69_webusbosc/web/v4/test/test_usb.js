@@ -13,7 +13,7 @@ let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
 
 class FakeDev {
-  constructor(mode) { this.out = []; this.inq = []; this.log = []; this.mode = mode; this.wait = null; this.ready = 0; }
+  constructor(mode) { this.mem = new Map(); this.regs = new Map(); this.out = []; this.inq = []; this.log = []; this.mode = mode; this.wait = null; this.ready = 0; }
   push(bytes) {
     // packets of 64 bytes; mode 'merge' puts more packets into one read
     for (let i = 0; i < bytes.length; i += 64) this.inq.push(bytes.slice(i, i + 64));
@@ -39,7 +39,25 @@ class FakeDev {
       else if (/MEM::GetBufferPtr/.test(cmd)) text('{ret:536871000}');
       else if (/OSC::SetPeak/.test(cmd)) text('{ret:1}');
       else if (/GEN::Am/.test(cmd)) text('{ret:536880000}');
-      else if (/MEM::Read32/.test(cmd)) text('{ret:3}');
+      else if ((m = /MEM::Write\(0x([0-9a-f]+),"([0-9a-f]*)"\)/.exec(cmd))) {
+        const a = parseInt(m[1], 16);
+        for (let i = 0; i < m[2].length / 2; i++) this.mem.set(a + i, parseInt(m[2].substr(i * 2, 2), 16));
+        text('{ret:0}');
+      }
+      else if ((m = /MEM::Read32\(0x([0-9a-f]+)\)/.exec(cmd))) {
+        const a = parseInt(m[1], 16);
+        if (a >= 0x40000000) text('{ret:' + (this.regs.has(a) ? this.regs.get(a) : 3) + '}');
+        else { let v = 0; for (let i = 3; i >= 0; i--) v = v * 256 + (this.mem.get(a + i) || 0); text('{ret:' + (v | 0) + '}'); }
+      }
+      else if (/MEM::GetBufferSize/.test(cmd)) text('{ret:2048}');
+      else if ((m = /MEM::Write32\(0x([0-9a-f]+),0x([0-9a-f]+)\)/.exec(cmd))) { this.regs.set(parseInt(m[1], 16), parseInt(m[2], 16)); text('{ret:0}'); }
+      else if ((m = /MEM::Mask32\(0x([0-9a-f]+),0x([0-9a-f]+),0x([0-9a-f]+)\)/.exec(cmd))) {
+        const a = parseInt(m[1], 16), o = this.regs.has(a) ? this.regs.get(a) : 3;
+        this.regs.set(a, ((o & ~parseInt(m[2], 16)) | parseInt(m[3], 16)) >>> 0); text('{ret:0}');
+      }
+      else if ((m = /GEN::SetMode\(2,(\d+),(\d+)\)/.exec(cmd))) {
+        this.regs.set(0x40020450, +m[1]); this.regs.set(0x40020448, +m[2]); this.regs.set(0x40020444, 0x35b1); text('{ret:0}');
+      }
       else text('{ret:0}');
     }, 1);
     return { status: 'ok' };
@@ -91,6 +109,17 @@ class FakeDev {
        mode + ' peak setup ' + dev.log.slice(0, 5).join(' '));
     ok(/Transfer\(0,4094\)/.test(pc), mode + ' peak transfer');
   }
+  // a stale answer before the first command: sync puts the answers in step
+  {
+    const link = new UsbLink();
+    const dev = new FakeDev('split');
+    link.device = dev; link.readLoop();
+    dev.push(new TextEncoder().encode('{ret:7}'));
+    ok(await link.sync() === true, 'sync');
+    ok(await link.ret('MEM::GetBufferPtr();') === 536871000, 'answer after sync');
+    // an answer late after a timeout: one answer behind until sync
+    dev.log = [];
+  }
   // the generator: sine 1 kHz, then software AM (GEN::Am), then a sweep tick
   {
     const link = new UsbLink();
@@ -104,9 +133,9 @@ class FakeDev {
     ok(writes === Math.ceil(1000 / 18), 'wave writes ' + writes);
     ok(L.every(c => c.length < 64), 'generator commands fit a packet');
     const tail = L.slice(writes).join(' ');
-    ok(tail === 'GEN::SetMode(1,0,0); GEN::SetMode(2,536892104,500); MEM::Mask32(0x40010800,0xf0000,0x0); ' +
+    ok(tail === 'MEM::Read32(0x200052c8); GEN::SetMode(1,0,0); GEN::SetMode(2,536892104,500); MEM::Mask32(0x40010800,0xf0000,0x0); ' +
        'MEM::Mask32(0x40007400,0x1fff,0x3); MEM::Write32(0x40001400,0x85); GEN::SetFrequency(500000); ' +
-       'MEM::Write32(0x4000142c,0x8f); MEM::Write32(0x40001428,0x0); MEM::Write32(0x40001414,0x1);', 'sine sequence ' + tail);
+       'MEM::Write32(0x4000142c,0x8f); MEM::Write32(0x40001428,0x0); MEM::Write32(0x40001414,0x1); ' + ['40020444','40020448','40020450','40001428','4000142c','40001400','4000140c','40007400'].map(a => 'MEM::Read32(0x' + a + ');').join(' '), 'sine sequence ' + tail);
     // the same again: nothing to write
     dev.log = [];
     await GenDev.apply(link, g, Gen.update(g), 0x200052c8);

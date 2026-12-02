@@ -153,10 +153,10 @@ const Scope = {
     link.onClose = () => { this.link = null; this.running = false; this.status(t('Disconnected'), 'err'); };
     this.link = link;
     try {
-      await link.call('MEM::GetBufferPtr();');   // the first answer may be stale (v3)
-    } catch (e) {}
-    try {
+      // a stale answer from before (v3: "the first answer may be stale")
+      if (!await link.sync()) throw new Error('sync');
       this.bufPtr = await link.ret('MEM::GetBufferPtr();');
+      if (!this.ramPtr(this.bufPtr)) throw new Error('buffer ' + this.bufPtr);
     } catch (e) {
       this.status(t('The device does not answer: start the WebUSB oscilloscope on the DS203'), 'err');
       await link.close(); this.link = null; return;
@@ -231,12 +231,16 @@ const Scope = {
         console.log(e);
         this.status(t('Communication error') + ': ' + e.message, 'err');
         await this.sleep(300);
+        // the answers back in step with the commands
+        if (this.link) try { await this.link.sync(); } catch (e2) {}
       }
     }
     this.running = false;
   },
 
   sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
+  // an address in the RAM of the DS203 (the wave buffer of the generator)
+  ramPtr(p) { return p >= 0x20000000 && p < 0x2000C000; },
 
   publish(data, n, trigAt, forced, peak) {
     const S = this.S;
