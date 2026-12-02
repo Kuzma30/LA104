@@ -47,3 +47,10 @@ UART Decoder and arbitrary signal generator:
 Addressable led decoder with visualization:
 
 ![WebUsb oscilloscope](resources/imgWebusbRgb.png)
+
+## LA104 fork: web page v4
+
+`web/v4` is a new page for the same firmware: four channels with hiding,
+the decoders, math, references, mask test and FFT of the device oscilloscope,
+one screen without extra scroll bars. Run `web/v4/serve.sh` and open
+http://localhost:8203/ (see `web/v4/README.md`).

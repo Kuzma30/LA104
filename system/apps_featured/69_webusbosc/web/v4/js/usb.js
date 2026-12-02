@@ -1,0 +1,140 @@
+// WebUSB link to the DS203 program 69_webusbosc (v3 firmware of the LA104
+// fork): text commands "NS::Func(args);" one at a time, answers "{ret:N}";
+// OSC::Transfer answers "{bulk:N,bps:24}", N bytes of samples, "{ret:0}".
+// A command must fit in one USB packet (64 bytes).
+
+class UsbLink {
+  constructor() {
+    this.device = null;
+    this.iface = 1; this.epIn = 2; this.epOut = 1;
+    this.queue = Promise.resolve();
+    this.waiter = null;          // the handler of the next data from the device
+    this.onClose = null;
+  }
+
+  static supported() { return !!navigator.usb; }
+
+  async known() {
+    const list = await navigator.usb.getDevices();
+    return list.find(d => d.vendorId === 0x1209 && d.productId === 0xdb42) || null;
+  }
+
+  async request() {
+    return navigator.usb.requestDevice({ filters: [{ vendorId: 0x1209, productId: 0xdb42 }] });
+  }
+
+  async open(device) {
+    this.device = device;
+    await device.open();
+    if (device.configuration === null)
+      await device.selectConfiguration(1);
+    // the data interface (class 10) of the CDC pair
+    for (const itf of device.configuration.interfaces)
+      for (const alt of itf.alternates)
+        if (alt.interfaceClass === 10) {
+          this.iface = itf.interfaceNumber;
+          for (const ep of alt.endpoints) {
+            if (ep.direction === 'in') this.epIn = ep.endpointNumber;
+            if (ep.direction === 'out') this.epOut = ep.endpointNumber;
+          }
+        }
+    await device.claimInterface(this.iface);
+    await device.selectAlternateInterface(this.iface, 0);
+    if (navigator.userAgent.indexOf('Windows') < 0)
+      await device.controlTransferOut({ requestType: 'class', recipient: 'interface',
+        request: 0x22, value: 0x01, index: this.iface }).catch(() => 0);
+    this.readLoop();
+  }
+
+  async close() {
+    const d = this.device;
+    this.device = null;
+    if (d) { try { await d.close(); } catch (e) {} }
+  }
+
+  readLoop() {
+    const d = this.device;
+    if (!d) return;
+    d.transferIn(this.epIn, 16384).then(r => {
+      if (r.data && r.data.byteLength && this.waiter)
+        this.waiter(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+      this.readLoop();   // at once (a timer would add 4 ms per read)
+    }, err => {
+      if (this.device && this.onClose) this.onClose(err);
+    });
+  }
+
+  send(text) {
+    const b = new TextEncoder().encode(text);
+    if (b.length > 63) throw new Error('command too long: ' + text);
+    return this.device.transferOut(this.epOut, b);
+  }
+
+  // one command at a time; the answer as text (timeout: 3 s)
+  call(cmd, timeoutMs = 3000) {
+    const job = () => new Promise((resolve, reject) => {
+      let text = '';
+      const t = setTimeout(() => { this.waiter = null; reject(new Error('timeout: ' + cmd)); }, timeoutMs);
+      this.waiter = data => {
+        text += new TextDecoder().decode(data);
+        if (text.indexOf('}') >= 0) { clearTimeout(t); this.waiter = null; resolve(text); }
+      };
+      this.send(cmd).catch(e => { clearTimeout(t); this.waiter = null; reject(e); });
+    });
+    const p = this.queue.then(job, job);
+    this.queue = p.catch(() => 0);
+    return p;
+  }
+
+  async ret(cmd) {
+    const t = await this.call(cmd);
+    const m = /ret:(-?\d+)/.exec(t);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  // OSC::Transfer: the header, the samples (3 bytes each), the trailing {ret}
+  transfer(begin, count) {
+    const cmd = 'OSC::Transfer(' + begin + ',' + count + ');';
+    const job = () => new Promise((resolve, reject) => {
+      let stage = 0, need = 0, got = 0, buf = null, head = [];
+      const t = setTimeout(() => { this.waiter = null; reject(new Error('transfer timeout')); }, 8000);
+      const fail = e => { clearTimeout(t); this.waiter = null; reject(e); };
+      this.waiter = data => {
+        let off = 0;
+        if (stage === 0) {
+          // the header (text up to '}'), samples may follow in the same read
+          while (off < data.length && stage === 0) {
+            const c = data[off++];
+            head.push(c);
+            if (c === 0x7d) {
+              const text = String.fromCharCode.apply(null, head);
+              const m = /bulk:(\d+)/.exec(text);
+              if (!m) return fail(new Error('no bulk: ' + text));
+              need = parseInt(m[1], 10);
+              buf = new Uint8Array(need);
+              stage = need ? 1 : 2;
+            }
+          }
+        }
+        if (stage === 1) {
+          const n = Math.min(need - got, data.length - off);
+          buf.set(data.subarray(off, off + n), got);
+          got += n; off += n;
+          if (got >= need) stage = 2;
+        }
+        if (stage === 2) {
+          // the trailing {ret:0}
+          while (off < data.length) {
+            if (data[off++] === 0x7d) {
+              clearTimeout(t); this.waiter = null; resolve(buf); return;
+            }
+          }
+        }
+      };
+      this.send(cmd).catch(fail);
+    });
+    const p = this.queue.then(job, job);
+    this.queue = p.catch(() => 0);
+    return p;
+  }
+}

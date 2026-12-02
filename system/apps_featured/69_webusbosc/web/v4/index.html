@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DS203 WebUSB oscilloscope v4</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">DS203 <span>WebUSB v4</span></div>
+  <div id="controls"></div>
+  <div id="status" class="status"></div>
+</header>
+<main>
+  <section id="scope">
+    <div id="plotbox"><canvas id="plot"></canvas></div>
+    <div id="measbar"></div>
+  </section>
+  <aside>
+    <nav id="tabs"></nav>
+    <div id="panel"></div>
+  </aside>
+</main>
+<script src="js/i18n.js"></script>
+<script src="js/usb.js"></script>
+<script src="js/dsp.js"></script>
+<script src="js/decoder.js"></script>
+<script src="js/scope.js"></script>
+<script src="js/view.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

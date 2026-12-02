@@ -1,0 +1,53 @@
+# DS203 WebUSB oscilloscope, web page v4
+
+A new page for the WebUSB oscilloscope of the DS203 (`webusb.elf`, firmware
+`source/v3`, the same commands as page v3: `OSC::ConfigureInput`,
+`ConfigureTimebase`, `ConfigureTrigger`, `Ready`, `Transfer`, `Restart`).
+Page v3 is not changed.
+
+## Start
+
+    ./serve.sh            # Linux / macOS: http://localhost:8203/
+    serve.bat             # Windows (Python 3)
+
+WebUSB works only on https or localhost; `decoder.wasm` needs http (not a
+file:// page). Chrome or Edge. Start `webusb.elf` on the DS203, connect the
+cable, press **Connect** and choose the device (1209:db42). Next time the page
+connects by itself. **Demo** shows test signals without a device.
+
+Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
+
+    SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="db42", MODE="0666"
+
+## What it does
+
+- One screen without page scroll bars: the plot takes the free space, the side
+  panel has the settings (only it scrolls when the window is low).
+- CH1, CH2 (analog) and CH3, CH4 (digital, from the bits of every sample), each
+  can be hidden (the buttons in the header, keys 1-4).
+- The whole buffer (4050 samples) with an overview bar: drag, mouse wheel zoom,
+  double click: 10 divisions as on the device.
+- Trigger: Auto, Normal, Single, free run; the 8 types of the FPGA (edges,
+  levels, pulse shorter / longer than T); sources CH1..CH4; drag the level marker.
+  At 2 us/div and faster the edge is aligned in the samples (as gabmini).
+- Cursors X1/X2, Y1/Y2 with dt, 1/dt, dV.
+- Measurements (up to 12): Vpp, Vmax, Vmin, Vavg, Vrms, frequency, period, duty,
+  widths, rise, fall, delay, phase, count; screen or whole buffer.
+- Protocol decoders of the device: `decoder.wasm` is `58_gabmini`
+  `DecoderCore.cpp` built for the browser (UART, LIN, I2C, SPI, 1-Wire, CAN,
+  WS2812, NEC, PS/2, Pulse, Counter, Encoder, USB), band under the plot, list,
+  copy, CSV.
+- Math as on the device: A, B, C from CH1, CH2, R1..R4, K; 13 operators;
+  F(A) = FIR filter from a `FILTER.TXT` of the device format.
+- References R1..R4 (stored in the browser, CSV out and in).
+- Mask test: Reset, Collect, Expand, Blur, pass / fail counters, beep / stop.
+- FFT (Hann, rectangle, Blackman, flat top) with the fundamental, H2..H9 in dBc
+  and THD.
+- CSV of the capture, PNG of the plot, settings export, zero and gain
+  calibration, Ukrainian and English.
+
+## Files
+
+    index.html, css/, js/        the page
+    decoder.wasm                 wasm/build.sh (clang, wasm-ld, no libc)
+    test/                        node test/test_dsp.js, test_decoder.js, test_usb.js

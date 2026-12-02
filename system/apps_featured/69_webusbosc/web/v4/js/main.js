@@ -1,0 +1,752 @@
+// The page: header, side panels, measurement bar; the processing of every
+// capture (math, decoder, mask, FFT, measurements).
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs) {
+    const v = attrs[k];
+    if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : String(c));
+  return e;
+}
+
+const App = {
+  tabs: [
+    ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
+    ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['setup', 'Setup'],
+  ],
+  live: {},           // updated in place: id -> function
+  dirty: false,
+
+  async init() {
+    Scope.load();
+    I18n.lang = Scope.S.lang;
+    try {
+      await Decoder.load('decoder.wasm');
+      if (!Scope.S.dec) Scope.S.dec = Decoder.getConfig();
+      this.decTexts = Decoder.texts();
+    } catch (e) {
+      console.log(e);
+      this.decError = e.message;
+    }
+    View.init(document.getElementById('plot'));
+    Scope.onFrame = f => this.onFrame(f);
+    Scope.onStatus = (text, kind) => this.setStatus(text, kind);
+    Scope.onState = () => this.renderHeader();
+    this.renderAll();
+    window.addEventListener('keydown', e => this.key(e));
+    if (!UsbLink.supported()) this.setStatus(t('WebUSB is not supported (use Chrome or Edge)'), 'err');
+    else {
+      navigator.usb.addEventListener('connect', () => { if (!Scope.link) Scope.connect(false); });
+      const known = await new UsbLink().known();
+      if (known) Scope.connect(false);
+      else this.setStatus(t('Not connected: press Connect, or Demo for test signals'), '');
+    }
+  },
+
+  renderAll() {
+    document.documentElement.lang = I18n.lang;
+    this.renderHeader();
+    this.renderTabs();
+    this.renderPanel();
+    this.refresh();
+  },
+
+  setStatus(text, kind) {
+    const e = document.getElementById('status');
+    e.textContent = text;
+    e.className = 'status ' + (kind || '');
+    this.renderHeader();
+  },
+
+  // ------------------------------------------------------------ header
+  renderHeader() {
+    const S = Scope.S, hd = document.getElementById('controls');
+    hd.textContent = '';
+    const conn = !!Scope.link;
+    hd.append(...[
+      conn ? h('button', { onclick: () => Scope.disconnect() }, t('Disconnect'))
+           : h('button', { class: 'primary', onclick: () => Scope.connect(true) }, t('Connect')),
+      !conn ? h('button', { class: Scope.demo ? 'on' : '', onclick: () => { Scope.demo ? Scope.stopDemo() : Scope.startDemo(); this.renderHeader(); } }, t('Demo')) : null,
+      h('span', { class: 'sep' }),
+      h('button', { class: 'run ' + (Scope.state === 'stop' ? 'stopped' : 'running'), title: t('Space'),
+        onclick: () => this.runStop() }, Scope.state === 'stop' ? t('Stopped') : Scope.state === 'single' ? t('Waiting') : t('Running')),
+      h('button', { onclick: () => this.single() }, t('Single')),
+      h('span', { class: 'sep' }),
+      h('button', { class: 'small', title: t('Faster time base'), onclick: () => this.setTb(S.tb - 1) }, '−'),
+      h('span', { class: 'tb' }, DS.tdivText(DS.timebases[S.tb]) + '/div'),
+      h('button', { class: 'small', title: t('Slower time base'), onclick: () => this.setTb(S.tb + 1) }, '+'),
+      h('span', { class: 'sep' }),
+      ...[0, 1, 2, 3].map(k => h('button', {
+        class: 'chip' + (S.ch[k].on ? ' on' : ''), style: '--c:' + View.colors[k],
+        title: t('Show / hide'), onclick: () => this.toggleCh(k) },
+        'CH' + (k + 1), k < 2 ? h('small', null, DS.rangeNames[S.ch[k].range] + (S.ch[k].couple ? ' AC' : '')) : null)),
+      S.math.op ? h('button', { class: 'chip' + (S.math.on ? ' on' : ''), style: '--c:' + View.mathColor,
+        onclick: () => { S.math.on = !S.math.on; this.changed(); } }, 'M', h('small', null, DS.ops[S.math.op])) : null,
+      ...[0, 1, 2, 3].filter(r => Scope.refs[r]).map(r => h('button', { class: 'chip' + (S.refOn[r] ? ' on' : ''),
+        style: '--c:' + View.refColors[r], onclick: () => { S.refOn[r] = !S.refOn[r]; this.changed(); } }, 'R' + (r + 1))),
+    ].filter(x => x));
+  },
+
+  runStop() {
+    Scope.state = Scope.state === 'stop' ? 'run' : 'stop';
+    if (Scope.state === 'run') Scope.restart();
+    this.renderHeader();
+  },
+  single() {
+    Scope.state = 'single';
+    Scope.restart();
+    this.renderHeader();
+  },
+  setTb(i) {
+    const S = Scope.S;
+    if (i < 0 || i >= DS.timebases.length) return;
+    S.tb = i;
+    Scope.applyTimebase();
+    this.changed();
+  },
+  toggleCh(k) { Scope.S.ch[k].on = !Scope.S.ch[k].on; this.changed(); },
+
+  key(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    if (e.key === ' ') { e.preventDefault(); this.runStop(); }
+    else if (e.key === 's' || e.key === 'S') this.single();
+    else if (e.key >= '1' && e.key <= '4') this.toggleCh(+e.key - 1);
+    else if (e.key === 'ArrowLeft' && e.ctrlKey) this.setTb(Scope.S.tb - 1);
+    else if (e.key === 'ArrowRight' && e.ctrlKey) this.setTb(Scope.S.tb + 1);
+    else if (e.key === 'ArrowLeft') { Scope.S.view.center -= View.span() / 10; this.refresh(true); }
+    else if (e.key === 'ArrowRight') { Scope.S.view.center += View.span() / 10; this.refresh(true); }
+    else if (e.key === '+' || e.key === '=') { Scope.S.view.zoom *= 2; this.refresh(true); }
+    else if (e.key === '-') { Scope.S.view.zoom /= 2; this.refresh(true); }
+  },
+
+  // ------------------------------------------------------------ panels
+  renderTabs() {
+    const e = document.getElementById('tabs');
+    e.textContent = '';
+    for (const [id, name] of this.tabs)
+      e.append(h('button', { class: Scope.S.panel === id ? 'on' : '', onclick: () => { Scope.S.panel = id; Scope.save(); this.renderTabs(); this.renderPanel(); } }, t(name)));
+  },
+
+  renderPanel() {
+    const e = document.getElementById('panel');
+    e.textContent = '';
+    this.live = {};
+    const fn = this['panel_' + Scope.S.panel];
+    if (fn) fn.call(this, e);
+    this.updateLive();
+  },
+
+  // after a change of the settings
+  changed(panel = true) {
+    Scope.save();
+    this.renderHeader();
+    if (panel) this.renderPanel();
+    if (Scope.frame) this.process(Scope.frame);
+    this.refresh();
+  },
+
+  // controls
+  row(label, ...ctl) { return h('div', { class: 'row' }, h('label', null, label), h('div', { class: 'ctl' }, ...ctl)); },
+  sel(opts, val, on, attrs) {
+    const s = h('select', Object.assign({ onchange: e => on(isNaN(+e.target.value) || e.target.value === '' ? e.target.value : +e.target.value) }, attrs || {}),
+      ...opts.map((o, i) => {
+        const [v, text] = Array.isArray(o) ? o : [i, o];
+        return h('option', { value: v, selected: v === val }, text);
+      }));
+    return s;
+  },
+  seg(opts, val, on) {
+    return h('div', { class: 'seg' }, ...opts.map((o, i) => {
+      const [v, text] = Array.isArray(o) ? o : [i, o];
+      return h('button', { class: v === val ? 'on' : '', onclick: () => on(v) }, text);
+    }));
+  },
+  btn(text, on, cls) { return h('button', { class: cls || '', onclick: on }, text); },
+  check(text, val, on) {
+    return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!val, onchange: e => on(e.target.checked) }), text);
+  },
+  num(val, on, attrs) {
+    return h('input', Object.assign({ type: 'number', value: val, onchange: e => { const v = parseFloat(e.target.value); if (isFinite(v)) on(v); } }, attrs || {}));
+  },
+  slider(min, max, val, on, end) {
+    return h('input', { type: 'range', min, max, value: val, oninput: e => on(+e.target.value), onchange: e => end && end(+e.target.value) });
+  },
+  liveSpan(id, fn, cls) { const s = h('span', { class: cls || 'live' }); this.live[id] = () => { s.textContent = fn(); }; return s; },
+  liveEl(id, el, fn) { this.live[id] = () => fn(el); return el; },
+  section(title) { return h('div', { class: 'section' }, title); },
+
+  srcNames(withMath) {
+    const a = ['CH1', 'CH2', 'CH3', 'CH4'];
+    if (withMath) a.push(t('Math'));
+    return a;
+  },
+
+  panel_input(p) {
+    const S = Scope.S;
+    for (let k = 0; k < 2; k++) {
+      const c = S.ch[k];
+      p.append(h('div', { class: 'chhead', style: '--c:' + View.colors[k] }, 'CH' + (k + 1),
+        this.check(t('Show'), c.on, v => { c.on = v; this.changed(); })));
+      p.append(this.row(t('Coupling'), this.seg(['DC', 'AC'], c.couple, v => { c.couple = v; Scope.applyInput(k); this.changed(); })));
+      p.append(this.row(t('V/div'),
+        this.btn('−', () => { if (c.range > 0) { c.range--; Scope.applyInput(k); this.changed(); } }, 'small'),
+        this.sel(DS.rangeNames.map(n => n.replace('mV', ' mV').replace(/(\d)V/, '$1 V')), c.range, v => { c.range = v; Scope.applyInput(k); this.changed(); }),
+        this.btn('+', () => { if (c.range < 7) { c.range++; Scope.applyInput(k); this.changed(); } }, 'small')));
+      p.append(this.row(t('Probe'), this.seg([[1, '×1'], [10, '×10']], c.probe || 1, v => { c.probe = v; this.changed(); })));
+      p.append(this.row(t('Position'), this.slider(DS.posMin(k), DS.posMax(k), c.pos, v => {
+        if (S.trig.src === k) S.trig.level = Math.max(0, Math.min(255, S.trig.level + v - c.pos));
+        c.pos = v; this.refresh(true);
+      }, () => { Scope.applyInput(k); this.changed(false); })));
+    }
+    for (let k = 2; k < 4; k++) {
+      const c = S.ch[k];
+      p.append(h('div', { class: 'chhead', style: '--c:' + View.colors[k] }, 'CH' + (k + 1) + ' ' + t('(digital)'),
+        this.check(t('Show'), c.on, v => { c.on = v; this.changed(); })));
+      p.append(this.row(t('Position'), this.slider(0, 230, c.pos, v => { c.pos = v; this.refresh(true); }, () => this.changed(false))));
+    }
+    p.append(this.section(t('Time base')));
+    p.append(this.row(t('Time/div'),
+      this.btn('−', () => this.setTb(S.tb - 1), 'small'),
+      this.sel(DS.timebases.map(x => DS.tdivText(x)), S.tb, v => this.setTb(v)),
+      this.btn('+', () => this.setTb(S.tb + 1), 'small')));
+    p.append(this.row(t('Sample rate'), this.liveSpan('fs', () => DS.si(Scope.fs(), 'S/s'))));
+    p.append(this.row(t('View'),
+      this.btn(t('Whole buffer'), () => { S.view.zoom = 0.001; this.refresh(true); }),
+      this.btn('10 div', () => View.dbl()),
+      this.btn('×2', () => { S.view.zoom *= 2; this.refresh(true); }, 'small'),
+      this.btn('÷2', () => { S.view.zoom /= 2; this.refresh(true); }, 'small')));
+    p.append(h('p', { class: 'hint' }, t('Plot: drag to move, wheel to zoom, double click: 10 divisions. Drag the markers of the channels (left) and of the trigger (right).')));
+  },
+
+  panel_trig(p) {
+    const S = Scope.S, T = S.trig;
+    p.append(this.row(t('Mode'), this.seg([['auto', t('Auto')], ['normal', t('Normal')], ['none', t('Free run')]], T.mode, v => {
+      T.mode = v; Scope.applyTrigger(); this.changed();
+    })));
+    p.append(this.row('', this.btn(t('Single'), () => this.single()), this.btn(Scope.state === 'stop' ? t('Run') : t('Stop'), () => { this.runStop(); this.renderPanel(); })));
+    const types = ['Falling edge', 'Rising edge', 'Low level', 'High level', 'Low shorter than T', 'Low longer than T', 'High shorter than T', 'High longer than T'];
+    p.append(this.row(t('Type'), this.sel(types.map(x => t(x)), T.type, v => { T.type = v; Scope.applyTrigger(); this.changed(); })));
+    p.append(this.row(t('Source'), this.seg(this.srcNames(false), T.src, v => { T.src = v; Scope.applyTrigger(); this.changed(); })));
+    if (T.src < 2) {
+      p.append(this.row(t('Level'), this.slider(0, 255, T.level, v => { T.level = v; this.refresh(true); this.updateLive(); },
+        () => { Scope.applyTrigger(); this.changed(false); }), this.liveSpan('tlev', () => DS.si(View.cursorVoltsOf(T.src, T.level), 'V'))));
+    } else p.append(h('p', { class: 'hint' }, t('Digital inputs: the logic level.')));
+    if (T.type >= 4) {
+      const fs = Scope.fs();
+      p.append(this.row(t('Time T'), this.num(T.time, v => { T.time = Math.max(0, Math.min(65535, Math.round(v))); Scope.applyTrigger(); this.changed(); },
+        { min: 0, max: 65535, step: 1 }), this.liveSpan('ttime', () => t('samples') + ' = ' + DS.si(T.time / fs, 's'))));
+    }
+    p.append(this.row(t('State'), this.liveSpan('tstate', () => {
+      const f = Scope.frame;
+      if (!f) return '—';
+      if (T.mode === 'none') return t('Free run');
+      if (f.forced) return t('Auto (no trigger)');
+      return t('Triggered') + (f.shift ? ' (' + t('aligned') + ' ' + f.shift + ')' : '');
+    })));
+    p.append(h('p', { class: 'hint' }, t('At 2 µs/div and faster the edge is aligned to the trigger position in the samples (as on the device).')));
+  },
+
+  panel_cursor(p) {
+    const S = Scope.S, C = S.cursors;
+    p.append(this.row(t('Cursors'), this.seg([[false, t('Off')], [true, t('On')]], C.on, v => { C.on = v; this.changed(); })));
+    p.append(this.row(t('Y of'), this.seg([[0, 'CH1'], [1, 'CH2'], [4, t('Math')]], C.src, v => { C.src = v; this.changed(); })));
+    p.append(this.row('', this.btn(t('To the screen'), () => {
+      const L = View.L;
+      C.x1 = Math.round(L.start + L.span * 0.25); C.x2 = Math.round(L.start + L.span * 0.75);
+      C.y1 = 96; C.y2 = 160; C.on = true; this.changed();
+    }), this.btn(t('To the trigger'), () => {
+      const f = Scope.frame; const tr = f && f.trigAt >= 0 ? f.trigAt : DS.TrigIndex - DS.Begin;
+      C.x1 = tr; this.changed();
+    })));
+    const pre = h('pre', { class: 'readout' });
+    p.append(this.liveEl('cur', pre, e => { e.textContent = View.cursorText().join('\n'); }));
+    p.append(h('p', { class: 'hint' }, t('Drag the dashed lines in the plot.')));
+  },
+
+  panel_meas(p) {
+    const S = Scope.S;
+    p.append(this.row(t('Area'), this.seg([['screen', t('Screen')], ['buffer', t('Buffer')]], S.measArea, v => { S.measArea = v; this.changed(); })));
+    S.meas.forEach((m, i) => {
+      p.append(h('div', { class: 'row' },
+        this.sel(this.srcNames(true), m.src, v => { m.src = v; this.changed(); }, { class: 'narrow' }),
+        this.sel(DS.measTypes.map(x => [x, t('m:' + x)]), m.type, v => { m.type = v; this.changed(); }),
+        this.liveSpan('m' + i, () => this.measText(m), 'live value'),
+        this.btn('×', () => { S.meas.splice(i, 1); this.changed(); }, 'small ghost')));
+    });
+    if (S.meas.length < 12) p.append(this.btn(t('Add'), () => { S.meas.push({ type: 'Freq', src: 0 }); this.changed(); }));
+    p.append(h('p', { class: 'hint' }, t('Delay and Phase: from the source to the other analog channel (CH1 ↔ CH2), rising edges.')));
+  },
+
+  panel_decode(p) {
+    const S = Scope.S, c = S.dec;
+    if (!c) { p.append(h('p', { class: 'err' }, t('decoder.wasm is not loaded') + ': ' + (this.decError || ''))); return; }
+    const T = this.decTexts, P = Decoder.P;
+    p.append(this.row(t('Protocol'), this.sel(T.protocols.map((x, i) => [i, i ? x : t('Off')]), c.protocol, v => { c.protocol = v; this.changed(); })));
+    if (!c.protocol) {
+      p.append(h('p', { class: 'hint' }, t('The decoders of the device (UART, LIN, I2C, SPI, 1-Wire, CAN, WS2812, NEC, PS/2, Pulse, Counter, Encoder, USB) on the captured buffer. Analog inputs get an automatic threshold.')));
+      return;
+    }
+    const pr = c.protocol;
+    for (const r of Decoder.roles(pr)) {
+      const opts = ['CH1', 'CH2', 'CH3', 'CH4'];
+      if (r.optional) opts.push('—');
+      p.append(this.row(r.name, this.seg(opts, c.ch[pr][r.role], v => { c.ch[pr][r.role] = v; this.changed(); })));
+    }
+    const opt = (label, key, list) => p.append(this.row(t(label), this.sel(list, c[key], v => { c[key] = v; this.changed(); })));
+    const inv = (label, list) => p.append(this.row(t(label), this.seg(list, c.invert[pr], v => { c.invert[pr] = v; this.changed(); })));
+    if (pr === P.Uart || pr === P.Lin) {
+      if (pr === P.Uart) {
+        opt('Baud', 'uartBaud', T.uartRates.map((x, i) => i ? x : t('Auto')));
+        opt('Bits', 'uartBits', T.uartBits);
+        opt('Parity', 'uartParity', [t('None'), t('Even'), t('Odd')]);
+        opt('Stop', 'uartStop', ['1', '2']);
+      } else opt('Baud', 'linBaud', T.uartRates.map((x, i) => i ? x : t('Auto')));
+      inv('Polarity', [t('Normal'), t('Inverted')]);
+    }
+    if (pr === P.Spi) {
+      opt('Mode', 'spiMode', ['0', '1', '2', '3']);
+      opt('Bits', 'spiBits', T.spiBits);
+      opt('Order', 'spiOrder', [t('MSB first'), t('LSB first')]);
+      inv('CS', [t('Active low'), t('Active high')]);
+    }
+    if (pr === P.Can) { opt('Rate', 'canRate', T.canRates.map((x, i) => i ? x : t('Auto'))); inv('Polarity', [t('Normal'), t('Inverted')]); }
+    if (pr === P.Ws2812) opt('Colors', 'wsOrder', ['GRB', 'RGB']);
+    if (pr === P.Nec || pr === P.OneWire || pr === P.I2c || pr === P.Ps2) inv('Polarity', [t('Normal'), t('Inverted')]);
+    if (pr === P.Pulse) inv('Pulse', [t('High'), t('Low')]);
+    if (pr === P.Counter) opt('Edge', 'cntEdge', [t('Rising'), t('Falling'), t('Both')]);
+    if (pr === P.Encoder) {
+      opt('Resolution', 'quadRes', ['x4', 'x2', 'x1']);
+      opt('Direction', 'quadDir', [t('Normal'), t('Reverse')]);
+      inv('Z', [t('Active high'), t('Active low')]);
+    }
+    if (pr === P.Usb) opt('Speed', 'usbSpeed', T.usbSpeeds.map((x, i) => i ? x : t('Auto')));
+    if ([P.Uart, P.Lin, P.I2c, P.Spi, P.Can, P.Ps2, P.OneWire, P.Usb].includes(pr)) opt('Format', 'format', ['Hex', 'Dec', 'ASCII']);
+    p.append(this.row(t('Summary'), this.liveSpan('dsum', () => this.decSummary())));
+    p.append(h('div', { class: 'rowbtn' },
+      this.check(t('List'), S.decList, v => { S.decList = v; this.changed(); }),
+      this.btn(t('Copy text'), () => this.copyDecoded()),
+      this.btn(t('Save CSV'), () => this.saveDecoded())));
+    if (S.decList) {
+      const box = h('div', { class: 'declist' });
+      p.append(this.liveEl('dlist', box, e => this.fillDecList(e)));
+    }
+  },
+
+  panel_math(p) {
+    const S = Scope.S, M = S.math;
+    p.append(this.row(t('Operation'), this.sel(DS.ops.map((x, i) => i ? x : t('Off')), M.op, v => { M.op = v; this.changed(); })));
+    if (!M.op) { p.append(h('p', { class: 'hint' }, t('The math of the device: A, B, C from CH1, CH2, R1..R4 or the constant K; F(A) is the FIR filter of A.'))); return; }
+    ['A', 'B', 'C'].forEach((n, k) => {
+      const ops = DS.operands.slice();
+      p.append(this.row(n, this.sel(ops, M['abc'[k]], v => { M['abc'[k]] = v; this.changed(); }, { disabled: !DS.uses(M.op, k) })));
+    });
+    p.append(this.row('K', this.num(M.k, v => { M.k = v; this.changed(); }, { step: 0.01 }), 'V'));
+    p.append(this.row(t('V/div'), this.sel(DS.rangeNames, M.range, v => { M.range = v; this.changed(); })));
+    p.append(this.row(t('Position'), this.slider(0, 255, M.pos, v => { M.pos = v; this.refresh(true); }, () => this.changed(false))));
+    p.append(this.row('', this.check(t('Show'), M.on, v => { M.on = v; this.changed(); })));
+    if (M.op >= 12) {
+      p.append(this.section(t('FIR filter F(A)')));
+      const fir = DS.parseFir(M.firText || '');
+      p.append(this.row(t('Taps'), h('span', { class: fir ? 'live' : 'err' }, fir ? String(fir.length) : t('invalid file'))));
+      const ta = h('textarea', { rows: 9, spellcheck: false }, M.firText || '');
+      p.append(ta);
+      p.append(h('div', { class: 'rowbtn' },
+        this.btn(t('Apply'), () => { M.firText = ta.value; this.changed(); }, 'primary'),
+        this.fileBtn(t('Open FILTER.TXT'), '.txt', text => { M.firText = text; this.changed(); }),
+        this.btn(t('Save FILTER.TXT'), () => this.download('FILTER.TXT', ta.value, 'text/plain')),
+        this.btn(t('Sample'), () => { M.firText = DS.firSample; this.changed(); })));
+      p.append(h('p', { class: 'hint' }, t('The file format of the device: the number of taps, then the coefficients (the first to the newest sample); # starts a comment.')));
+    }
+  },
+
+  panel_refs(p) {
+    const S = Scope.S;
+    p.append(this.row(t('Store from'), this.seg([[0, 'CH1'], [1, 'CH2'], [4, t('Math')]], S.refSrc, v => { S.refSrc = v; this.changed(); })));
+    for (let r = 0; r < 4; r++) {
+      const R = Scope.refs[r];
+      p.append(h('div', { class: 'chhead', style: '--c:' + View.refColors[r] }, 'R' + (r + 1),
+        R ? h('small', null, (R.src < 2 ? 'CH' + (R.src + 1) : 'M') + ' · ' + DS.tdivText(DS.timebases[R.tb]) + '/div · ' + new Date(R.time).toLocaleTimeString()) : h('small', null, t('empty'))));
+      p.append(h('div', { class: 'rowbtn' },
+        this.btn(t('Store'), () => this.storeRef(r), 'primary'),
+        R ? this.check(t('Show'), S.refOn[r], v => { S.refOn[r] = v; this.changed(); }) : null,
+        R ? this.btn(t('Clear'), () => { Scope.refs[r] = null; Scope.saveRefs(); this.changed(); }) : null,
+        R ? this.btn('CSV', () => this.saveRef(r)) : null,
+        this.fileBtn(t('Open'), '.csv,.txt', text => this.loadRef(r, text))));
+    }
+    p.append(h('p', { class: 'hint' }, t('References are kept in this browser; math can use them as operands (sample by sample).')));
+  },
+
+  panel_mask(p) {
+    const S = Scope.S, K = S.mask, m = Scope.mask;
+    p.append(this.row(t('Source'), this.seg([[0, 'CH1'], [1, 'CH2']], K.src, v => { K.src = v; Scope.mask = null; this.changed(); })));
+    p.append(h('div', { class: 'rowbtn' },
+      this.btn(t('Reset'), () => this.maskReset(), 'primary'),
+      this.btn(K.collect ? t('Stop collecting') : t('Collect'), () => { K.collect = !K.collect; if (K.collect && !Scope.mask) this.maskReset(); this.changed(); }, K.collect ? 'on' : '')));
+    p.append(this.row(t('Step'), this.seg([[1, '1'], [2, '2'], [4, '4'], [8, '8']], K.step, v => { K.step = v; this.changed(); })));
+    p.append(this.row(t('Expand'), this.btn('+', () => this.maskOp(m => DS.maskExpand(m, K.step)), 'small'),
+      this.btn('−', () => this.maskOp(m => DS.maskExpand(m, -K.step)), 'small')));
+    p.append(this.row(t('Blur'), this.btn('+', () => this.maskOp(m => { for (let i = 0; i < K.step; i++) DS.maskBlur(m, 1); }), 'small'),
+      this.btn('−', () => this.maskOp(m => { for (let i = 0; i < K.step; i++) DS.maskBlur(m, -1); }), 'small')));
+    p.append(this.row(t('Test'), this.seg([[false, t('Off')], [true, t('On')]], K.test, v => { K.test = v; this.changed(); })));
+    p.append(this.row(t('On fail'), this.sel([t('Count'), t('Beep'), t('Stop'), t('Beep + stop')], K.action, v => { K.action = v; this.changed(); })));
+    p.append(this.row('', this.check(t('Show'), K.show, v => { K.show = v; this.changed(); })));
+    p.append(this.row(t('Passed'), this.liveSpan('mpass', () => m ? String(m.passed) : '—')));
+    p.append(this.row(t('Failed'), this.liveSpan('mfail', () => m ? String(m.failed) + (m.passed + m.failed ? ' (' + (m.failed / (m.passed + m.failed) * 100).toFixed(1) + ' %)' : '') : '—')));
+    p.append(this.row(t('Last fail'), this.liveSpan('mlast', () => {
+      if (!m || m.lastFail < 0) return '—';
+      const f = Scope.frame, tr = f && f.trigAt >= 0 ? f.trigAt : 0;
+      return DS.si((m.lastFail - tr) / (f ? f.fs : Scope.fs()), 's');
+    })));
+    p.append(h('div', { class: 'rowbtn' },
+      this.btn(t('Clear counters'), () => { if (Scope.mask) { Scope.mask.passed = Scope.mask.failed = 0; Scope.mask.lastFail = -1; View.maskFail = -1; } this.refresh(); this.updateLive(); }),
+      m ? this.btn(t('Save'), () => this.download('mask.json', JSON.stringify({ src: K.src, lo: Array.from(m.lo), hi: Array.from(m.hi) }), 'application/json')) : null,
+      this.fileBtn(t('Open'), '.json', text => {
+        const o = JSON.parse(text);
+        Scope.mask = { lo: Float32Array.from(o.lo), hi: Float32Array.from(o.hi), n: o.lo.length, passed: 0, failed: 0, lastFail: -1 };
+        K.src = o.src || 0; this.changed();
+      })));
+    p.append(h('p', { class: 'hint' }, t('Reset takes the envelope from the last capture, Collect widens it with every capture, Expand and Blur widen it in volts and in time. The test runs on the whole buffer of every capture with a trigger.')));
+  },
+
+  panel_fft(p) {
+    const S = Scope.S, F = S.fft;
+    p.append(this.row('FFT', this.seg([[false, t('Off')], [true, t('On')]], F.on, v => { F.on = v; this.changed(); })));
+    p.append(this.row(t('Source'), this.seg([[0, 'CH1'], [1, 'CH2'], [4, t('Math')]], F.src, v => { F.src = v; this.changed(); })));
+    p.append(this.row(t('Window'), this.sel(DS.windows.map(w => [w, t(w)]), F.win, v => { F.win = v; this.changed(); })));
+    p.append(this.row(t('Area'), this.seg([['screen', t('Screen')], ['buffer', t('Buffer')]], F.area, v => { F.area = v; this.changed(); })));
+    p.append(this.row(t('Range'), this.seg([[40, '40'], [60, '60'], [80, '80'], [100, '100'], [120, '120']], F.range, v => { F.range = v; this.changed(); }), 'dB'));
+    p.append(this.row('', this.check(t('Harmonics'), F.harm, v => { F.harm = v; this.changed(); })));
+    const pre = h('pre', { class: 'readout' });
+    p.append(this.liveEl('fft', pre, e => { e.textContent = this.fftText(); }));
+  },
+
+  panel_setup(p) {
+    const S = Scope.S;
+    p.append(this.row(t('Language'), this.seg([['uk', 'Українська'], ['en', 'English']], S.lang, v => { S.lang = v; I18n.lang = v; Scope.save(); this.renderAll(); })));
+    p.append(this.section(t('Files')));
+    p.append(h('div', { class: 'rowbtn' },
+      this.btn(t('Save CSV'), () => this.saveCsv(), 'primary'),
+      this.btn(t('Save PNG'), () => this.savePng()),
+      this.btn(t('Export settings'), () => this.download('ds203web.json', JSON.stringify(S, null, 1), 'application/json')),
+      this.fileBtn(t('Import settings'), '.json', text => {
+        Object.assign(S, JSON.parse(text)); Scope.save(); I18n.lang = S.lang;
+        if (Scope.link) Scope.applyAll();
+        this.renderAll();
+      })));
+    p.append(this.section(t('Calibration')));
+    for (let k = 0; k < 2; k++) {
+      const c = S.ch[k];
+      p.append(this.row('CH' + (k + 1) + ' ' + t('zero'),
+        this.btn(t('Auto zero'), () => this.autoZero(k)),
+        this.liveSpan('z' + k, () => DS.cal.trim[k][c.range].toFixed(1) + ' @' + DS.rangeNames[c.range])));
+      p.append(this.row('CH' + (k + 1) + ' ' + t('gain'),
+        this.num(DS.cal.scale[k][c.range], v => { DS.cal.scale[k][c.range] = v; this.changed(); }, { step: 0.001 })));
+    }
+    p.append(h('p', { class: 'hint' }, t('Auto zero: ground the input (or DC coupling without a signal), the mean of the buffer becomes the zero of this V/div. Gain: the correction of the volts of this V/div (v3 values by default).')));
+    p.append(h('div', { class: 'rowbtn' },
+      this.btn(t('Reset calibration'), () => { localStorage.removeItem('ds203web4cal'); location.reload(); }),
+      this.btn(t('Reset settings'), () => { localStorage.removeItem('ds203web4'); location.reload(); })));
+    p.append(this.section(t('Link')));
+    p.append(this.row(t('Captures/s'), this.liveSpan('fps', () => Scope.stats.fps.toFixed(1))));
+    p.append(this.row(t('Received'), this.liveSpan('bytes', () => DS.si(Scope.stats.bytes, 'B'))));
+    p.append(h('p', { class: 'hint' }, t('Keys: Space run/stop, S single, 1-4 channels, ←/→ move, +/− zoom, Ctrl+←/→ time base.')));
+  },
+
+  fileBtn(text, accept, on) {
+    const inp = h('input', { type: 'file', accept, style: 'display:none', onchange: e => {
+      const f = e.target.files[0];
+      if (f) f.text().then(on).catch(err => alert(err.message));
+    } });
+    return h('span', null, inp, this.btn(text, () => inp.click()));
+  },
+
+  download(name, data, type) {
+    const a = h('a', { href: URL.createObjectURL(new Blob([data], { type })), download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  },
+
+  stamp() { const d = new Date(), z = x => String(x).padStart(2, '0'); return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()); },
+
+  // ------------------------------------------------------------ processing
+  source(k, f) {
+    f = f || Scope.frame;
+    if (!f) return null;
+    if (k < 2) return f.w.v[k];
+    if (k < 4) return f.w.d[k - 2];
+    return View.mathV;
+  },
+
+  process(f) {
+    const S = Scope.S;
+    // math
+    if (S.math.op) {
+      const M = S.math;
+      const fir = M.op >= 12 ? DS.parseFir(M.firText || '') : null;
+      const src = k => {
+        const o = M['abc'[k]];
+        if (o < 2) return f.w.v[o];
+        if (o < 6) { const R = Scope.refs[o - 2]; return R ? R.v : null; }
+        return M.k;
+      };
+      View.mathV = DS.math(M.op, src, f.n, M.k, fir);
+    } else View.mathV = null;
+    // decoder
+    if (S.dec && S.dec.protocol && Decoder.ready) {
+      try { View.dec = Decoder.run(S.dec, f.data, f.n, f.fs); } catch (e) { console.log(e); View.dec = null; }
+    } else View.dec = null;
+    // FFT
+    if (S.fft.on) {
+      const a = this.source(S.fft.src, f);
+      let b = 0, e = f.n;
+      if (S.fft.area === 'screen' && View.L) { b = Math.max(0, Math.floor(View.L.start)); e = Math.min(f.n, Math.ceil(View.L.start + View.L.span)); }
+      if (a) {
+        let arr = a;
+        if (S.fft.src === 4) { arr = new Float32Array(a.length); for (let i = 0; i < a.length; i++) arr[i] = isFinite(a[i]) ? a[i] : 0; }
+        const sp = DS.spectrum(arr, b, e, f.fs, S.fft.win);
+        View.fft = sp ? { sp, h: DS.harmonics(sp), fmax: f.fs / 2 } : null;
+      } else View.fft = null;
+    } else View.fft = null;
+  },
+
+  // a new capture
+  onFrame(f) {
+    const S = Scope.S;
+    this.process(f);
+    // mask
+    const K = S.mask, m = Scope.mask;
+    if (m) {
+      const y = f.w.y[K.src];
+      if (K.collect) DS.maskCollect(m, y, f.n);
+      else if (K.test && f.trigAt >= 0 && !f.forced) {
+        const fail = DS.maskTest(m, y, f.n, 0, f.n);
+        if (fail < 0) m.passed++;
+        else {
+          m.failed++; m.lastFail = fail; View.maskFail = fail;
+          if (K.action === 1 || K.action === 3) this.beep();
+          if (K.action >= 2) { Scope.state = 'stop'; this.renderHeader(); }
+        }
+      }
+    }
+    this.refresh();
+  },
+
+  maskReset() {
+    const f = Scope.frame;
+    if (!f) { this.setStatus(t('No capture yet'), 'err'); return; }
+    Scope.mask = DS.maskReset(f.w.y[Scope.S.mask.src], f.n);
+    View.maskFail = -1;
+    this.changed();
+  },
+  maskOp(fn) {
+    if (!Scope.mask) this.maskReset();
+    if (!Scope.mask) return;
+    fn(Scope.mask);
+    this.refresh();
+  },
+
+  beep() {
+    try {
+      const ac = this.ac || (this.ac = new AudioContext());
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 2000; g.gain.value = 0.1;
+      o.connect(g); g.connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + 0.06);
+    } catch (e) {}
+  },
+
+  refresh(fast) {
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      if (fast && Scope.frame && (Scope.S.fft.on && Scope.S.fft.area === 'screen')) this.process(Scope.frame);
+      View.paint();
+      this.updateLive();
+      this.renderMeasBar();
+    });
+  },
+
+  updateLive() { for (const k in this.live) try { this.live[k](); } catch (e) { console.log(e); } },
+
+  measRange(f) {
+    if (Scope.S.measArea === 'buffer' || !View.L) return [0, f.n];
+    return [Math.max(0, Math.floor(View.L.start)), Math.min(f.n, Math.ceil(View.L.start + View.L.span))];
+  },
+  measValue(m) {
+    const f = Scope.frame;
+    if (!f) return null;
+    const a = this.source(m.src, f);
+    if (!a) return null;
+    const [b, e] = this.measRange(f);
+    const other = m.src === 0 ? f.w.v[1] : m.src === 1 ? f.w.v[0] : null;
+    return DS.measure(m.type, a, b, e, f.fs, other);
+  },
+  measText(m) {
+    const v = this.measValue(m);
+    let unit = DS.measUnit(m.type);
+    if (m.src === 2 || m.src === 3) if (unit === 'V') return '—';
+    return DS.si(v, unit);
+  },
+
+  renderMeasBar() {
+    const bar = document.getElementById('measbar');
+    const S = Scope.S;
+    const items = S.meas.map(m => {
+      const col = m.src < 4 ? View.colors[m.src] : View.mathColor;
+      return h('span', { class: 'mi', style: '--c:' + col }, h('b', null, this.srcNames(true)[m.src]), ' ', t('m:' + m.type), ' ', h('i', null, this.measText(m)));
+    });
+    if (View.dec) items.push(h('span', { class: 'mi', style: '--c:#4fc3f7' }, h('b', null, this.decTexts.protocols[S.dec.protocol]), ' ', h('i', null, this.decSummary())));
+    if (Scope.mask && S.mask.test) items.push(h('span', { class: 'mi', style: '--c:' + (View.maskFail >= 0 ? '#ff5252' : '#7ee081') },
+      h('b', null, t('Mask')), ' ', h('i', null, Scope.mask.passed + ' / ' + Scope.mask.failed)));
+    if (View.fft && View.fft.h) items.push(h('span', { class: 'mi', style: '--c:#fff' }, h('b', null, 'FFT'), ' ',
+      h('i', null, DS.si(View.fft.h.f1, 'Hz') + '  THD ' + View.fft.h.thd.toFixed(2) + ' %')));
+    if (Scope.frame) items.push(h('span', { class: 'mi dim' }, DS.si(Scope.frame.fs, 'S/s') + ' · ' + Scope.stats.fps.toFixed(1) + ' ' + t('captures/s')));
+    bar.replaceChildren(...items);
+  },
+
+  decSummary() {
+    const d = View.dec;
+    if (!d) return '—';
+    const P = Decoder.P, pr = Scope.S.dec.protocol;
+    const parts = [];
+    if (pr === P.Pulse && d.pulse) parts.push(DS.si(d.pulse.freq, 'Hz'), (d.pulse.duty * 100).toFixed(1) + ' %', DS.si(d.pulse.width, 's'));
+    else if (pr === P.Counter) parts.push(d.edges + ' ' + t('edges'));
+    else if (pr === P.Encoder && d.quad) {
+      const q = d.quad;
+      parts.push((q.steps >= 0 ? '+' : '') + q.steps + ' ' + t('steps'), q.z + ' Z');
+      if (q.rate) parts.push(DS.si(q.rate, '/s'));
+      if (q.havePerRev) parts.push(q.perRev + ' ' + t('per rev.'));
+    } else parts.push(d.items.filter(a => a.type !== Decoder.T.Warning).length + ' ' + t('items'));
+    if (d.rate) parts.push(d.rate + ' Bd');
+    if (d.overflow) parts.push(t('overflow'));
+    return parts.join(' · ');
+  },
+
+  fillDecList(box) {
+    const d = View.dec, f = Scope.frame;
+    if (!d || !f) { box.textContent = ''; return; }
+    const key = f.time + ':' + d.items.length;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    const tr = f.trigAt >= 0 ? f.trigAt : 0;
+    const rows = d.items.map(a => h('div', { class: 'di' + (a.flags & Decoder.F.Error ? ' e' : ''), style: '--c:' + View.bandColor(a),
+      onclick: () => { Scope.S.view.center = (a.begin + a.end) / 2; this.refresh(true); } },
+      h('span', { class: 't' }, DS.si((a.begin - tr) / f.fs, 's')), h('span', null, a.long)));
+    box.replaceChildren(...rows);
+  },
+
+  decodedRows() {
+    const d = View.dec, f = Scope.frame;
+    if (!d || !f) return [];
+    const tr = f.trigAt >= 0 ? f.trigAt : 0;
+    return d.items.map(a => [((a.begin - tr) / f.fs).toExponential(6), ((a.end - tr) / f.fs).toExponential(6), a.long]);
+  },
+  copyDecoded() {
+    navigator.clipboard.writeText(this.decodedRows().map(r => r[2]).join('\n')).catch(() => 0);
+  },
+  saveDecoded() {
+    const rows = this.decodedRows().map(r => r[0] + ';' + r[1] + ';"' + r[2].replace(/"/g, '""') + '"');
+    this.download('decode-' + this.stamp() + '.csv', 'begin_s;end_s;text\n' + rows.join('\n') + '\n', 'text/csv');
+  },
+
+  fftText() {
+    const F = View.fft;
+    if (!Scope.S.fft.on) return t('FFT is off');
+    if (!F || !F.h) return '—';
+    const H = F.h;
+    const lines = [
+      t('Fundamental') + ' ' + DS.si(H.f1, 'Hz'),
+      t('Amplitude') + ' ' + DS.si(H.a1, 'V') + ' (' + H.dbv.toFixed(1) + ' dBV)',
+      'THD ' + H.thd.toFixed(2) + ' %',
+      t('Bin') + ' ' + DS.si(F.sp.df, 'Hz') + ', ' + F.sp.n + ' / ' + F.sp.N + ' ' + t('samples'),
+      '',
+    ];
+    for (const x of H.list) lines.push('H' + x.h + '  ' + DS.si(x.f, 'Hz').padEnd(12) + (x.dbc.toFixed(1) + ' dBc').padStart(11));
+    return lines.join('\n');
+  },
+
+  storeRef(r) {
+    const f = Scope.frame, S = Scope.S;
+    if (!f) { this.setStatus(t('No capture yet'), 'err'); return; }
+    const src = S.refSrc;
+    let v, vdiv, pos;
+    if (src < 2) { v = Float32Array.from(f.w.v[src]); vdiv = DS.ranges[S.ch[src].range] * (S.ch[src].probe || 1); pos = S.ch[src].pos; }
+    else { if (!View.mathV) { this.setStatus(t('Math is off'), 'err'); return; } v = Float32Array.from(View.mathV); vdiv = DS.ranges[S.math.range]; pos = S.math.pos; }
+    Scope.refs[r] = { v, vdiv, pos, src, fs: f.fs, tb: f.tb, time: Date.now() };
+    S.refOn[r] = true;
+    Scope.saveRefs();
+    this.changed();
+  },
+  saveRef(r) {
+    const R = Scope.refs[r];
+    const lines = ['# R' + (r + 1) + ' fs=' + R.fs + ' vdiv=' + R.vdiv + ' pos=' + R.pos + ' tb=' + R.tb, 't_s;v'];
+    for (let i = 0; i < R.v.length; i++) lines.push((i / R.fs).toExponential(6) + ';' + (isFinite(R.v[i]) ? R.v[i].toFixed(4) : ''));
+    this.download('R' + (r + 1) + '-' + this.stamp() + '.csv', lines.join('\n') + '\n', 'text/csv');
+  },
+  loadRef(r, text) {
+    const S = Scope.S, v = [];
+    let fs = Scope.fs(), vdiv = 1, pos = 128, tb = S.tb, col = 1;
+    for (const line of text.split(/\r?\n/)) {
+      if (line[0] === '#') {
+        const m = /fs=([\d.e+-]+).*vdiv=([\d.e+-]+).*pos=([\d.]+).*tb=(\d+)/.exec(line);
+        if (m) { fs = +m[1]; vdiv = +m[2]; pos = +m[3]; tb = +m[4]; }
+        continue;
+      }
+      const c = line.split(/[;,\t]/);
+      if (c.length < 2 || isNaN(parseFloat(c[col]))) continue;
+      v.push(parseFloat(c[col]));
+    }
+    if (!v.length) { this.setStatus(t('No values in the file'), 'err'); return; }
+    Scope.refs[r] = { v: Float32Array.from(v), vdiv, pos, src: 0, fs, tb, time: Date.now() };
+    S.refOn[r] = true;
+    Scope.saveRefs();
+    this.changed();
+  },
+
+  saveCsv() {
+    const f = Scope.frame;
+    if (!f) { this.setStatus(t('No capture yet'), 'err'); return; }
+    const tr = f.trigAt >= 0 ? f.trigAt : 0;
+    const head = ['t_s', 'CH1_V', 'CH2_V', 'CH3', 'CH4'];
+    if (View.mathV) head.push('Math_V');
+    const lines = ['# DS203 WebUSB ' + new Date(f.time).toISOString() + ' fs=' + f.fs + ' tdiv=' + DS.timebases[f.tb], head.join(';')];
+    for (let i = 0; i < f.n; i++) {
+      const r = [((i - tr) / f.fs).toExponential(6), f.w.v[0][i].toFixed(4), f.w.v[1][i].toFixed(4), f.w.d[0][i], f.w.d[1][i]];
+      if (View.mathV) r.push(isFinite(View.mathV[i]) ? View.mathV[i].toFixed(4) : '');
+      lines.push(r.join(';'));
+    }
+    this.download('ds203-' + this.stamp() + '.csv', lines.join('\n') + '\n', 'text/csv');
+  },
+  savePng() {
+    View.cv.toBlob(b => {
+      const a = h('a', { href: URL.createObjectURL(b), download: 'ds203-' + this.stamp() + '.png' });
+      document.body.append(a); a.click(); a.remove();
+    });
+  },
+
+  autoZero(k) {
+    const f = Scope.frame, S = Scope.S;
+    if (!f) { this.setStatus(t('No capture yet'), 'err'); return; }
+    const c = S.ch[k];
+    let s = 0;
+    for (let i = 0; i < f.n; i++) s += f.data[i * 3 + k];
+    const mean = s / f.n;
+    // the raw value that shows as the position: pos + trim
+    DS.cal.trim[k][c.range] = mean - c.pos;
+    this.changed();
+  },
+};
+
+// volts of a screen value of a channel (the trigger level readout)
+View.cursorVoltsOf = (k, y) => {
+  const c = Scope.S.ch[k];
+  return (y - c.pos) / DS.Div * DS.ranges[c.range] * (c.probe || 1);
+};
+
+window.addEventListener('load', () => App.init());
