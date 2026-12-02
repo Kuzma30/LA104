@@ -56,6 +56,24 @@ int main(void)
   BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+2, RGB565(000000), RGBTRANS, "Info");
   BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+30, RGB565(000000), RGBTRANS, "Connect the device to computer");
 
+#if defined(DS203)
+  // LA104 fork: the computer knows the device as the disk of the OS (it was
+  // connected before this program started) and never asks for the WebUSB
+  // descriptors. D+ (PA12) driven low for 100 ms: the computer sees a
+  // disconnect and enumerates the device again, now as the WebUSB device
+  // 1209:db42 (unplugging the cable did the same)
+  {
+    volatile uint32_t* crh = (volatile uint32_t*)0x40010804;   // GPIOA CRH
+    volatile uint32_t* brr = (volatile uint32_t*)0x40010814;   // GPIOA BRR
+    volatile uint32_t* cntr = (volatile uint32_t*)0x40005C40;  // USB CNTR
+    *cntr = 0x0003;                       // reset, power down: no answers
+    uint32_t old = *crh;
+    *brr = 1 << 12;
+    *crh = (old & ~(0xfu << 16)) | (0x3u << 16);   // PA12 output push-pull, low
+    BIOS::SYS::DelayMs(100);
+    *crh = old;
+  }
+#endif
   BIOS::OS::TInterruptHandler isrOld = BIOS::OS::GetInterruptVector(BIOS::OS::IUSB_LP_CAN_RX0_IRQ);
   BIOS::OS::SetInterruptVector(BIOS::OS::IUSB_LP_CAN_RX0_IRQ, []() {});
   _usbd_dev = usb_setup();
