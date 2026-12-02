@@ -28,7 +28,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .mi.dim { border: 0; color: var(--dim); margin-left: auto; }
 aside { width: 330px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg2); min-height: 0; }
 #tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); flex: none; }
-#tabs button { flex: 1 0 auto; padding: 4px 6px; font-size: 12px; }
+#tabs button { flex: 1 0 auto; padding: 3px 4px; font-size: 11.5px; }
 #panel { flex: 1; overflow-y: auto; padding: 8px 10px 14px; min-height: 0; }
 button { background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 10px; font: inherit; cursor: pointer; }
 button:hover { border-color: #3b4b5c; }
@@ -77,3 +77,7 @@ pre.readout { background: var(--bg); border: 1px solid var(--line); border-radiu
 }
 .tb .peak { color: #ff9f43; font-weight: 600; }
 .live.small { font-size: 12px; color: var(--dim); }
+canvas.genprev, canvas.genedit { width: 100%; display: block; border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; }
+canvas.genedit { cursor: crosshair; touch-action: none; }
+input.wide { width: 120px; }
+small.dim { color: var(--dim); }

@@ -6,8 +6,8 @@ global.performance = { now: () => Date.now() };
 global.localStorage = { getItem: () => null, setItem: () => 0 };
 global.navigator = { language: 'en', userAgent: 'node' };
 global.t = s => s;
-for (const f of ['js/usb.js', 'js/dsp.js', 'js/scope.js'])
-  vm.runInThisContext(fs.readFileSync(f, 'utf8').replace(/^const (\w+) =/m, 'global.$1 =').replace(/^class (\w+)/m, 'global.$1 = class $1'));
+for (const f of ['js/usb.js', 'js/dsp.js', 'js/gen.js', 'js/scope.js'])
+  vm.runInThisContext(fs.readFileSync(f, 'utf8').replace(/^const (\w+) =/mg, 'global.$1 =').replace(/^class (\w+)/mg, 'global.$1 = class $1'));
 
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
@@ -38,6 +38,8 @@ class FakeDev {
       } else if (/OSC::Ready/.test(cmd)) text('{ret:' + (this.ready++ % 3 === 2 ? 1 : 0) + '}');
       else if (/MEM::GetBufferPtr/.test(cmd)) text('{ret:536871000}');
       else if (/OSC::SetPeak/.test(cmd)) text('{ret:1}');
+      else if (/GEN::Am/.test(cmd)) text('{ret:536880000}');
+      else if (/MEM::Read32/.test(cmd)) text('{ret:3}');
       else text('{ret:0}');
     }, 1);
     return { status: 'ok' };
@@ -88,6 +90,50 @@ class FakeDev {
     ok(/ConfigureTimebase\(1e-3\);.*ConfigureTrigger\([^)]*\);.*OSC::SetPeak\(1200,2,30\); OSC::Restart\(\);/.test(pc) && Scope.peakNow,
        mode + ' peak setup ' + dev.log.slice(0, 5).join(' '));
     ok(/Transfer\(0,4094\)/.test(pc), mode + ' peak transfer');
+  }
+  // the generator: sine 1 kHz, then software AM (GEN::Am), then a sweep tick
+  {
+    const link = new UsbLink();
+    const dev = new FakeDev('split');
+    link.device = dev; link.readLoop();
+    GenDev.mirror = null;
+    const g = Object.assign(Gen.defaults(), { on: true, wave: 1, freq: 1000 });
+    await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
+    const L = dev.log;
+    const writes = L.filter(c => c.startsWith('MEM::Write(')).length;
+    ok(writes === Math.ceil(1000 / 18), 'wave writes ' + writes);
+    ok(L.every(c => c.length < 64), 'generator commands fit a packet');
+    const tail = L.slice(writes).join(' ');
+    ok(tail === 'GEN::SetMode(1,0,0); GEN::SetMode(2,536892104,500); MEM::Mask32(0x40010800,0xf0000,0x0); ' +
+       'MEM::Mask32(0x40007400,0x1fff,0x3); MEM::Write32(0x40001400,0x85); GEN::SetFrequency(500000); ' +
+       'MEM::Write32(0x4000142c,0x8f); MEM::Write32(0x40001428,0x0); MEM::Write32(0x40001414,0x1);', 'sine sequence ' + tail);
+    // the same again: nothing to write
+    dev.log = [];
+    await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
+    ok(!dev.log.some(c => c.startsWith('MEM::Write(')), 'unchanged buffer not written');
+    dev.log = [];
+    Object.assign(g, { mod: 1, modRate: 1 });
+    await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
+    ok(dev.log.some(c => /^GEN::Am\(65536,2048,\d+\);$/.test(c)) && dev.log.some(c => /^GEN::SetMode\(2,536880000,/.test(c)), 'software AM ' + dev.log.filter(c => c.startsWith('GEN')).join(' '));
+    dev.log = [];
+    GenDev.last -= 100;
+    await GenDev.tick(link, g);
+    ok(dev.log.length === 1 && /^GEN::Am\(\d+,2048,\d+\);$/.test(dev.log[0]), 'AM tick ' + dev.log);
+    dev.log = [];
+    Object.assign(g, { mod: 3, sweepFrom: 100, sweepTo: 1000 });
+    await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
+    dev.log = []; GenDev.last -= 500;
+    await GenDev.tick(link, g);
+    ok(dev.log.length === 2 && /0x4000142c/.test(dev.log[0]) && /0x40001428/.test(dev.log[1]), 'sweep tick ' + dev.log);
+    // noise: the DAC hardware wave after the buffer
+    dev.log = [];
+    Object.assign(g, { mod: 0, wave: 7 });
+    await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
+    ok(/MEM::Read32\(0x40007400\).*MEM::Mask32\(0x40020444,0x1,0x0\).*MEM::Write32\(0x40007408,/.test(dev.log.join(' ')) && GenDev.hwActive, 'noise ' + dev.log.slice(-8).join(' '));
+    dev.log = [];
+    Object.assign(g, { wave: 5 });
+    await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
+    ok(/MEM::Mask32\(0x40007400,0x1fff,0x3\); MEM::Write32\(0x40001404,0x3\); GEN::SetMode\(1,0,0\);.*GEN::SetDuty\(50\);.*0x4000082c/.test(dev.log.join(' ')) && !GenDev.hwActive, 'square after noise ' + dev.log.join(' '));
   }
   console.log(fails ? fails + ' failed' : 'all ok');
   process.exit(fails ? 1 : 0);

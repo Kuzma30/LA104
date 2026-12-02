@@ -26,8 +26,8 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
   panel has the settings (only it scrolls when the window is low).
 - CH1, CH2 (analog) and CH3, CH4 (digital, from the bits of every sample), each
   can be hidden (the buttons in the header, keys 1-4).
-- The screen of the DS203 shows the settings and a preview of the capture with
-  the four channels while the page is connected.
+- The screen of the DS203 shows the settings of the page and the number of
+  captures while the page is connected (the signal is on the computer).
 - Buffer **Full** (4050 samples) or **Peak**: the peak detection of FPGA 2.68
   (5 us/div and slower, as gabmini Buf:Peak): the ADC runs at up to 36 MS/s,
   every sample is the minimum and maximum of the fast samples, CH1 / CH2 are
@@ -51,6 +51,15 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
 - Mask test: Reset, Collect, Expand, Blur, pass / fail counters, beep / stop.
 - FFT (Hann, rectangle, Blackman, flat top) with the fundamental, H2..H9 in dBc
   and THD.
+- Generator (Wave Out) as on the device (`js/gen.js` is gabmini
+  CoreGenerator, tested against it): DC, sine HQ / LQ, triangle, sawtooth,
+  square (duty), cardiac, noise and triangle of the DAC hardware, a custom wave
+  (drawn, from a wave, from a period of CH1, CSV); amplitude, offset, the
+  timer plan with DDS; AM / FM exact in the buffer, slower AM / FM and the
+  sweep (linear / log) by the page (about 25 steps/s, AM with `GEN::Am` of the
+  new webusb.elf); the PID regulator (CH1 measured, Wave Out a DC level) with
+  a simulation. Off = DC 0 V; the page does not touch Wave Out before the
+  output is switched on.
 - CSV of the capture, PNG of the plot, settings export, zero and gain
   calibration, Ukrainian and English.
 
@@ -58,4 +67,5 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
 
     index.html, css/, js/        the page
     decoder.wasm                 wasm/build.sh (clang, wasm-ld, no libc)
-    test/                        node test/test_dsp.js, test_decoder.js, test_usb.js
+    test/                        node test/test_dsp.js, test_decoder.js, test_usb.js, test_gen.js
+                                 (gen_ref.txt: CoreGenerator.cpp on the PC, gen_ref/)

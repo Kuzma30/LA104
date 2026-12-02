@@ -18,7 +18,7 @@ function h(tag, attrs, ...kids) {
 const App = {
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
-    ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['setup', 'Setup'],
+    ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
   ],
   live: {},           // updated in place: id -> function
   dirty: false,
@@ -38,6 +38,10 @@ const App = {
     Scope.onFrame = f => this.onFrame(f);
     Scope.onStatus = (text, kind) => this.setStatus(text, kind);
     Scope.onState = () => this.renderHeader();
+    Scope.onConnect = () => { GenDev.mirror = null; GenDev.hwActive = false; GenDev.r = null; if (Scope.S.gen.on) this.genApply(); };
+    this.genPreview();
+    setInterval(() => this.genTick(), 40);
+    this.pidTimer();
     this.renderAll();
     window.addEventListener('keydown', e => this.key(e));
     if (!UsbLink.supported()) this.setStatus(t('WebUSB is not supported (use Chrome or Edge)'), 'err');
@@ -437,6 +441,247 @@ const App = {
     p.append(this.row('', this.check(t('Harmonics'), F.harm, v => { F.harm = v; this.changed(); })));
     const pre = h('pre', { class: 'readout' });
     p.append(this.liveEl('fft', pre, e => { e.textContent = this.fftText(); }));
+  },
+
+  // ------------------------------------------------------------ generator
+  genPreview() { this.genR = Gen.update(Scope.S.gen); return this.genR; },
+
+  // the settings to Wave Out (off: DC 0 V)
+  genApply() {
+    const S = Scope.S, g = S.gen;
+    this.genPreview();
+    if (S.pid.mode !== 'off') return;    // the PID regulator owns the output
+    const r = g.on ? this.genR : Gen.update(Object.assign({}, g, { wave: 0, offset: 0, mod: 0 }));
+    Scope.job('gen', async link => {
+      await GenDev.apply(link, g, r, Scope.bufPtr);
+      this.updateLive();
+    });
+  },
+  genChanged(live) {
+    this.genPreview();
+    this.drawGen();
+    this.updateLive();
+    Scope.save();
+    clearTimeout(this.genT);
+    if (!live) this.genT = setTimeout(() => this.genApply(), 120);
+  },
+  genTick() {
+    const S = Scope.S;
+    if (!Scope.link || !S.gen.on || S.pid.mode !== 'off' || !GenDev.r || !GenDev.r.sw || Scope.hasJob('tick')) return;
+    Scope.job('tick', link => GenDev.tick(link, S.gen));
+  },
+
+  fmtF(f) { return DS.si(f, 'Hz', 6).replace(/(\.\d*?)0+ /, '$1 ').replace(/\. /, ' '); },
+  genText() {
+    const S = Scope.S, g = S.gen, r = this.genR, W = Gen.W, M = Gen.M;
+    if (!r) return '';
+    const L = [];
+    if (r.kind === 'dc') L.push(t('DC level') + ' ' + DS.si(g.offset / 100 * Gen.FullScaleV, 'V'));
+    else {
+      if (r.mod === M.Sweep) L.push(t('Sweep') + ' ' + this.fmtF(g.sweepFrom) + ' → ' + this.fmtF(g.sweepTo) + ', ' + g.sweepTime + ' s' + (g.sweepLog ? ', log' : ''));
+      else L.push(t('Frequency') + ' ' + this.fmtF(r.real) + (r.real && Math.abs(r.real - g.freq) > g.freq * 1e-6 ? '  (' + t('set') + ' ' + this.fmtF(g.freq) + ')' : ''));
+      const fsr = Gen.CPU / r.plan.div / r.plan.cnt;
+      if (r.kind === 'square') L.push('TIM4 ' + r.plan.div + ' × ' + r.plan.cnt);
+      else L.push(r.plan.samples + ' ' + t('samples') + (r.plan.cycles > 1 ? ', ' + r.plan.cycles + ' ' + t('periods') : '') + ', ' + DS.si(fsr, 'S/s'));
+      if (r.kind === 'hw') L.push(t('DAC hardware wave') + ', ' + t('amplitude') + ' ' + r.hw.peak + ' ' + t('codes'));
+      if (r.mod) L.push(r.exactMod ? t('Modulation in the buffer (exact)') : t('Modulation by the page (about 25 steps/s)') +
+        (r.mod === M.Am && GenDev.r && GenDev.r.amMissing ? ' — ' + t('needs the new webusb.elf') : ''));
+      else if (g.mod && !r.mod) L.push(t('No AM for this wave'));
+    }
+    if (r.kind !== 'square' && r.kind !== 'dc') L.push(t('Swing') + ' ' + DS.si(g.ampl / 100 * Gen.FullScaleV, 'V') + ' ' + t('p-p') + ', ' + t('middle') + ' ' + DS.si(g.offset / 100 * Gen.FullScaleV, 'V'));
+    if (!Scope.link) L.push(t('Not connected: preview only'));
+    else if (!g.on) L.push(t('Output off (0 V)'));
+    if (S.pid.mode !== 'off') L.push(t('The PID regulator drives the output'));
+    return L.join('\n');
+  },
+
+  // the buffer (two periods at most) or the square
+  drawGen() {
+    const cv = this.genCv;
+    if (!cv) return;
+    const c = cv.getContext('2d'), w = cv.width, hgt = cv.height, r = this.genR;
+    c.fillStyle = '#0b0e13'; c.fillRect(0, 0, w, hgt);
+    c.strokeStyle = '#1f2833';
+    c.beginPath();
+    for (let i = 1; i < 4; i++) { c.moveTo(0, i * hgt / 4 + 0.5); c.lineTo(w, i * hgt / 4 + 0.5); }
+    c.stroke();
+    if (!r) return;
+    const g = Scope.S.gen;
+    let buf = r.buf;
+    if (r.kind === 'square') { const n = 100, d = g.duty; buf = new Uint16Array(n * 2); for (let i = 0; i < n * 2; i++) buf[i] = (i % n) < n * d / 100 ? 0xfff : 0; }
+    if (r.kind === 'dc') buf = Uint16Array.of(buf[0], buf[0]);
+    let n = buf.length;
+    if (r.plan && r.plan.cycles > 2 && !r.exactMod) n = Math.ceil(n * 2 / r.plan.cycles);
+    c.strokeStyle = '#ff9f43'; c.lineWidth = 1.5;
+    c.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = n > 1 ? i / (n - 1) * (w - 1) : 0, y = hgt - 2 - buf[i] / 4095 * (hgt - 4);
+      if (i) c.lineTo(x, y); else c.moveTo(x, y);
+    }
+    c.stroke();
+  },
+
+  // the custom wave: drawn with the mouse
+  volEditor() {
+    const S = Scope.S, g = S.gen;
+    const cv = h('canvas', { width: 300, height: 110, class: 'genedit' });
+    const draw = () => {
+      const c = cv.getContext('2d'), v = Gen.vol(g);
+      c.fillStyle = '#0b0e13'; c.fillRect(0, 0, cv.width, cv.height);
+      c.strokeStyle = '#1f2833'; c.beginPath(); c.moveTo(0, 55.5); c.lineTo(300, 55.5); c.stroke();
+      c.strokeStyle = '#c792ea'; c.lineWidth = 1.5; c.beginPath();
+      v.forEach((y, i) => { const x = i / Math.max(1, v.length - 1) * 299, yy = 108 - y / 255 * 106; if (i) c.lineTo(x, yy); else c.moveTo(x, yy); });
+      c.stroke();
+    };
+    let last = null;
+    const put = e => {
+      const r = cv.getBoundingClientRect(), v = Gen.vol(g);
+      const i = Math.max(0, Math.min(v.length - 1, Math.round((e.clientX - r.left) / r.width * (v.length - 1))));
+      const y = Math.max(0, Math.min(255, Math.round((1 - (e.clientY - r.top - 2) / (r.height - 4)) * 255)));
+      // a line from the last point: no gaps when the mouse moves fast
+      if (last && last.i !== i) { const d = i > last.i ? 1 : -1; for (let k = last.i; k !== i; k += d) v[k] = Math.round(last.y + (y - last.y) * (k - last.i) / (i - last.i)); }
+      v[i] = y; last = { i, y };
+      draw(); this.genChanged(true);
+    };
+    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); last = null; put(e); });
+    cv.addEventListener('pointermove', e => { if (e.buttons) put(e); });
+    cv.addEventListener('pointerup', () => { last = null; this.genChanged(); });
+    draw();
+    return cv;
+  },
+
+  panel_gen(p) {
+    const S = Scope.S, g = S.gen, W = Gen.W, M = Gen.M;
+    this.genPreview();
+    const set = (k, v, live) => { g[k] = v; this.genChanged(live); };
+    p.append(this.row(t('Output'), this.seg([[false, t('Off')], [true, t('On')]], g.on, v => { g.on = v; this.genChanged(); this.renderPanel(); })));
+    this.genCv = h('canvas', { width: 300, height: 70, class: 'genprev' });
+    p.append(this.genCv);
+    p.append(this.row(t('Wave'), this.sel(Gen.names.map(x => t(x)), g.wave, v => { set('wave', v); this.renderPanel(); })));
+    if (g.wave !== W.Dc) {
+      const step = f => { let s = 0.1; while (s * 1000 <= f) s *= 10; return s; };
+      p.append(this.row(t('Frequency'),
+        this.btn('−', () => { set('freq', Math.max(Gen.FreqMin, +(g.freq - step(g.freq * 0.999)).toPrecision(6))); this.renderPanel(); }, 'small'),
+        this.num(g.freq, v => set('freq', Math.max(Gen.FreqMin, Math.min(Gen.maxFreq(g), v))), { step: 'any', min: 0.1, class: 'wide' }), 'Hz',
+        this.btn('+', () => { set('freq', Math.min(Gen.maxFreq(g), +(g.freq + step(g.freq)).toPrecision(6))); this.renderPanel(); }, 'small')));
+      p.append(this.row('', ...[[0.1, '÷10'], [10, '×10']].map(([k, n]) => this.btn(n, () => { set('freq', Math.max(Gen.FreqMin, Math.min(Gen.maxFreq(g), g.freq * k))); this.renderPanel(); })),
+        h('small', { class: 'dim' }, t('max') + ' ' + this.fmtF(Gen.maxFreq(g)))));
+    }
+    if (g.wave === W.Square) {
+      p.append(this.row(t('Duty'), this.slider(1, 99, g.duty, v => set('duty', v, true), v => set('duty', v)), this.liveSpan('gduty', () => g.duty + ' %')));
+    } else {
+      if (g.wave !== W.Dc) p.append(this.row(t('Amplitude'), this.slider(0, 100, g.ampl, v => set('ampl', v, true), v => set('ampl', v)),
+        this.liveSpan('gampl', () => g.ampl + ' %')));
+      p.append(this.row(g.wave === W.Dc ? t('Level') : t('Offset'), this.slider(0, 100, g.offset, v => set('offset', v, true), v => set('offset', v)),
+        this.liveSpan('goff', () => DS.si(g.offset / 100 * Gen.FullScaleV, 'V'))));
+      if (g.wave !== W.Dc && g.wave !== W.Noise && g.wave !== W.TriHw) p.append(this.row('', this.check(t('DDS (more periods in the buffer, exact frequency)'), g.dds, v => set('dds', v))));
+    }
+    const pre = h('pre', { class: 'readout' });
+    p.append(this.liveEl('gtext', pre, e => { e.textContent = this.genText(); }));
+
+    if (g.wave !== W.Dc) {
+      p.append(this.section(t('Modulation')));
+      p.append(this.row(t('Mode'), this.seg([[0, t('Off')], [1, 'AM'], [2, 'FM'], [3, t('Sweep')]], g.mod, v => { set('mod', v); this.renderPanel(); })));
+      if (g.mod === M.Am || g.mod === M.Fm) {
+        p.append(this.row(t('Mod. rate'), this.num(g.modRate, v => set('modRate', Math.max(0.01, v)), { step: 'any', min: 0.01 }), 'Hz'));
+        p.append(this.row(g.mod === M.Am ? t('Depth') : t('Deviation'), this.num(g.modDepth, v => set('modDepth', Math.max(0, Math.min(100, v))), { step: 1, min: 0, max: 100 }), '%'));
+      }
+      if (g.mod === M.Sweep) {
+        p.append(this.row(t('From'), this.num(g.sweepFrom, v => set('sweepFrom', Math.max(Gen.FreqMin, v)), { step: 'any' }), 'Hz'));
+        p.append(this.row(t('To'), this.num(g.sweepTo, v => set('sweepTo', Math.max(Gen.FreqMin, v)), { step: 'any' }), 'Hz'));
+        p.append(this.row(t('Time'), this.num(g.sweepTime, v => set('sweepTime', Math.max(0.01, v)), { step: 'any' }), 's'));
+        p.append(this.row(t('Scale'), this.seg([[false, t('Linear')], [true, t('Log')]], !!g.sweepLog, v => set('sweepLog', v))));
+      }
+      if (g.mod) p.append(h('p', { class: 'hint' }, t('AM / FM faster than 1/128 of the carrier is exact (in the buffer); slower ones and the sweep are done by the page, about 25 steps per second (the device does 500).')));
+    }
+    if (g.wave === W.Volatile) {
+      p.append(this.section(t('Custom wave')));
+      p.append(this.volEditor());
+      p.append(this.row(t('Points'), this.sel([16, 32, 64, 128, 256].map(n => [n, String(n)]), g.vol ? g.vol.length : g.volLen, v => {
+        const old = Gen.vol(g), nv = [];
+        for (let i = 0; i < v; i++) nv.push(old[Math.floor(i * old.length / v)]);
+        g.vol = nv; g.volLen = v; this.genChanged(); this.renderPanel();
+      })));
+      const from = h('select', null, ...[1, 3, 4, 6].map(w => h('option', { value: w }, t(Gen.names[w]))));
+      p.append(h('div', { class: 'rowbtn' }, from,
+        this.btn(t('Copy'), () => { g.vol = Gen.fromWave(g, +from.value, g.volLen || 128); this.genChanged(); this.renderPanel(); }),
+        this.btn(t('From CH1'), () => {
+          const f = Scope.frame;
+          const v = f ? Gen.fromCapture(f.data, f.n, Math.max(0, Math.floor(View.L ? View.L.start : 0))) : null;
+          if (!v) { this.setStatus(t('No period of CH1 in the capture'), 'err'); return; }
+          g.vol = v; g.volLen = v.length; this.genChanged(); this.renderPanel();
+        }),
+        this.btn(t('Smooth'), () => { const v = Gen.vol(g), n = v.length; g.vol = v.map((x, i) => Math.round((v[(i + n - 1) % n] + 2 * x + v[(i + 1) % n]) / 4)); this.genChanged(); this.renderPanel(); })));
+      p.append(h('div', { class: 'rowbtn' },
+        this.btn(t('Save CSV'), () => this.download('wave-' + this.stamp() + '.csv', Gen.vol(g).join('\n') + '\n', 'text/csv')),
+        this.fileBtn(t('Open'), '.csv,.txt', text => {
+          const v = text.split(/[\s,;]+/).map(Number).filter(x => isFinite(x));
+          if (v.length < 2) { this.setStatus(t('No values in the file'), 'err'); return; }
+          const mx = Math.max(...v), mn = Math.min(...v);
+          // 0..255 as they are, other ranges scaled to 0..255
+          const sc = mn >= 0 && mx <= 255 ? (x => Math.round(x)) : (x => Math.round((x - mn) / ((mx - mn) || 1) * 255));
+          g.vol = v.slice(0, 256).map(sc); g.volLen = g.vol.length; this.genChanged(); this.renderPanel();
+        })));
+      p.append(h('p', { class: 'hint' }, t('Draw the period with the mouse; 0 .. 255 is the full swing of the amplitude. At least 16 samples of the DAC per point period.')));
+    }
+
+    // PID
+    const P = S.pid;
+    p.append(this.section(t('PID regulator')));
+    p.append(this.row(t('Mode'), this.seg([['off', t('Off')], ['sim', t('Simulation')], ['run', t('Run')]], P.mode, v => {
+      P.mode = v; this.pid.reset(0); this.pidSim = 0; Scope.save();
+      if (v === 'off') { GenDev.r = null; this.genApply(); }
+      this.pidTimer(); this.renderPanel();
+    })));
+    if (P.mode !== 'off') {
+      p.append(this.row(t('Set point'), this.num(P.target, v => { P.target = v; Scope.save(); }, { step: 0.01 }), 'V'));
+      p.append(this.row('Kp', this.num(P.kp, v => { P.kp = v; Scope.save(); }, { step: 0.01 })));
+      p.append(this.row('Ki', this.num(P.ki, v => { P.ki = v; Scope.save(); }, { step: 0.01 }), '1/s'));
+      p.append(this.row('Kd', this.num(P.kd, v => { P.kd = v; Scope.save(); }, { step: 0.001 }), 's'));
+      p.append(this.row(t('Period'), this.num(P.period, v => { P.period = Math.max(20, Math.round(v)); Scope.save(); this.pidTimer(); }, { step: 10, min: 20 }), 'ms'));
+      const pp = h('pre', { class: 'readout' });
+      p.append(this.liveEl('pid', pp, e => {
+        const q = this.pid;
+        e.textContent = t('Measured') + ' ' + DS.si(this.pidMeas, 'V') + (this.pidStalled ? '  (' + t('no new capture') + ')' : '') + '\n' +
+          t('Output') + ' ' + DS.si(q.out, 'V') + '\n' + t('Error') + ' ' + DS.si(q.err, 'V') + '\n' +
+          'P ' + q.p.toFixed(3) + '  I ' + q.i.toFixed(3) + '  D ' + q.d.toFixed(3) + '\n' + t('Steps') + ' ' + this.pidSteps;
+      }));
+      p.append(h('p', { class: 'hint' }, t('Run: CH1 (the mean of the newest samples) is the measured value, Wave Out a DC level 0 .. 2.25 V. Simulation: a first order system (0.5 s), no output.')));
+    }
+    this.drawGen();
+  },
+
+  pid: new Pid(), pidMeas: 0, pidSim: 0, pidSteps: 0, pidStalled: false,
+  pidTimer() {
+    clearInterval(this.pidT);
+    const P = Scope.S.pid;
+    if (P.mode === 'off') return;
+    let last = performance.now(), lastFrame = 0;
+    this.pidSteps = 0;
+    this.pidT = setInterval(() => {
+      const now = performance.now(), dt = (now - last) / 1000;
+      last = now;
+      let meas;
+      if (P.mode === 'sim') {
+        this.pidSim += (this.pid.out - this.pidSim) * dt / (0.5 + dt);
+        meas = this.pidSim;
+      } else {
+        const f = Scope.frame;
+        this.pidStalled = !f || f.time === lastFrame;
+        if (this.pidStalled) { this.updateLive(); return; }
+        lastFrame = f.time;
+        const a = f.w.v[0];
+        let s = 0, k = 0;
+        for (let i = Math.max(0, f.n - 64); i < f.n; i++) { s += a[i]; k++; }
+        meas = s / k;
+      }
+      this.pidMeas = meas;
+      const out = this.pid.step(P.target, meas, dt, P.kp, P.ki, P.kd, 0, Gen.FullScaleV);
+      this.pidSteps++;
+      if (P.mode === 'run' && !Scope.hasJob('pid'))
+        Scope.job('pid', link => GenDev.dc(link, Scope.bufPtr, out / Gen.FullScaleV * 0xfff));
+      if (Scope.S.panel === 'gen') this.updateLive();
+    }, Math.max(20, P.period));
   },
 
   panel_setup(p) {

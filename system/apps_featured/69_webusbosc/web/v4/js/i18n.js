@@ -82,6 +82,29 @@ const I18n = {
     'Peak: 5 µs/div and slower; now as Full': 'Пік: від 5 мкс/под і повільніше; зараз як Повний',
     'Peak: the FPGA is older than 2.68; now as Full': 'Пік: ПЛІС старіша за 2.68; зараз як Повний',
     'Peak: webusb.elf is too old; now as Full': 'Пік: застарілий webusb.elf; зараз як Повний',
+    // generator
+    'Generator': 'Генератор', 'Gen.': 'Генер.', 'Mod. rate': 'Частота мод.', 'Output': 'Вихід', 'Wave': 'Сигнал', 'Frequency': 'Частота', 'Duty': 'Заповнення',
+    'Amplitude': 'Амплітуда', 'Offset': 'Зміщення', 'Modulation': 'Модуляція', 'Sweep': 'Розгортка', 'Depth': 'Глибина',
+    'Deviation': 'Девіація', 'From': 'Від', 'To': 'До', 'Time': 'Час', 'Scale': 'Шкала', 'Linear': 'Лінійна', 'Log': 'Лог.',
+    'Sine HQ': 'Синус HQ', 'Sine LQ': 'Синус LQ', 'Triangle': 'Трикутник', 'Sawtooth': 'Пилка', 'Square': 'Меандр',
+    'Cardiac': 'Кардіо', 'Noise': 'Шум', 'Triangle HW': 'Трикутник HW', 'Custom': 'Свій', 'max': 'макс.',
+    'DDS (more periods in the buffer, exact frequency)': 'DDS (кілька періодів у буфері, точна частота)',
+    'DC level': 'Рівень', 'set': 'задано', 'periods': 'періодів', 'DAC hardware wave': 'апаратний сигнал ЦАП',
+    'amplitude': 'амплітуда', 'codes': 'кодів', 'Modulation in the buffer (exact)': 'Модуляція в буфері (точна)',
+    'Modulation by the page (about 25 steps/s)': 'Модуляція сторінкою (близько 25 кроків/с)',
+    'needs the new webusb.elf': 'потрібен новий webusb.elf', 'No AM for this wave': 'Для цього сигналу AM немає',
+    'Swing': 'Розмах', 'p-p': 'p-p', 'middle': 'середина', 'Not connected: preview only': 'Не з\'єднано: лише перегляд',
+    'Output off (0 V)': 'Вихід вимкнено (0 В)', 'The PID regulator drives the output': 'Вихід керує ПІД-регулятор',
+    'AM / FM faster than 1/128 of the carrier is exact (in the buffer); slower ones and the sweep are done by the page, about 25 steps per second (the device does 500).':
+      'AM / FM швидше за 1/128 несучої — точні (у буфері); повільніші і розгортку робить сторінка, близько 25 кроків за секунду (пристрій робить 500).',
+    'Custom wave': 'Свій сигнал', 'Points': 'Точок', 'Copy': 'Копіювати', 'From CH1': 'З CH1', 'Smooth': 'Згладити',
+    'No period of CH1 in the capture': 'У захопленні немає періоду CH1',
+    'Draw the period with the mouse; 0 .. 255 is the full swing of the amplitude. At least 16 samples of the DAC per point period.':
+      'Малюйте період мишею; 0 .. 255 — повний розмах амплітуди. Щонайменше 16 вибірок ЦАП на період.',
+    'PID regulator': 'ПІД-регулятор', 'Simulation': 'Симуляція', 'Set point': 'Уставка', 'Period': 'Період',
+    'Measured': 'Виміряно', 'Error': 'Похибка', 'Steps': 'Кроків', 'no new capture': 'немає нового захоплення',
+    'Run: CH1 (the mean of the newest samples) is the measured value, Wave Out a DC level 0 .. 2.25 V. Simulation: a first order system (0.5 s), no output.':
+      'Запуск: CH1 (середнє найновіших вибірок) — виміряне значення, Wave Out — постійний рівень 0 .. 2,25 В. Симуляція: система першого порядку (0,5 с), без виходу.',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',

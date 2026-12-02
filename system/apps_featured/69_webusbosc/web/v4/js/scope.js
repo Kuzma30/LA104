@@ -12,6 +12,8 @@ const Scope = {
   onFrame: null,
   onStatus: null,
   pending: [],        // configuration commands for the device
+  jobs: [],           // generator jobs: { key, fn(link) } (async)
+  bufPtr: 0,          // MEM::GetBufferPtr of webusb.elf (the wave of the generator)
   stats: { frames: 0, last: 0, fps: 0, bytes: 0 },
   peakInfo: null,     // the answer of OSC::SetPeak: 1 on, 2 FPGA older than 2.68, 0 old webusb.elf
   peakNow: false,     // the device samples with peak detection
@@ -47,6 +49,8 @@ const Scope = {
       mask: { src: 0, action: 0, show: true, collect: false, test: true, step: 2 },
       fft: { on: false, src: 0, win: 'Hann', area: 'buffer', range: 80, harm: true },
       peak: false,
+      gen: Gen.defaults(),
+      pid: { mode: 'off', target: 1, kp: 0.5, ki: 1, kd: 0, period: 100 },
       persist: 0,
       lang: (navigator.language || 'en').slice(0, 2) === 'uk' ? 'uk' : 'en',
       panel: 'input',
@@ -92,6 +96,13 @@ const Scope = {
 
   // ------------------------------------------------------------ device
   cmd(text) { this.pending.push(text); },
+  // a generator job; a waiting job with the same key is replaced
+  job(key, fn) {
+    if (!this.link) return;
+    const i = this.jobs.findIndex(j => j.key === key);
+    if (i >= 0) this.jobs[i].fn = fn; else this.jobs.push({ key, fn });
+  },
+  hasJob(key) { return this.jobs.some(j => j.key === key); },
 
   applyInput(k) {
     if (k > 1) return;
@@ -145,13 +156,15 @@ const Scope = {
       await link.call('MEM::GetBufferPtr();');   // the first answer may be stale (v3)
     } catch (e) {}
     try {
-      await link.call('MEM::GetBufferPtr();');
+      this.bufPtr = await link.ret('MEM::GetBufferPtr();');
     } catch (e) {
       this.status(t('The device does not answer: start the WebUSB oscilloscope on the DS203'), 'err');
       await link.close(); this.link = null; return;
     }
     this.pending = [];
+    this.jobs = [];
     this.applyAll();
+    if (this.onConnect) this.onConnect();
     this.status(t('Connected'), 'ok');
     this.loop();
   },
@@ -169,6 +182,10 @@ const Scope = {
     let lastFrame = 0;
     while (this.running && this.link) {
       try {
+        while (this.jobs.length) {
+          const j = this.jobs.shift();
+          await j.fn(this.link);
+        }
         while (this.pending.length) {
           const c = this.pending.shift();
           if (c === 'OSC::Restart();') {
