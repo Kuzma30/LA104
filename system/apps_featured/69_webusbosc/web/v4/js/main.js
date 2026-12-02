@@ -722,7 +722,42 @@ const App = {
     p.append(this.section(t('Link')));
     p.append(this.row(t('Captures/s'), this.liveSpan('fps', () => Scope.stats.fps.toFixed(1))));
     p.append(this.row(t('Received'), this.liveSpan('bytes', () => DS.si(Scope.stats.bytes, 'B'))));
+    p.append(h('div', { class: 'rowbtn' }, this.btn(t('USB speed test'), () => this.speedTest(), Scope.link ? '' : 'ghost')));
+    const sp = h('pre', { class: 'readout' });
+    p.append(this.liveEl('speed', sp, e => { e.textContent = this.speedText || ''; e.style.display = this.speedText ? '' : 'none'; }));
     p.append(h('p', { class: 'hint' }, t('Keys: Space run/stop, S single, 1-4 channels, ←/→ move, +/− zoom, Ctrl+←/→ time base.')));
+  },
+
+  // the time of an answer and the rate of OSC::Transfer (FIFO read + USB,
+  // as a stream of the logic analyzer would be)
+  speedTest() {
+    if (!Scope.link) { this.setStatus(t('Not connected'), 'err'); return; }
+    this.speedText = t('Measuring...');
+    this.updateLive();
+    Scope.job('speed', async link => {
+      const now = () => performance.now();
+      let t0 = now();
+      for (let i = 0; i < 20; i++) await link.call('MEM::GetBufferSize();');
+      const rtt = (now() - t0) / 20;
+      const sizes = [256, 1024, 4096], res = [];
+      for (const n of sizes) {
+        let bytes = 0;
+        t0 = now();
+        for (let i = 0; i < 8; i++) bytes += (await link.transfer(0, n)).length;
+        const dt = (now() - t0) / 1000;
+        res.push({ n, ms: dt * 1000 / 8, rate: bytes / dt });
+      }
+      // the bulk rate without the command: the difference of two sizes
+      const a = res[0], b = res[2];
+      const bulk = (b.n - a.n) * 3 / ((b.ms - a.ms) / 1000);
+      const L = [t('Answer (command + reply)') + ': ' + rtt.toFixed(2) + ' ms'];
+      for (const r of res) L.push('Transfer ' + String(r.n).padStart(4) + ' × 3 B: ' + r.ms.toFixed(1) + ' ms, ' + DS.si(r.rate, 'B/s'));
+      L.push(t('Bulk rate (without the command)') + ': ' + DS.si(bulk, 'B/s'));
+      L.push(t('Stream of the logic analyzer') + ': ~' + DS.si(bulk / 3, '') + ' ' + t('changes/s (18 bit words)'));
+      this.speedText = L.join('\n');
+      this.updateLive();
+      Scope.restart();
+    });
   },
 
   fileBtn(text, accept, on) {
