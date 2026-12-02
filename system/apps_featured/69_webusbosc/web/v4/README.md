@@ -13,7 +13,8 @@ Page v3 is not changed.
 WebUSB works only on https or localhost; `decoder.wasm` needs http (not a
 file:// page). Chrome or Edge. Start `webusb.elf` on the DS203, connect the
 cable, press **Connect** and choose the device (1209:db42). Next time the page
-connects by itself. **Demo** shows test signals without a device.
+connects by itself (Chrome may also offer this address, the landing page of
+the device). **Demo** shows test signals without a device.
 
 Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
 
@@ -25,7 +26,14 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
   panel has the settings (only it scrolls when the window is low).
 - CH1, CH2 (analog) and CH3, CH4 (digital, from the bits of every sample), each
   can be hidden (the buttons in the header, keys 1-4).
-- The whole buffer (4050 samples) with an overview bar: drag, mouse wheel zoom,
+- The screen of the DS203 shows the settings and a preview of the capture with
+  the four channels while the page is connected.
+- Buffer **Full** (4050 samples) or **Peak**: the peak detection of FPGA 2.68
+  (5 us/div and slower, as gabmini Buf:Peak): the ADC runs at up to 36 MS/s,
+  every sample is the minimum and maximum of the fast samples, CH1 / CH2 are
+  drawn as bands (2047 pairs, no CH3 / CH4). Needs `webusb.elf` from this
+  release (`OSC::SetPeak`); with an older FPGA the page says so and works as Full.
+- An overview bar of the whole buffer: drag, mouse wheel zoom,
   double click: 10 divisions as on the device.
 - Trigger: Auto, Normal, Single, free run; the 8 types of the FPGA (edges,
   levels, pulse shorter / longer than T); sources CH1..CH4; drag the level marker.

@@ -13,6 +13,16 @@ const Scope = {
   onStatus: null,
   pending: [],        // configuration commands for the device
   stats: { frames: 0, last: 0, fps: 0, bytes: 0 },
+  peakInfo: null,     // the answer of OSC::SetPeak: 1 on, 2 FPGA older than 2.68, 0 old webusb.elf
+  peakNow: false,     // the device samples with peak detection
+
+  // peak detection wanted and possible at this time base
+  peakWanted() { return !!(this.S.peak && DS.peakFactor(this.S.tb)); },
+  applyPeak() {
+    // the time base and the trigger mode reset the FPGA and TIM1, the
+    // restart after them sets the peak detection when wanted
+    this.applyTimebase();
+  },
 
   defaults() {
     return {
@@ -36,6 +46,7 @@ const Scope = {
       refSrc: 0,
       mask: { src: 0, action: 0, show: true, collect: false, test: true, step: 2 },
       fft: { on: false, src: 0, win: 'Hann', area: 'buffer', range: 80, harm: true },
+      peak: false,
       persist: 0,
       lang: (navigator.language || 'en').slice(0, 2) === 'uk' ? 'uk' : 'en',
       panel: 'input',
@@ -90,7 +101,8 @@ const Scope = {
   },
   applyTimebase() {
     this.cmd('OSC::ConfigureTimebase(' + DS.timebases[this.S.tb].toExponential() + ');');
-    this.restart();
+    // the trigger mode after it: it also resets the peak detection of the FPGA
+    this.applyTrigger();
   },
   applyTrigger() {
     const t = this.S.trig;
@@ -105,7 +117,6 @@ const Scope = {
     this.applyInput(0);
     this.applyInput(1);
     this.applyTimebase();
-    this.applyTrigger();
   },
   restart() {
     if (this.pending[this.pending.length - 1] !== 'OSC::Restart();') this.cmd('OSC::Restart();');
@@ -160,6 +171,18 @@ const Scope = {
       try {
         while (this.pending.length) {
           const c = this.pending.shift();
+          if (c === 'OSC::Restart();') {
+            // the peak detection after the time base and the trigger mode
+            // (they reset it), before the restart
+            const pk = this.peakWanted() ? DS.peakFactor(this.S.tb) : null;
+            if (pk || this.peakNow) {
+              const r = pk ? await this.link.ret('OSC::SetPeak(' + pk.k + ',' + pk.p + ',' + Math.max(0, this.S.trig.time | 0) + ');')
+                           : 1;
+              this.peakInfo = pk ? r : this.peakInfo;
+              this.peakNow = !!pk && r === 1;
+              if (this.onState) this.onState();
+            }
+          }
           await this.link.call(c);
         }
         if (this.state === 'stop') { await this.sleep(30); continue; }
@@ -170,8 +193,9 @@ const Scope = {
         const forced = !ready && now - Math.max(lastFrame, this.lastRestart || 0) > timeout;
         if (ready || forced) {
           if (this.pending.length) continue;    // the settings changed meanwhile
-          const begin = mode === 'none' ? 150 : DS.Begin;
-          const count = DS.Begin + DS.Count - begin;
+          const peak = this.peakNow;
+          const begin = peak ? 0 : mode === 'none' ? 150 : DS.Begin;
+          const count = peak ? 4094 : DS.Begin + DS.Count - begin;
           const data = await this.link.transfer(begin, count);
           lastFrame = performance.now();
           const n = Math.floor(data.length / 3);
@@ -179,7 +203,7 @@ const Scope = {
           if (this.pending.length && this.pending.some(c => c.indexOf('Configure') >= 0)) {
             // captured with the old settings
           } else {
-            this.publish(data, n, mode === 'none' || (forced && mode === 'auto') ? -1 : DS.TrigIndex - begin, forced);
+            this.publish(data, n, mode === 'none' || (forced && mode === 'auto') ? -1 : DS.TrigIndex - begin, forced, peak);
           }
           if (this.state === 'single') { this.state = 'stop'; if (this.onState) this.onState(); }
           else if (this.state === 'run') await this.link.call('OSC::Restart();');
@@ -197,17 +221,22 @@ const Scope = {
 
   sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
 
-  publish(data, n, trigAt, forced) {
+  publish(data, n, trigAt, forced, peak) {
     const S = this.S;
-    let shift = null;
+    let shift = null, pk = null;
     const t = S.trig;
-    if (trigAt >= 0 && t.type <= 1 && S.tb <= 4) {
+    if (peak) {
+      // pairs of words: the trigger at pair 150
+      pk = DS.unpackPeak(data, n, S.ch);
+      data = pk.data; n = pk.n;
+      if (trigAt >= 0) trigAt = DS.TrigIndex - pk.p0;
+    } else if (trigAt >= 0 && t.type <= 1 && S.tb <= 4) {
       const lvl = t.src < 2 ? DS.rawOf(t.src, t.level, S.ch[t.src]) : 127;
       shift = DS.alignTrigger(data, n, t.src, t.type === 1, lvl, trigAt);
     }
-    const f = { data, n, fs: this.fs(), tb: S.tb, trigAt, forced, shift,
+    const f = { data, n, fs: this.fs(), tb: S.tb, trigAt, forced, shift, peak: !!peak,
                 chs: S.ch.map(c => Object.assign({}, c)), time: Date.now() };
-    f.w = DS.unpack(data, n, f.chs);
+    f.w = pk ? pk.w : DS.unpack(data, n, f.chs);
     this.frame = f;
     const now = performance.now();
     this.stats.frames++;
@@ -226,7 +255,11 @@ const Scope = {
     const tick = () => {
       if (!this.demo) return;
       if (this.state !== 'stop') {
-        this.publish(this.demoFrame(), DS.Count, this.S.trig.mode === 'none' ? -1 : DS.TrigIndex - DS.Begin, false);
+        const pk = this.peakWanted();
+        if (pk !== this.peakNow) { this.peakNow = pk; if (this.onState) this.onState(); }
+        this.peakInfo = pk ? 1 : this.peakInfo;
+        if (pk) this.publish(this.demoPeak(), 4094, this.S.trig.mode === 'none' ? -1 : DS.TrigIndex, false, true);
+        else this.publish(this.demoFrame(), DS.Count, this.S.trig.mode === 'none' ? -1 : DS.TrigIndex - DS.Begin, false);
         if (this.state === 'single') { this.state = 'stop'; if (this.onState) this.onState(); }
       }
       this.demoTimer = setTimeout(tick, 60);
@@ -236,6 +269,46 @@ const Scope = {
   stopDemo() {
     this.demo = false;
     clearTimeout(this.demoTimer);
+  },
+
+  // the signals of the demo at a time: [CH1 V, CH2 V, CH3, CH4]; CH1 has a
+  // 3 us spike every 1 ms (seen only with the peak detection at slow
+  // time bases)
+  demoSig(t) {
+    const ph = 2 * Math.PI * 1000 * t;
+    let v1 = 1.5 * Math.sin(ph) + 0.12 * Math.sin(3 * ph);
+    const f1 = ((t * 1000 + 0.6) % 1 + 1) % 1;
+    if (f1 < 0.003) v1 += 1.2;
+    const p2 = (((t * 1000 + 0.75) % 1) + 1) % 1;
+    return [v1, p2 < 0.3 ? 3.3 : 0];
+  },
+  demoRaw(k, v) {
+    const c = this.S.ch[k];
+    const y = c.pos + v / (DS.ranges[c.range] * (c.probe || 1)) * DS.Div;
+    return Math.max(0, Math.min(255, Math.round(DS.rawOf(k, y, c) + (Math.random() - 0.5) * 2)));
+  },
+  // peak detection: one stray word, then min / max pairs over 24 points of
+  // every sample period
+  demoPeak() {
+    const words = 4094, fs = this.fs(), data = new Uint8Array(words * 3);
+    const pairs = (words - 1) >> 1;
+    const t0 = -DS.TrigIndex / fs;
+    data[2] = 1;
+    for (let i = 0; i < pairs; i++) {
+      const mn = [255, 255], mx = [0, 0];
+      for (let s = 0; s < 24; s++) {
+        const v = this.demoSig(t0 + (i + s / 24) / fs);
+        for (let k = 0; k < 2; k++) {
+          const r = this.demoRaw(k, k === 1 && this.S.ch[1].couple ? v[1] - 0.99 : v[k]);
+          if (r < mn[k]) mn[k] = r;
+          if (r > mx[k]) mx[k] = r;
+        }
+      }
+      const j = 1 + i * 2;
+      data[j * 3] = mn[0]; data[j * 3 + 1] = mn[1]; data[j * 3 + 2] = 0;
+      data[j * 3 + 3] = mx[0]; data[j * 3 + 4] = mx[1]; data[j * 3 + 5] = 1;
+    }
+    return data;
   },
 
   // CH1 1 kHz sine 3 Vpp with a 3rd harmonic, CH2 1 kHz square 0..3.3 V
@@ -266,11 +339,7 @@ const Scope = {
     };
     for (let i = 0; i < n; i++) {
       const t = t0 + i / fs;
-      const ph = 2 * Math.PI * 1000 * t;
-      let v1 = 1.5 * Math.sin(ph) + 0.12 * Math.sin(3 * ph);
-      const p2 = (((t * 1000 + 0.75) % 1) + 1) % 1;
-      let v2 = p2 < 0.3 ? 3.3 : 0;
-      if (S.ch[0].couple) v1 -= 0;
+      let [v1, v2] = this.demoSig(t);
       if (S.ch[1].couple) v2 -= 0.99;
       data[i * 3] = raw(0, v1);
       data[i * 3 + 1] = raw(1, v2);

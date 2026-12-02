@@ -67,5 +67,21 @@ near(DS.rawOf(0, DS.screen(0, 160, c), c), 160, 1e-9, 'screen/raw');
 near(DS.volts(0, DS.rawOf(0, 128 + 32, c), c), 1, 1e-9, '1 div = 1 V');
 ok(DS.si(0.00123, 'V') === '1.23 mV', DS.si(0.00123, 'V'));
 ok(DS.tdivText(100e-6) === '100µs', DS.tdivText(100e-6));
+// peak detection: K and the clock, the pairs after a stray word
+const pf = DS.peakFactor(12);
+ok(pf.k === 1200 && pf.p === 2, 'peakFactor 1 ms ' + JSON.stringify(pf));
+const p1s = DS.peakFactor(21);
+ok(p1s.p === 40 && p1s.k === 60000, 'peakFactor 1 s ' + JSON.stringify(p1s));
+ok(DS.peakFactor(4) === null && DS.peakFactor(5).k === 6, 'peak from 5 us/div');
+const pw = new Uint8Array(9 * 3);
+pw[2] = 1;                                  // stray max word
+for (let i = 0; i < 4; i++) {
+  const j = 1 + i * 2;
+  pw[j * 3] = 100 + i; pw[j * 3 + 1] = 50; pw[j * 3 + 2] = 0;
+  pw[j * 3 + 3] = 120 + i; pw[j * 3 + 4] = 60; pw[j * 3 + 5] = 1;
+}
+const up = DS.unpackPeak(pw, 9, [{ pos: 128, range: 4 }, { pos: 128, range: 4 }]);
+ok(up.n === 4 && up.p0 === 1 && Math.abs(up.w.ylo[0][2] - DS.screen(0, 102, { pos: 128, range: 4 })) < 1e-4 && up.data[3] === 111, 'unpackPeak ' + up.n + ' ' + up.p0 + ' ' + up.data[3]);
+
 console.log(fails ? fails + ' failed' : 'all ok');
 process.exit(fails ? 1 : 0);

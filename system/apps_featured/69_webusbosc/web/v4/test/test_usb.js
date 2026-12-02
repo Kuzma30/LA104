@@ -37,6 +37,7 @@ class FakeDev {
         else { this.push(head); this.push(data); text('{ret:0}'); }
       } else if (/OSC::Ready/.test(cmd)) text('{ret:' + (this.ready++ % 3 === 2 ? 1 : 0) + '}');
       else if (/MEM::GetBufferPtr/.test(cmd)) text('{ret:536871000}');
+      else if (/OSC::SetPeak/.test(cmd)) text('{ret:1}');
       else text('{ret:0}');
     }, 1);
     return { status: 'ok' };
@@ -75,6 +76,18 @@ class FakeDev {
        /ConfigureTrigger\(30,\d+,1,0\)/.test(cmds), mode + ' config ' + dev.log.slice(0, 9).join(' '));
     ok(/Transfer\(30,4050\);.*OSC::Restart\(\);/.test(cmds), mode + ' transfer + restart');
     ok(dev.log.every(c => c.length < 64), 'commands fit a packet');
+    // peak detection at 1 ms/div: SetPeak before the restart, 4094 words
+    dev.log = [];
+    Scope.S.tb = 12; Scope.S.peak = true;
+    Scope.applyPeak();
+    Scope.loop();
+    await new Promise(r => setTimeout(r, 300));
+    Scope.running = false;
+    await new Promise(r => setTimeout(r, 50));
+    const pc = dev.log.join(' ');
+    ok(/ConfigureTimebase\(1e-3\);.*ConfigureTrigger\([^)]*\);.*OSC::SetPeak\(1200,2,30\); OSC::Restart\(\);/.test(pc) && Scope.peakNow,
+       mode + ' peak setup ' + dev.log.slice(0, 5).join(' '));
+    ok(/Transfer\(0,4094\)/.test(pc), mode + ' peak transfer');
   }
   console.log(fails ? fails + ' failed' : 'all ok');
   process.exit(fails ? 1 : 0);

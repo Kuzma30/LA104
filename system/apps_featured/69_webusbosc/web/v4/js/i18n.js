@@ -76,6 +76,12 @@ const I18n = {
     'Window': 'Вікно', 'Range': 'Діапазон', 'Harmonics': 'Гармоніки', 'Hann': 'Ханна', 'Rect': 'Прямокутне',
     'Blackman': 'Блекмана', 'Flat top': 'Flat top', 'FFT is off': 'FFT вимкнено', 'Fundamental': 'Основна',
     'Amplitude': 'Амплітуда', 'Bin': 'Крок',
+    // peak detection
+    'Full': 'Повний', 'Peak': 'Пік', 'pairs': 'пар', 'no CH3 / CH4': 'без CH3 / CH4',
+    '4050 samples; Peak: min and max of the fast samples (FPGA 2.68)': '4050 вибірок; Пік: мін. і макс. швидких вибірок (ПЛІС 2.68)',
+    'Peak: 5 µs/div and slower; now as Full': 'Пік: від 5 мкс/под і повільніше; зараз як Повний',
+    'Peak: the FPGA is older than 2.68; now as Full': 'Пік: ПЛІС старіша за 2.68; зараз як Повний',
+    'Peak: webusb.elf is too old; now as Full': 'Пік: застарілий webusb.elf; зараз як Повний',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',

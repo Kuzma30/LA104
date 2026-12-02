@@ -79,7 +79,7 @@ const App = {
       h('button', { onclick: () => this.single() }, t('Single')),
       h('span', { class: 'sep' }),
       h('button', { class: 'small', title: t('Faster time base'), onclick: () => this.setTb(S.tb - 1) }, '−'),
-      h('span', { class: 'tb' }, DS.tdivText(DS.timebases[S.tb]) + '/div'),
+      h('span', { class: 'tb' }, DS.tdivText(DS.timebases[S.tb]) + '/div', Scope.peakNow ? h('b', { class: 'peak' }, ' ' + t('Peak')) : null),
       h('button', { class: 'small', title: t('Slower time base'), onclick: () => this.setTb(S.tb + 1) }, '+'),
       h('span', { class: 'sep' }),
       ...[0, 1, 2, 3].map(k => h('button', {
@@ -216,12 +216,25 @@ const App = {
       this.sel(DS.timebases.map(x => DS.tdivText(x)), S.tb, v => this.setTb(v)),
       this.btn('+', () => this.setTb(S.tb + 1), 'small')));
     p.append(this.row(t('Sample rate'), this.liveSpan('fs', () => DS.si(Scope.fs(), 'S/s'))));
+    p.append(this.row(t('Buffer'), this.seg([[false, t('Full')], [true, t('Peak')]], !!S.peak, v => {
+      S.peak = v; Scope.applyPeak(); this.changed();
+    })));
+    p.append(this.row('', this.liveSpan('peak', () => this.peakText(), 'live small')));
     p.append(this.row(t('View'),
       this.btn(t('Whole buffer'), () => { S.view.zoom = 0.001; this.refresh(true); }),
       this.btn('10 div', () => View.dbl()),
       this.btn('×2', () => { S.view.zoom *= 2; this.refresh(true); }, 'small'),
       this.btn('÷2', () => { S.view.zoom /= 2; this.refresh(true); }, 'small')));
     p.append(h('p', { class: 'hint' }, t('Plot: drag to move, wheel to zoom, double click: 10 divisions. Drag the markers of the channels (left) and of the trigger (right).')));
+  },
+
+  peakText() {
+    const S = Scope.S, pk = DS.peakFactor(S.tb);
+    if (!S.peak) return t('4050 samples; Peak: min and max of the fast samples (FPGA 2.68)');
+    if (!pk) return t('Peak: 5 µs/div and slower; now as Full');
+    if (Scope.peakInfo === 2) return t('Peak: the FPGA is older than 2.68; now as Full');
+    if (Scope.peakInfo === 0) return t('Peak: webusb.elf is too old; now as Full');
+    return t('Peak') + ' ×' + pk.k + ', ADC ' + DS.si(pk.fast, 'S/s') + ', 2047 ' + t('pairs') + '; ' + t('no CH3 / CH4');
   },
 
   panel_trig(p) {
@@ -585,6 +598,12 @@ const App = {
     if (!a) return null;
     const [b, e] = this.measRange(f);
     const other = m.src === 0 ? f.w.v[1] : m.src === 1 ? f.w.v[0] : null;
+    if (f.peak && m.src < 2 && (m.type === 'Vmax' || m.type === 'Vmin' || m.type === 'Vpp')) {
+      // the extremes of the bands
+      const hi = DS.levels(f.w.vhi[m.src], b, e).max, lo = DS.levels(f.w.vlo[m.src], b, e).min;
+      return m.type === 'Vmax' ? hi : m.type === 'Vmin' ? lo : hi - lo;
+    }
+    if (f.peak && (m.src === 2 || m.src === 3)) return null;
     return DS.measure(m.type, a, b, e, f.fs, other);
   },
   measText(m) {

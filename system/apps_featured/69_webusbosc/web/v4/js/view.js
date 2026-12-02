@@ -193,8 +193,33 @@ const View = {
     c.restore();
   },
 
+  // peak detection: a band from the minimum to the maximum of every sample
+  bandTrace(lo, hi, n, color) {
+    const c = this.ctx, L = this.L, g = L.g;
+    c.save();
+    c.beginPath(); c.rect(g.x, g.y, g.w, g.h); c.clip();
+    c.strokeStyle = color; c.lineWidth = 1;
+    c.beginPath();
+    const x0 = Math.max(g.x, Math.floor(this.xOf(0))), x1 = Math.min(g.x + g.w, Math.ceil(this.xOf(n)));
+    for (let x = x0; x < x1; x++) {
+      let a = Math.floor(this.iOf(x)), b = Math.floor(this.iOf(x + 1));
+      if (b <= a) b = a + 1;
+      a = Math.max(0, a); b = Math.min(n, b + 1);
+      let mn = Infinity, mx = -Infinity;
+      for (let i = a; i < b; i++) { if (lo[i] < mn) mn = lo[i]; if (hi[i] > mx) mx = hi[i]; }
+      if (!isFinite(mn)) continue;
+      c.moveTo(x + 0.5, this.yOf(mx) - 0.5); c.lineTo(x + 0.5, this.yOf(mn) + 0.5);
+    }
+    c.stroke();
+    c.restore();
+  },
+
   trace(k) {
     const f = Scope.frame, S = Scope.S;
+    if (f.peak) {
+      if (k < 2) this.bandTrace(f.w.ylo[k], f.w.yhi[k], f.n, this.colors[k]);
+      return;     // CH3 / CH4 are not stored with the peak detection
+    }
     if (k < 2) this.polyline(f.w.y[k], f.n, this.colors[k], 1.5);
     else this.polyline(f.w.d[k - 2], f.n, this.colors[k], 1.5, S.ch[k].pos);
   },
@@ -250,7 +275,7 @@ const View = {
     c.textBaseline = 'middle';
     // channel zero levels on the left
     const tags = [];
-    for (let k = 0; k < 4; k++) if (S.ch[k].on) tags.push({ y: k < 2 ? S.ch[k].pos : S.ch[k].pos + 12, color: this.colors[k], text: String(k + 1), id: 'ch' + k });
+    for (let k = 0; k < 4; k++) if (S.ch[k].on && !(k >= 2 && f && f.peak)) tags.push({ y: k < 2 ? S.ch[k].pos : S.ch[k].pos + 12, color: this.colors[k], text: String(k + 1), id: 'ch' + k });
     if (S.math.op && S.math.on) tags.push({ y: S.math.pos, color: this.mathColor, text: 'M', id: 'math' });
     for (const t of tags) {
       const y = this.yOf(Math.max(0, Math.min(255, t.y)));

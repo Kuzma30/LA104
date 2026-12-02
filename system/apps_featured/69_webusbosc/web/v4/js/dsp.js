@@ -77,6 +77,60 @@ const DS = {
     return w;
   },
 
+  // ------------------------------------------------------------ peak
+  // gabmini CoreOscilloscope::PeakFactor: the sample period n (72 MHz
+  // clocks) split into K fast samples of p clocks (36 MHz or slower,
+  // K <= 65536); null below 12 clocks (faster than 5 us/div)
+  peakFactor(tb) {
+    const n = Math.round(72e6 / this.rates[tb]);
+    if (n < 12) return null;
+    let p = 2;
+    while (n % p !== 0 || n / p > 65536) p++;
+    return { k: n / p, p, fast: 72e6 / p };
+  },
+
+  // FIFO words of the peak detection (FPGA 2.68): min, max pairs marked by
+  // bits 17..16 (0, 1) = bits 1..0 of byte 2; the pair index p of the word
+  // pair starting at word j is (j + 1) / 2 (gabmini _CopyPeak). Returns the
+  // pairs as samples (mid values in data, CH3 / CH4 empty) and lo / hi.
+  unpackPeak(data, words, chs) {
+    let j = 0;
+    while (j + 1 < words && !((data[j * 3 + 2] & 3) === 0 && (data[(j + 1) * 3 + 2] & 3) === 1)) j++;
+    const p0 = (j + 1) >> 1;
+    const lo = [], hi = [];
+    let n = 0;
+    const mid = new Uint8Array(Math.floor(words / 2) * 3);
+    const raw = [[new Uint8Array(words >> 1), new Uint8Array(words >> 1)], [new Uint8Array(words >> 1), new Uint8Array(words >> 1)]];
+    let bad = 0;
+    for (; j + 1 < words; j += 2) {
+      if ((data[j * 3 + 2] & 3) !== 0 || (data[(j + 1) * 3 + 2] & 3) !== 1) {
+        // out of step: find the next pair
+        bad++;
+        j--;
+        continue;
+      }
+      for (let k = 0; k < 2; k++) {
+        const a = data[j * 3 + k], b = data[(j + 1) * 3 + k];
+        raw[k][0][n] = Math.min(a, b); raw[k][1][n] = Math.max(a, b);
+        mid[n * 3 + k] = (a + b + 1) >> 1;
+      }
+      n++;
+    }
+    const w = this.unpack(mid, n, chs);
+    w.ylo = []; w.yhi = []; w.vlo = []; w.vhi = [];
+    for (let k = 0; k < 2; k++) {
+      const c = chs[k], sc = this.cal.scale[k][c.range], tr = this.cal.trim[k][c.range];
+      const vk = this.ranges[c.range] * (c.probe || 1) / this.Div;
+      const yl = new Float32Array(n), yh = new Float32Array(n), vl = new Float32Array(n), vh = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        yl[i] = (raw[k][0][i] - tr - c.pos) * sc + c.pos; yh[i] = (raw[k][1][i] - tr - c.pos) * sc + c.pos;
+        vl[i] = (yl[i] - c.pos) * vk; vh[i] = (yh[i] - c.pos) * vk;
+      }
+      w.ylo.push(yl); w.yhi.push(yh); w.vlo.push(vl); w.vhi.push(vh);
+    }
+    return { w, n, data: mid.subarray(0, n * 3), p0, bad };
+  },
+
   // ------------------------------------------------------------ trigger
   // The FPGA marks the trigger, but at the fastest time bases the mark moves
   // by some samples (gabmini Sampler::AlignTrigger): the crossing nearest to
