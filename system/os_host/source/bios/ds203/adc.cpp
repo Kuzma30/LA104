@@ -115,6 +115,11 @@ namespace BIOS
     {
 	__Set(FIFO_CLR, W_PTR);
 	gStarted = BIOS::SYS::GetTick();
+	// at most one buffer: a caller without the argument (an RPC, an old
+	// program for Restart()) passes the leftover of r0 (the WebUSB
+	// oscilloscope gave ~10^5: every read first skipped that many samples)
+	if ( beginOffset < 0 || beginOffset > BIOS::ADC::NumSamples )
+		beginOffset = 0;
 	gBeginOffset = beginOffset;
     }
 
