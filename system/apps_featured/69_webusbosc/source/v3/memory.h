@@ -1,6 +1,9 @@
 namespace MEMORY
 {
-  uint8_t buffer[2048];
+  // LA104 fork: aligned, the DMA of the generator reads it as 16 bit words
+  // (with --gc-sections it landed on an odd address: the DMA read every
+  // sample from the high byte of one and the low byte of the next)
+  __attribute__((aligned(4))) uint8_t buffer[2048];
 
   uint32_t GetBufferSize()
   {
