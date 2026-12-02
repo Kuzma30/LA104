@@ -357,9 +357,13 @@ static const struct usb_interface_descriptor comm_iface = {
     .bInterfaceNumber = INTF_COMM,
     .bAlternateSetting = 0,
     .bNumEndpoints = 1,
-    .bInterfaceClass = USB_CLASS_CDC,
-    .bInterfaceSubClass = USB_CDC_SUBCLASS_ACM,
-    .bInterfaceProtocol = USB_CDC_PROTOCOL_AT,
+    //  LA104 fork: vendor specific, not CDC ACM: the cdc_acm driver of Linux
+    //  binds the device by this interface and keeps the data interface, the
+    //  page could not claim it ("Unable to claim interface"). The page uses
+    //  only the data interface (class 10).
+    .bInterfaceClass = 0xff,
+    .bInterfaceSubClass = 0,
+    .bInterfaceProtocol = 0,
     .iInterface = USB_STRINGS_COMM,  //  Name of COMM
     .endpoint = comm_endp,           //  COMM Endpoint
     .extra = &cdcacm_functional_descriptors,
