@@ -42,7 +42,6 @@ namespace BIOS
       TERMINAL::Print("{bulk:%d,bps:24}", count);
       for (int i=0; i<begin; i++)
         BIOS::ADC::Get();
-      SCREEN::Begin(samples);
 
       bool ok = TERMINAL::BulkTransfer(count, [](uint8_t* buf, int bytes)
       {
@@ -52,7 +51,6 @@ namespace BIOS
           {
             case 0:
               lastSample = BIOS::ADC::Get();
-              SCREEN::Sample(lastSample);
               buf[i] = lastSample & 0xff;
               lastSample >>= 8;
               index++;
@@ -70,7 +68,7 @@ namespace BIOS
         }
       });
 
-      SCREEN::End();
+      SCREEN::nFrames++;
       if (!ok)
       {
         BIOS::DBG::Print("Bulk transfer failed!");

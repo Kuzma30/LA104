@@ -1,8 +1,8 @@
 #include <library.h>
 #include "terminal.h"
+#include "memory.h"
 #include "screen.h"
 #include "adc.h"
-#include "memory.h"
 #include "rpc.h"
 #include "evaluator.h"
 #include "webusb/webusb.h"

@@ -56,9 +56,12 @@ one screen without extra scroll bars. Run `web/v4/serve.sh` and open
 http://localhost:8203/ (see `web/v4/README.md`).
 
 The program (`source/v3`, LA104 fork):
-- the screen of the device shows the settings sent by the page and a
-  preview of the last capture with CH1..CH4 (page v3 draws its own screen
-  with LCD:: commands, then this one stops)
+- the screen of the device shows the settings sent by the page and the
+  number of captures, the signal is on the computer (page v3 draws its own
+  screen with LCD:: commands, then this one stops)
+- `GEN::Am(env, offset, n)`: software AM of the generator of page v4 (the
+  wave in the buffer of MEM::GetBufferPtr scaled into a second buffer,
+  returns its address)
 - `OSC::SetPeak(K, P, T)`: peak detection of FPGA 2.68 (as gabmini
   Buf:Peak); returns 1, or 2 when the FPGA is older
 - the WebUSB landing page is http://localhost:8203/ (the local server of
