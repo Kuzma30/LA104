@@ -10,6 +10,12 @@ for (const f of ['js/usb.js', 'js/dsp.js', 'js/gen.js', 'js/scope.js'])
   vm.runInThisContext(fs.readFileSync(f, 'utf8').replace(/^const (\w+) =/mg, 'global.$1 =').replace(/^class (\w+)/mg, 'global.$1 = class $1'));
 
 let fails = 0;
+// one version in all files of the page (App.init refuses mixed ones)
+{
+  const vers = ['dsp', 'gen', 'scope', 'view', 'decoder', 'i18n', 'main'].map(f => (/ver: '([^']+)'/.exec(fs.readFileSync('js/' + f + '.js', 'utf8')) || [])[1]);
+  const html = fs.readFileSync('index.html', 'utf8');
+  if (new Set(vers).size !== 1 || !html.includes('?v=' + vers[0] + '"')) { console.log('FAIL versions', vers); process.exitCode = 1; }
+}
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
 
 class FakeDev {

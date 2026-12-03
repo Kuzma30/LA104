@@ -2,6 +2,7 @@
 // measurements, FFT, math with FIR, mask test. Pure functions (node tests).
 
 const DS = {
+  ver: '20261203b',         // the same in all files (see App.init)
   // time bases of the device (OSC::ConfigureTimebase) and their sample rates
   // (os_host ds203 adc.cpp: 72 MHz / (PSC+1) / (ARR+1))
   timebases: [100e-9, 200e-9, 500e-9, 1e-6, 2e-6, 5e-6, 10e-6, 20e-6, 50e-6, 100e-6, 200e-6, 500e-6,

@@ -16,6 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
+  ver: '20261203b',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
@@ -24,10 +25,13 @@ const App = {
   dirty: false,
 
   async init() {
+    // all files of one version: an old script from the cache of the browser
+    // would mix the versions (Ctrl+Shift+R loads them again)
+    this.stale = [DS, Gen, Scope, View, Decoder, I18n].some(m => m.ver !== this.ver);
     Scope.load();
     I18n.lang = Scope.S.lang;
     try {
-      await Decoder.load('decoder.wasm');
+      await Decoder.load('decoder.wasm?v=' + this.ver);
       if (!Scope.S.dec) Scope.S.dec = Decoder.getConfig();
       this.decTexts = Decoder.texts();
     } catch (e) {
@@ -38,12 +42,13 @@ const App = {
     Scope.onFrame = f => this.onFrame(f);
     Scope.onStatus = (text, kind) => this.setStatus(text, kind);
     Scope.onState = () => this.renderHeader();
-    Scope.onConnect = () => { GenDev.mirror = null; GenDev.hwActive = false; GenDev.r = null; if (Scope.S.gen.on) this.genApply(); };
+    Scope.onConnect = () => { GenDev.mirror = null; GenDev.hwActive = false; GenDev.r = null; if (Scope.S.gen.on) this.genApply(); this.renderAll(); };
     this.genPreview();
     setInterval(() => this.genTick(), 40);
     this.pidTimer();
     this.renderAll();
     window.addEventListener('keydown', e => this.key(e));
+    if (this.stale) { this.setStatus(t('Old files of the page in the browser cache: press Ctrl+Shift+R'), 'err'); return; }
     if (!UsbLink.supported()) this.setStatus(t('WebUSB is not supported (use Chrome or Edge)'), 'err');
     else {
       navigator.usb.addEventListener('connect', () => { if (!Scope.link) Scope.connect(false); });
@@ -729,6 +734,7 @@ const App = {
       this.btn(t('Reset calibration'), () => { localStorage.removeItem('ds203web4cal'); location.reload(); }),
       this.btn(t('Reset settings'), () => { localStorage.removeItem('ds203web4'); location.reload(); })));
     p.append(this.section(t('Link')));
+    p.append(this.row(t('Page version'), h('span', { class: 'live small' }, this.ver)));
     p.append(this.row(t('Captures/s'), this.liveSpan('fps', () => Scope.stats.fps.toFixed(1))));
     p.append(this.row(t('Received'), this.liveSpan('bytes', () => DS.si(Scope.stats.bytes, 'B'))));
     p.append(h('div', { class: 'rowbtn' }, this.btn(t('USB speed test'), () => this.speedTest(), Scope.link ? '' : 'ghost')));

@@ -3,6 +3,7 @@
 // DS203 screen.
 
 const Decoder = {
+  ver: '20261203b',         // the same in all files (see App.init)
   ready: false,
   e: null,
   P: { Off: 0, Uart: 1, Lin: 2, I2c: 3, Spi: 4, OneWire: 5, Can: 6, Ws2812: 7, Nec: 8, Ps2: 9,

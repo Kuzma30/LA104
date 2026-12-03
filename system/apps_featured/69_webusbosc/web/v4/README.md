@@ -7,6 +7,12 @@ Page v3 is not changed.
 
 ## Start
 
+(`serve.sh` / `serve.bat` start `serve.py`: the files are sent without
+browser caching, a new version of the page is used at once. The page checks
+that all its scripts have one version, `ver` in js/*.js and `?v=` in
+index.html; change them together.)
+
+
     ./serve.sh            # Linux / macOS: http://localhost:8203/
     serve.bat             # Windows (Python 3)
 

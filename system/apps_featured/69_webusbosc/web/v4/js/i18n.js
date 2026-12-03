@@ -1,6 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
+  ver: '20261203b',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -115,6 +116,8 @@ const I18n = {
     'not connected: the values of v3': 'не з\'єднано: значення v3',
     'The zero and the gain of every V/div and the Wave Out volts come from MINICAL.CFG, as in the oscilloscope of the device. Calibrate with MiniCal or Tools / Zero of the oscilloscope, then Read again.':
       'Нуль і підсилення кожного В/под та вольти Wave Out беруться з MINICAL.CFG, як в осцилографі пристрою. Калібруйте в MiniCal або Tools / Zero осцилографа, потім «Прочитати знову».',
+    'Old files of the page in the browser cache: press Ctrl+Shift+R': 'У кеші браузера старі файли сторінки: натисніть Ctrl+Shift+R',
+    'Page version': 'Версія сторінки',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',
