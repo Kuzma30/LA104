@@ -64,6 +64,9 @@ The program (`source/v3`, LA104 fork):
   returns its address)
 - `OSC::SetPeak(K, P, T)`: peak detection of FPGA 2.68 (as gabmini
   Buf:Peak); returns 1, or 2 when the FPGA is older
+- `CAL::Load()`: reads MINICAL.CFG (the calibration of the oscilloscope /
+  MiniCal) into the RAM, returns its address (0: no file); page v4 reads it
+  with MEM::Read32
 - the WebUSB landing page is http://localhost:8203/ (the local server of
   web/v4), not the page of gabonator
 - built with --gc-sections: it has to end below logic.elf (0x08068000)

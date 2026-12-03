@@ -2,6 +2,7 @@
 #include "terminal.h"
 #include "memory.h"
 #include "screen.h"
+#include "cal.h"
 #include "adc.h"
 #include "rpc.h"
 #include "evaluator.h"
