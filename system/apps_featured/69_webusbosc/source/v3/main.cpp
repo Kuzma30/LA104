@@ -1,7 +1,9 @@
 #include <library.h>
 #include "terminal.h"
 #include "memory.h"
+#include "../../../../apps_ds213/58_gabmini/source/Oscilloscope/Meas/FpgaRegs.h"
 #include "screen.h"
+#include "freqhw.h"
 #include "cal.h"
 #include "adc.h"
 #include "rpc.h"
@@ -133,6 +135,7 @@ int main(void)
       TERMINAL::Print("{ret:%d}", result);
     }
     SCREEN::Loop();
+    FHW::Tick();
     EVERY(1000)
     {
       BIOS::LCD::Printf(BIOS::LCD::Width-16, BIOS::LCD::Height-14, RGB565(b0b0b0), RGB565(404040), "%c", anim[animphase++&7]);

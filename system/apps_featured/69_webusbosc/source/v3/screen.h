@@ -15,7 +15,7 @@ namespace SCREEN
   const char* const textRes[] = {"50mV", "100mV", "200mV", "500mV", "1V", "2V", "5V", "10V"};
   const char* const textTime[] = {"100ns", "200ns", "500ns", "1us", "2us", "5us", "10us", "20us", "50us",
     "100us", "200us", "500us", "1ms", "2ms", "5ms", "10ms", "20ms", "50ms", "100ms", "200ms", "500ms", "1s"};
-  const char* const textTrig[] = {"\\ fall", "/ rise", "low", "high", "<T low", ">T low", "<T high", ">T high", "none"};
+  const char* const textTrig[] = {"fall", "rise", "low", "high", "<T0", ">T0", "<T1", ">T1", "none"};
 
   void DrawText()
   {
@@ -53,7 +53,6 @@ namespace SCREEN
     {
       bLayout = true;
       BIOS::LCD::Bar(CRect(0, 14, BIOS::LCD::Width, BIOS::LCD::Height - 14), RGB565(202020));
-      BIOS::LCD::Print(20, YT - 30, RGB565(b0b0b0), RGBTRANS, "Connected, the signal is on the computer");
     }
     bDirty = false;
     nShown = nFrames;
@@ -77,40 +76,11 @@ namespace SCREEN
   }
 
   // ---------------------------------------------------------------- FPGA
+  // the register access of the oscilloscope (gabmini Meas/FpgaRegs.h, the
+  // timing and the line states SYS expects)
   static inline volatile uint32_t& Reg(uint32_t a) { return *(volatile uint32_t*)a; }
-  enum : uint32_t { GPIOA_BSRR = 0x40010810, GPIOA_BRR = 0x40010814, GPIOC_BSRR = 0x40011010, GPIOC_BRR = 0x40011014,
-    SCK = 1 << 6, SDA = 1 << 7, C_D = 1 << 4, H_L = 1 << 5 };
-
-  // FPGA register write (SendByte of SYS, as gabmini FpgaBus)
-  static void SendByte(uint8_t n)
-  {
-    Reg(GPIOA_BSRR) = SCK;
-    for (int i = 0; i < 8; i++)
-    {
-      Reg((n << i) & 0x80 ? GPIOA_BSRR : GPIOA_BRR) = SDA;
-      Reg(GPIOA_BRR) = SCK;
-      Reg(GPIOA_BSRR) = SCK;
-    }
-    Reg(GPIOA_BRR) = SDA;
-    Reg(GPIOA_BRR) = SCK;
-    Reg(GPIOA_BSRR) = SDA;
-  }
-  static void FpgaSet(uint8_t a, uint8_t v)
-  {
-    Reg(GPIOC_BSRR) = H_L;
-    SendByte(a);
-    Reg(GPIOC_BRR) = H_L;
-    SendByte(v);
-  }
-  static uint16_t FpgaRead(uint8_t sel)
-  {
-    FpgaSet(5, sel);
-    Reg(GPIOC_BSRR) = C_D;
-    __asm volatile ("dsb" ::: "memory");
-    uint16_t n = *(volatile uint16_t*)0x64000000;
-    Reg(GPIOC_BRR) = C_D;
-    return n;
-  }
+  __attribute__((noinline)) static void FpgaSet(uint8_t a, uint8_t v) { Fpga::Init(); Fpga::SetParam(a, v); }
+  __attribute__((noinline)) static uint16_t FpgaRead(uint8_t sel) { Fpga::Init(); return Fpga::Read(sel); }
 
   // OSC::SetPeak(K, P, T): peak detection over K fast samples of P clocks
   // (72 MHz) each, the trigger time T (samples) x K; K < 2: off. After

@@ -65,6 +65,8 @@ namespace RPC
       return (uint32_t)BIOS::DAC::GetFrequency;
     if (strcmp(command, "GEN::SetDuty")==0)
       return (uint32_t)BIOS::DAC::SetDuty;
+    if (strcmp(command, "OSC::FreqHw")==0)
+      return (uint32_t)FHW::Get;
     if (strcmp(command, "CAL::Load")==0)
       return (uint32_t)CAL::Load;
     if (strcmp(command, "GEN::Am")==0)

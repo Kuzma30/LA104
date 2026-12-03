@@ -1,7 +1,7 @@
 MEMORY
 {
 /*  rom (rx)  : ORIGIN = 0x0801ed00, LENGTH = 60K*/
-  rom (rx) : ORIGIN = 0x08064100, LENGTH = 0x5F00   /* up to logic.elf at 0x08068000 */
+  rom (rx) : ORIGIN = 0x08064100, LENGTH = 0x3F00   /* up to logic.elf at 0x08068000 */
 
   ram (rwx) : ORIGIN = 0x20005200, LENGTH = 16K
   null (rwx): ORIGIN = 0x00001000, LENGTH = 8K

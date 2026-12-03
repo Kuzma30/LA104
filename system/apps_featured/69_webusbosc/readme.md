@@ -64,9 +64,17 @@ The program (`source/v3`, LA104 fork):
   returns its address)
 - `OSC::SetPeak(K, P, T)`: peak detection of FPGA 2.68 (as gabmini
   Buf:Peak); returns 1, or 2 when the FPGA is older
+- `OSC::FreqHw(src, thr, hys)`: the measurement FreqHW of the oscilloscope
+  (the edge counters of the FPGA, gated in the main loop: mHz, 2e9 + kHz
+  above 2 MHz, -1 no value yet, -2 the FPGA has no such counter)
+- the FPGA registers are written and read as the oscilloscope does it
+  (gabmini Meas/FpgaRegs.h: the timing, C_D / H_L as SYS expects)
 - `CAL::Load()`: reads MINICAL.CFG (the calibration of the oscilloscope /
   MiniCal) into the RAM, returns its address (0: no file); page v4 reads it
   with MEM::Read32
 - the WebUSB landing page is http://localhost:8203/ (the local server of
   web/v4), not the page of gabonator
-- built with --gc-sections: it has to end below logic.elf (0x08068000)
+- built with --gc-sections: it has to end below logic.elf (0x08068000);
+  the rom region of app.lds stops the link before. Now 0x08067FE9: the
+  flash is full, a new feature needs space first (e.g. the streaming mode
+  of page v3)
