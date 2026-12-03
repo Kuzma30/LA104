@@ -83,5 +83,35 @@ for (let i = 0; i < 4; i++) {
 const up = DS.unpackPeak(pw, 9, [{ pos: 128, range: 4 }, { pos: 128, range: 4 }]);
 ok(up.n === 4 && up.p0 === 1 && Math.abs(up.w.ylo[0][2] - DS.screen(0, 102, { pos: 128, range: 4 })) < 1e-4 && up.data[3] === 111, 'unpackPeak ' + up.n + ' ' + up.p0 + ' ' + up.data[3]);
 
+// MINICAL.CFG: a sector of calib.h (test/cal_ref), volts and zero as the
+// oscilloscope computes them, the DAC line
+{
+  const L = require('fs').readFileSync(__dirname + '/cal_ref.txt', 'utf8').trim().split('\n');
+  const sec = Uint8Array.from(L[0].match(/../g).map(x => parseInt(x, 16)));
+  const m = DS.parseMinical(sec);
+  ok(m && m.version === 3 && m.dac && m.defaults === 0, 'parseMinical ' + JSON.stringify(m && { v: m.version, dac: m.dac, d: m.defaults }));
+  DS.mcal = m;
+  for (const line of L.slice(2, 8)) {
+    const [ch, range, P, raw, v, z] = line.split(' ').map(Number);
+    near(DS.calQ(m.c[ch][range], P) / -m.c[ch][range].k, z, 1e-4, 'zero ' + line);
+    // the page: a screen position whose position for the device is P
+    const pos = Math.round(z);
+    const P2 = DS.mcalPos(ch, range, pos);
+    const c = { pos, range, probe: 1 };
+    const vv = DS.volts(ch, raw, c);
+    // P2 may differ from P by the rounding of pos: compare with the C value of P2 when equal
+    if (P2 === P) near(vv, v, 1e-4, 'volts ' + line);
+    near(DS.rawOf(ch, DS.screen(ch, raw, c), c), raw, 1e-9, 'screen/raw ' + line);
+  }
+  const [uv, code] = L[8].split(' ').map(Number);
+  const Gs = require('../js/gen.js').Gen;
+  global.DS = DS;
+  near(Gs.volts(2048) * 1e6, uv, 2, 'DAC volts');
+  ok(Math.abs(Gs.code(1.0) - code) <= 1, 'DAC code ' + Gs.code(1.0) + ' ' + code);
+  sec[20] ^= 1;
+  ok(DS.parseMinical(sec) === null, 'checksum');
+  DS.mcal = null;
+}
+
 console.log(fails ? fails + ' failed' : 'all ok');
 process.exit(fails ? 1 : 0);

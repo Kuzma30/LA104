@@ -60,12 +60,17 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
   new webusb.elf); the PID regulator (CH1 measured, Wave Out a DC level) with
   a simulation. Off = DC 0 V; the page does not touch Wave Out before the
   output is switched on.
-- CSV of the capture, PNG of the plot, settings export, zero and gain
-  calibration, Ukrainian and English.
+- Calibration: `MINICAL.CFG` of the device (MiniCal, Tools / Zero of the
+  oscilloscope) is read at connect (`CAL::Load` of webusb.elf): the zero and
+  the gain of every V/div and the Wave Out volts are the same as in the
+  oscilloscope. Without the file (or with an older webusb.elf) the values of
+  page v3 with Auto zero and gain in Setup.
+- CSV of the capture, PNG of the plot, settings export, Ukrainian and English.
 
 ## Files
 
     index.html, css/, js/        the page
     decoder.wasm                 wasm/build.sh (clang, wasm-ld, no libc)
     test/                        node test/test_dsp.js, test_decoder.js, test_usb.js, test_gen.js
-                                 (gen_ref.txt: CoreGenerator.cpp on the PC, gen_ref/)
+                                 (gen_ref.txt: CoreGenerator.cpp on the PC, gen_ref/;
+                                 cal_ref.txt: calib.h of 65_minical, cal_ref/)

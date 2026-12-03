@@ -483,7 +483,7 @@ const App = {
     const S = Scope.S, g = S.gen, r = this.genR, W = Gen.W, M = Gen.M;
     if (!r) return '';
     const L = [];
-    if (r.kind === 'dc') L.push(t('DC level') + ' ' + DS.si(g.offset / 100 * Gen.FullScaleV, 'V'));
+    if (r.kind === 'dc') L.push(t('DC level') + ' ' + DS.si(Gen.volts(r.buf[0]), 'V'));
     else {
       if (r.mod === M.Sweep) L.push(t('Sweep') + ' ' + this.fmtF(g.sweepFrom) + ' → ' + this.fmtF(g.sweepTo) + ', ' + g.sweepTime + ' s' + (g.sweepLog ? ', log' : ''));
       else L.push(t('Frequency') + ' ' + this.fmtF(r.real) + (r.real && Math.abs(r.real - g.freq) > g.freq * 1e-6 ? '  (' + t('set') + ' ' + this.fmtF(g.freq) + ')' : ''));
@@ -495,7 +495,7 @@ const App = {
         (r.mod === M.Am && GenDev.r && GenDev.r.amMissing ? ' — ' + t('needs the new webusb.elf') : ''));
       else if (g.mod && !r.mod) L.push(t('No AM for this wave'));
     }
-    if (r.kind !== 'square' && r.kind !== 'dc') L.push(t('Swing') + ' ' + DS.si(g.ampl / 100 * Gen.FullScaleV, 'V') + ' ' + t('p-p') + ', ' + t('middle') + ' ' + DS.si(g.offset / 100 * Gen.FullScaleV, 'V'));
+    if (r.kind !== 'square' && r.kind !== 'dc') L.push(t('Swing') + ' ' + DS.si(Gen.volts(4095 * g.ampl / 100) - Gen.volts(0), 'V') + ' ' + t('p-p') + ', ' + t('middle') + ' ' + DS.si(Gen.volts(4095 * g.offset / 100), 'V'));
     if (this.genError) L.push('! ' + this.genError);
     if (Scope.link && GenDev.lastRegs && S.gen.on) L.push('', GenDev.diagText());
     if (!Scope.link) L.push(t('Not connected: preview only'));
@@ -582,7 +582,7 @@ const App = {
       if (g.wave !== W.Dc) p.append(this.row(t('Amplitude'), this.slider(0, 100, g.ampl, v => set('ampl', v, true), v => set('ampl', v)),
         this.liveSpan('gampl', () => g.ampl + ' %')));
       p.append(this.row(g.wave === W.Dc ? t('Level') : t('Offset'), this.slider(0, 100, g.offset, v => set('offset', v, true), v => set('offset', v)),
-        this.liveSpan('goff', () => DS.si(g.offset / 100 * Gen.FullScaleV, 'V'))));
+        this.liveSpan('goff', () => DS.si(Gen.volts(4095 * g.offset / 100), 'V'))));
       if (g.wave !== W.Dc && g.wave !== W.Noise && g.wave !== W.TriHw) p.append(this.row('', this.check(t('DDS (more periods in the buffer, exact frequency)'), g.dds, v => set('dds', v))));
     }
     const pre = h('pre', { class: 'readout' });
@@ -685,10 +685,10 @@ const App = {
         meas = s / k;
       }
       this.pidMeas = meas;
-      const out = this.pid.step(P.target, meas, dt, P.kp, P.ki, P.kd, 0, Gen.FullScaleV);
+      const out = this.pid.step(P.target, meas, dt, P.kp, P.ki, P.kd, Math.max(0, Gen.volts(0)), Gen.volts(4095));
       this.pidSteps++;
       if (P.mode === 'run' && !Scope.hasJob('pid'))
-        Scope.job('pid', link => GenDev.dc(link, Scope.bufPtr, out / Gen.FullScaleV * 0xfff));
+        Scope.job('pid', link => GenDev.dc(link, Scope.bufPtr, Gen.code(out)));
       if (Scope.S.panel === 'gen') this.updateLive();
     }, Math.max(20, P.period));
   },
@@ -707,6 +707,14 @@ const App = {
         this.renderAll();
       })));
     p.append(this.section(t('Calibration')));
+    const ci = { ok: 'MINICAL.CFG ' + t('of the device') + (DS.mcal ? ' (v' + DS.mcal.version + (DS.mcal.dac ? ', DAC' : '') + (DS.mcal.defaults ? ', ' + DS.mcal.defaults + ' ' + t('ranges default') : '') + ')' : ''),
+      nofile: t('no MINICAL.CFG on the device (or an older webusb.elf): the values of v3'), old: t('no MINICAL.CFG on the device (or an older webusb.elf): the values of v3'),
+      bad: t('MINICAL.CFG not valid: the values of v3'), none: t('not connected: the values of v3') }[Scope.calInfo || 'none'];
+    p.append(this.row(t('Source'), h('span', { class: DS.mcal ? 'live' : 'live small' }, ci)));
+    if (Scope.link) p.append(h('div', { class: 'rowbtn' }, this.btn(t('Read again'), () => Scope.job('cal', async link => {
+      await Scope.loadCal(link); Scope.applyAll(); this.renderAll();
+    }))));
+    if (!DS.mcal) {
     for (let k = 0; k < 2; k++) {
       const c = S.ch[k];
       p.append(this.row('CH' + (k + 1) + ' ' + t('zero'),
@@ -716,6 +724,7 @@ const App = {
         this.num(DS.cal.scale[k][c.range], v => { DS.cal.scale[k][c.range] = v; this.changed(); }, { step: 0.001 })));
     }
     p.append(h('p', { class: 'hint' }, t('Auto zero: ground the input (or DC coupling without a signal), the mean of the buffer becomes the zero of this V/div. Gain: the correction of the volts of this V/div (v3 values by default).')));
+    } else p.append(h('p', { class: 'hint' }, t('The zero and the gain of every V/div and the Wave Out volts come from MINICAL.CFG, as in the oscilloscope of the device. Calibrate with MiniCal or Tools / Zero of the oscilloscope, then Read again.')));
     p.append(h('div', { class: 'rowbtn' },
       this.btn(t('Reset calibration'), () => { localStorage.removeItem('ds203web4cal'); location.reload(); }),
       this.btn(t('Reset settings'), () => { localStorage.removeItem('ds203web4'); location.reload(); })));

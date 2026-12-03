@@ -108,6 +108,13 @@ const I18n = {
     'USB speed test': 'Тест швидкості USB', 'Measuring...': 'Вимірювання...', 'Not connected': 'Не з\'єднано',
     'Answer (command + reply)': 'Відповідь (команда + відповідь)', 'Bulk rate (without the command)': 'Швидкість потоку (без команди)',
     'Stream of the logic analyzer': 'Потік логічного аналізатора', 'changes/s (18 bit words)': 'змін/с (18-бітні слова)',
+    'of the device': 'пристрою', 'ranges default': 'діапазонів типові', 'Read again': 'Прочитати знову',
+    'no MINICAL.CFG on the device: the values of v3': 'на пристрої немає MINICAL.CFG: значення v3',
+    'no MINICAL.CFG on the device (or an older webusb.elf): the values of v3': 'на пристрої немає MINICAL.CFG (або старий webusb.elf): значення v3',
+    'MINICAL.CFG not valid: the values of v3': 'MINICAL.CFG пошкоджений: значення v3',
+    'not connected: the values of v3': 'не з\'єднано: значення v3',
+    'The zero and the gain of every V/div and the Wave Out volts come from MINICAL.CFG, as in the oscilloscope of the device. Calibrate with MiniCal or Tools / Zero of the oscilloscope, then Read again.':
+      'Нуль і підсилення кожного В/под та вольти Wave Out беруться з MINICAL.CFG, як в осцилографі пристрою. Калібруйте в MiniCal або Tools / Zero осцилографа, потім «Прочитати знову».',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',

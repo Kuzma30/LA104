@@ -39,6 +39,7 @@ class FakeDev {
       else if (/MEM::GetBufferPtr/.test(cmd)) text('{ret:536871000}');
       else if (/OSC::SetPeak/.test(cmd)) text('{ret:1}');
       else if (/GEN::Am/.test(cmd)) text('{ret:536880000}');
+      else if (/CAL::Load/.test(cmd)) text('{ret:' + (this.cal ? 0x20005408 : 0) + '}');
       else if ((m = /MEM::Write\(0x([0-9a-f]+),"([0-9a-f]*)"\)/.exec(cmd))) {
         const a = parseInt(m[1], 16);
         for (let i = 0; i < m[2].length / 2; i++) this.mem.set(a + i, parseInt(m[2].substr(i * 2, 2), 16));
@@ -119,6 +120,28 @@ class FakeDev {
     ok(await link.ret('MEM::GetBufferPtr();') === 536871000, 'answer after sync');
     // an answer late after a timeout: one answer behind until sync
     dev.log = [];
+  }
+  // MINICAL.CFG read from the device (CAL::Load + MEM::Read32)
+  {
+    const link = new UsbLink();
+    const dev = new FakeDev('split');
+    link.device = dev; link.readLoop();
+    Scope.S = Scope.defaults();
+    await Scope.loadCal(link);
+    ok(Scope.calInfo === 'nofile' && DS.mcal === null, 'no MINICAL.CFG');
+    const hex = fs.readFileSync(__dirname + '/cal_ref.txt', 'utf8').split('\n')[0];
+    hex.match(/../g).forEach((x, i) => dev.mem.set(0x20005408 + i, parseInt(x, 16)));
+    dev.cal = true;
+    await Scope.loadCal(link);
+    ok(Scope.calInfo === 'ok' && DS.mcal && DS.mcal.dac, 'MINICAL.CFG read ' + Scope.calInfo);
+    const reads = dev.log.filter(c => c.startsWith('MEM::Read32')).length;
+    ok(reads === 128, 'reads ' + reads);
+    // ConfigureInput gets the position of the oscilloscope for the zero
+    Scope.pending = [];
+    Scope.applyInput(0);
+    const c0 = Scope.S.ch[0];
+    ok(Scope.pending[0] === 'OSC::ConfigureInput(0,0,' + c0.range + ',' + DS.mcalPos(0, c0.range, c0.pos) + ');', 'input ' + Scope.pending[0]);
+    DS.mcal = null;
   }
   // the generator: sine 1 kHz, then software AM (GEN::Am), then a sweep tick
   {

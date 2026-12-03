@@ -107,7 +107,7 @@ const Scope = {
   applyInput(k) {
     if (k > 1) return;
     const c = this.S.ch[k];
-    this.cmd('OSC::ConfigureInput(' + k + ',' + c.couple + ',' + c.range + ',' + DS.zeroFor(k, c.pos) + ');');
+    this.cmd('OSC::ConfigureInput(' + k + ',' + c.couple + ',' + c.range + ',' + DS.chMap(k, c).offset + ');');
     this.applyTrigger();
   },
   applyTimebase() {
@@ -157,6 +157,7 @@ const Scope = {
       if (!await link.sync()) throw new Error('sync');
       this.bufPtr = await link.ret('MEM::GetBufferPtr();');
       if (!this.ramPtr(this.bufPtr)) throw new Error('buffer ' + this.bufPtr);
+      await this.loadCal(link);
     } catch (e) {
       this.status(t('The device does not answer: start the WebUSB oscilloscope on the DS203'), 'err');
       await link.close(); this.link = null; return;
@@ -239,6 +240,30 @@ const Scope = {
   },
 
   sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
+
+  // MINICAL.CFG of the device (CAL::Load of webusb.elf, read with
+  // MEM::Read32); without it (no file, an older webusb.elf) the v3 values
+  calInfo: '',
+  async loadCal(link) {
+    DS.mcal = null;
+    this.calInfo = 'none';
+    const p = await link.ret('CAL::Load();');
+    if (!this.ramPtr(p)) { this.calInfo = p ? 'old' : 'nofile'; return; }
+    const b = new Uint8Array(512);
+    for (let i = 0; i < 128; i++) {
+      const v = (await link.ret('MEM::Read32(0x' + (p + i * 4).toString(16) + ');')) >>> 0;
+      b[i * 4] = v & 255; b[i * 4 + 1] = (v >> 8) & 255; b[i * 4 + 2] = (v >> 16) & 255; b[i * 4 + 3] = v >>> 24;
+    }
+    const m = DS.parseMinical(b);
+    if (!m) { this.calInfo = 'bad'; return; }
+    DS.mcal = m;
+    this.calInfo = 'ok';
+    // the positions as the zero levels the file allows
+    for (let k = 0; k < 2; k++) {
+      const c = this.S.ch[k];
+      c.pos = Math.max(DS.posMin(k), Math.min(DS.posMax(k), c.pos));
+    }
+  },
   // an address in the RAM of the DS203 (the wave buffer of the generator)
   ramPtr(p) { return p >= 0x20000000 && p < 0x2000C000; },
 

@@ -42,18 +42,94 @@ const DS = {
         return Math.floor((pos - c[i][0]) / (c[i + 1][0] - c[i][0]) * (c[i + 1][1] - c[i][1]) + c[i][1]);
     return 0;
   },
-  posMin(ch) { return this.cal.zero[ch][0][0]; },
-  posMax(ch) { return this.cal.zero[ch][this.cal.zero[ch].length - 1][0]; },
+  // MINICAL.CFG of the device (CAL::Load): the calibration of the
+  // oscilloscope; null: the v3 values above
+  mcal: null,
+
+  // how a raw ADC value of a channel becomes a screen value: the raw value
+  // of 0 V (zero), the screen units per raw unit (gain) and the offset sent
+  // with OSC::ConfigureInput
+  chMap(ch, c) {
+    if (this.mcal) {
+      const cv = this.mcal.c[ch][c.range];
+      const P = this.mcalPos(ch, c.range, c.pos);
+      return { zero: -this.calQ(cv, P) / cv.k, gain: cv.k / 2048, offset: P };
+    }
+    return { zero: c.pos + this.cal.trim[ch][c.range], gain: this.cal.scale[ch][c.range], offset: this.zeroFor(ch, c.pos) };
+  },
+  posMin(ch) { return this.mcal ? this.mcalRange(ch)[0] : this.cal.zero[ch][0][0]; },
+  posMax(ch) { return this.mcal ? this.mcalRange(ch)[1] : this.cal.zero[ch][this.cal.zero[ch].length - 1][0]; },
 
   // screen value (0..255, 32 per division) of a raw sample of CH1/CH2
-  screen(ch, raw, c) {
-    return (raw - this.cal.trim[ch][c.range] - c.pos) * this.cal.scale[ch][c.range] + c.pos;
-  },
-  rawOf(ch, y, c) {
-    return (y - c.pos) / this.cal.scale[ch][c.range] + c.pos + this.cal.trim[ch][c.range];
-  },
+  screen(ch, raw, c) { const m = this.chMap(ch, c); return c.pos + (raw - m.zero) * m.gain; },
+  rawOf(ch, y, c) { const m = this.chMap(ch, c); return (y - c.pos) / m.gain + m.zero; },
   volts(ch, raw, c) {
     return (this.screen(ch, raw, c) - c.pos) / this.Div * this.ranges[c.range] * (c.probe || 1);
+  },
+
+  // ---- MINICAL.CFG (65_minical/source/calib.h, the same arithmetic)
+  calDefault() {
+    const q0 = -24, q2 = 249, q1 = (q0 + q2) >> 1;
+    return { qin: [q0, q1, q2], qout: [0, -Math.trunc((q1 - q0) * (256 << 11) / (q2 - q0)), -(256 << 11)], k: 2048 };
+  },
+  // Q at a position: the line through the points (also outside them)
+  calQ(c, pos) {
+    let b = 0, e = 2;
+    while (e - b > 1) { const m = (b + e) >> 1; if (pos >= c.qin[m]) b = m; else e = m; }
+    return Math.trunc((pos - c.qin[b]) * (c.qout[e] - c.qout[b]) / (c.qin[e] - c.qin[b])) + c.qout[b];
+  },
+  // the position for the oscilloscope (0..255) whose 0 V is nearest to the
+  // wanted raw value
+  mcalPos(ch, range, pos) {
+    const key = ch + ':' + range + ':' + pos;
+    const cache = this.mcal.cache || (this.mcal.cache = {});
+    if (cache[key] !== undefined) return cache[key];
+    const cv = this.mcal.c[ch][range];
+    let best = 0, bd = Infinity;
+    for (let P = 0; P <= 255; P++) {
+      const d = Math.abs(-this.calQ(cv, P) / cv.k - pos);
+      if (d < bd) { bd = d; best = P; }
+    }
+    return (cache[key] = best);
+  },
+  // the zero levels the positions 0..255 reach (all ranges), within the screen
+  mcalRange(ch) {
+    let lo = 255, hi = 0;
+    for (const cv of this.mcal.c[ch]) for (const P of [0, 255]) {
+      const z = -this.calQ(cv, P) / cv.k;
+      lo = Math.min(lo, z); hi = Math.max(hi, z);
+    }
+    return [Math.max(0, Math.ceil(lo)), Math.min(255, Math.floor(hi))];
+  },
+  calSum(b, from, n) { let s = 5381; for (let i = 0; i < n; i++) s = (Math.imul(s, 33) + b[from + i]) >>> 0; return s; },
+  // the sector of MINICAL.CFG; null when not valid
+  parseMinical(b) {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (b.length < 12 || dv.getUint32(0, true) !== 0x41434d47) return null;
+    const ver = dv.getUint32(4, true);
+    if (ver !== 2 && ver !== 3) return null;
+    const item = 18 + (ver === 3 ? 4 : 0);
+    if (12 + 16 * item > b.length || this.calSum(b, 12, 16 * item) !== dv.getUint32(8, true)) return null;
+    const out = { version: ver, c: [[], []], dac: null, defaults: 0 };
+    let q = 12;
+    for (let ch = 0; ch < 2; ch++)
+      for (let r = 0; r < 8; r++) {
+        const c = { qin: [0, 1, 2].map(i => dv.getInt16(q + i * 2, true)), qout: [0, 1, 2].map(i => dv.getInt32(q + 6 + i * 4, true)), k: 2048 };
+        if (ver === 3) c.k = dv.getInt32(q + 18, true);
+        q += item;
+        const ok = c.qin[1] > c.qin[0] && c.qin[2] > c.qin[1] && c.k >= 1024 && c.k <= 4096;
+        if (!ok) out.defaults++;
+        out.c[ch].push(ok ? c : this.calDefault());
+      }
+    // the DAC trailer: "GDAC", code[2], uv[2], sum
+    if (q + 20 <= b.length && dv.getUint32(q, true) === 0x43414447 && this.calSum(b, q + 4, 12) === dv.getUint32(q + 16, true)) {
+      const d = { code: [dv.getInt16(q + 4, true), dv.getInt16(q + 6, true)], uv: [dv.getInt32(q + 8, true), dv.getInt32(q + 12, true)] };
+      const span = d.code[1] - d.code[0], dvv = d.uv[1] - d.uv[0];
+      const s = span < 0 ? -1 : 1;
+      if (d.code.every(x => x >= 0 && x <= 4095) && Math.abs(span) >= 256 && dvv * s >= Math.abs(span) * 150 && dvv * s <= Math.abs(span) * 2200)
+        out.dac = d;
+    }
+    return out;
   },
 
   // the samples (3 bytes each) as arrays: volts of CH1, CH2, screen values,
@@ -62,10 +138,10 @@ const DS = {
     const w = { n, v: [new Float32Array(n), new Float32Array(n)], y: [new Float32Array(n), new Float32Array(n)],
                 d: [new Uint8Array(n), new Uint8Array(n)] };
     for (let k = 0; k < 2; k++) {
-      const c = chs[k], sc = this.cal.scale[k][c.range], tr = this.cal.trim[k][c.range];
+      const c = chs[k], m = this.chMap(k, c);
       const vk = this.ranges[c.range] * (c.probe || 1) / this.Div;
       for (let i = 0; i < n; i++) {
-        const y = (data[i * 3 + k] - tr - c.pos) * sc + c.pos;
+        const y = c.pos + (data[i * 3 + k] - m.zero) * m.gain;
         w.y[k][i] = y;
         w.v[k][i] = (y - c.pos) * vk;
       }
@@ -119,11 +195,11 @@ const DS = {
     const w = this.unpack(mid, n, chs);
     w.ylo = []; w.yhi = []; w.vlo = []; w.vhi = [];
     for (let k = 0; k < 2; k++) {
-      const c = chs[k], sc = this.cal.scale[k][c.range], tr = this.cal.trim[k][c.range];
+      const c = chs[k], m = this.chMap(k, c);
       const vk = this.ranges[c.range] * (c.probe || 1) / this.Div;
       const yl = new Float32Array(n), yh = new Float32Array(n), vl = new Float32Array(n), vh = new Float32Array(n);
       for (let i = 0; i < n; i++) {
-        yl[i] = (raw[k][0][i] - tr - c.pos) * sc + c.pos; yh[i] = (raw[k][1][i] - tr - c.pos) * sc + c.pos;
+        yl[i] = c.pos + (raw[k][0][i] - m.zero) * m.gain; yh[i] = c.pos + (raw[k][1][i] - m.zero) * m.gain;
         vl[i] = (yl[i] - c.pos) * vk; vh[i] = (yh[i] - c.pos) * vk;
       }
       w.ylo.push(yl); w.yhi.push(yh); w.vlo.push(vl); w.vhi.push(vh);

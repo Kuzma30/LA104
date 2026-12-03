@@ -8,6 +8,18 @@
 const Gen = {
   CPU: 72e6, MinTicks: 40, SqMax: 12e6, FreqMin: 0.1, MaxSamples: 1024, PeriodSamples: 512,
   FullScaleV: 2.25,         // Wave Out at DAC 0xfff (gabmini WAVEOUT_FULLSCALE_MV)
+  // volts of a DAC code and the code of volts: the DAC calibration of
+  // MINICAL.CFG (MiniCal) when the device has it, else 0 .. FullScaleV
+  volts(code) {
+    const d = typeof DS !== 'undefined' && DS.mcal && DS.mcal.dac;
+    if (!d) return code / 4095 * this.FullScaleV;
+    return (d.uv[0] + (d.uv[1] - d.uv[0]) * (code - d.code[0]) / (d.code[1] - d.code[0])) / 1e6;
+  },
+  code(v) {
+    const d = typeof DS !== 'undefined' && DS.mcal && DS.mcal.dac;
+    const c = !d ? v / this.FullScaleV * 4095 : d.code[0] + (v * 1e6 - d.uv[0]) * (d.code[1] - d.code[0]) / (d.uv[1] - d.uv[0]);
+    return Math.max(0, Math.min(4095, Math.round(c)));
+  },
   W: { Dc: 0, SinHq: 1, SinLq: 2, Tri: 3, Saw: 4, Square: 5, Cardiac: 6, Noise: 7, TriHw: 8, Volatile: 9 },
   names: ['DC', 'Sine HQ', 'Sine LQ', 'Triangle', 'Sawtooth', 'Square', 'Cardiac', 'Noise', 'Triangle HW', 'Custom'],
   M: { Off: 0, Am: 1, Fm: 2, Sweep: 3 },
