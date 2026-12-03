@@ -50,7 +50,10 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
 - Protocol decoders of the device: `decoder.wasm` is `58_gabmini`
   `DecoderCore.cpp` built for the browser (UART, LIN, I2C, SPI, 1-Wire, CAN,
   WS2812, NEC, PS/2, Pulse, Counter, Encoder, USB), band under the plot, list,
-  copy, CSV.
+  copy, CSV. A plot of the decoded values against time: Pulse (frequency,
+  duty, width, period), Counter (rate, count), Encoder (position, speed),
+  the data values of the other decoders; this capture or accumulated over
+  the captures, statistics, CSV; a click moves the view to that time.
 - Math as on the device: A, B, C from CH1, CH2, R1..R4, K; 13 operators;
   F(A) = FIR filter from a `FILTER.TXT` of the device format.
 - References R1..R4 (stored in the browser, CSV out and in).

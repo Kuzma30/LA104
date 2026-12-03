@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261203b',         // the same in all files (see App.init)
+  ver: '20261203c',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -118,6 +118,9 @@ const I18n = {
       'Нуль і підсилення кожного В/под та вольти Wave Out беруться з MINICAL.CFG, як в осцилографі пристрою. Калібруйте в MiniCal або Tools / Zero осцилографа, потім «Прочитати знову».',
     'Old files of the page in the browser cache: press Ctrl+Shift+R': 'У кеші браузера старі файли сторінки: натисніть Ctrl+Shift+R',
     'Page version': 'Версія сторінки',
+    'Plot against time': 'Графік від часу', 'Value': 'Значення', 'Captures': 'Захоплення', 'This one': 'Поточне',
+    'Accumulate': 'Накопичувати', 'Width': 'Тривалість', 'Event count': 'Кількість', 'Event rate': 'Частота подій', 'Speed': 'Швидкість',
+    'Data value': 'Значення даних', 'No values': 'Немає значень', 'Points': 'Точок', 'mean': 'середнє',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',

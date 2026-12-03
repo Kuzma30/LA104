@@ -81,3 +81,4 @@ canvas.genprev, canvas.genedit { width: 100%; display: block; border: 1px solid 
 canvas.genedit { cursor: crosshair; touch-action: none; }
 input.wide { width: 120px; }
 small.dim { color: var(--dim); }
+canvas.decplot { width: 100%; display: block; border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; cursor: pointer; }
