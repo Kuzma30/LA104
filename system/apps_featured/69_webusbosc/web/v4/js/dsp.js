@@ -2,7 +2,7 @@
 // measurements, FFT, math with FIR, mask test. Pure functions (node tests).
 
 const DS = {
-  ver: '20261203c',         // the same in all files (see App.init)
+  ver: '20261203d',         // the same in all files (see App.init)
   // time bases of the device (OSC::ConfigureTimebase) and their sample rates
   // (os_host ds203 adc.cpp: 72 MHz / (PSC+1) / (ARR+1))
   timebases: [100e-9, 200e-9, 500e-9, 1e-6, 2e-6, 5e-6, 10e-6, 20e-6, 50e-6, 100e-6, 200e-6, 500e-6,
@@ -237,7 +237,7 @@ const DS = {
   },
 
   // ------------------------------------------------------------ measurements
-  measTypes: ['Vpp', 'Vmax', 'Vmin', 'Vavg', 'Vrms', 'Freq', 'Period', 'Duty', 'WidthH', 'WidthL', 'Rise', 'Fall', 'Delay', 'Phase', 'Count'],
+  measTypes: ['Vpp', 'Vmax', 'Vmin', 'Vavg', 'Vrms', 'Freq', 'Period', 'Duty', 'WidthH', 'WidthL', 'Rise', 'Fall', 'Delay', 'Phase', 'Count', 'FreqHW'],
 
   levels(a, b, e) {
     let mn = Infinity, mx = -Infinity, s = 0, s2 = 0;
@@ -347,7 +347,7 @@ const DS = {
 
   measUnit(type) {
     return { Vpp: 'V', Vmax: 'V', Vmin: 'V', Vavg: 'V', Vrms: 'V', Freq: 'Hz', Period: 's', Duty: '%',
-             WidthH: 's', WidthL: 's', Rise: 's', Fall: 's', Delay: 's', Phase: '°', Count: '' }[type];
+             WidthH: 's', WidthL: 's', Rise: 's', Fall: 's', Delay: 's', Phase: '°', Count: '', FreqHW: 'Hz' }[type];
   },
 
   // ------------------------------------------------------------ FFT

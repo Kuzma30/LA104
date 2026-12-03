@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261203c',         // the same in all files (see App.init)
+  ver: '20261203d',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -121,6 +121,12 @@ const I18n = {
     'Plot against time': 'Графік від часу', 'Value': 'Значення', 'Captures': 'Захоплення', 'This one': 'Поточне',
     'Accumulate': 'Накопичувати', 'Width': 'Тривалість', 'Event count': 'Кількість', 'Event rate': 'Частота подій', 'Speed': 'Швидкість',
     'Data value': 'Значення даних', 'No values': 'Немає значень', 'Points': 'Точок', 'mean': 'середнє',
+    'm:FreqHW': 'FreqHW', 'FPGA too old': 'стара ПЛІС', 'old webusb.elf': 'старий webusb.elf', 'no signal': 'немає сигналу',
+    'One value per capture': 'Одне значення на захоплення', 'per gate of the counters': 'на кожен інтервал лічильників',
+    'Per period only for frequency, period, duty, widths and the voltages: use Accumulate': 'Поперіодно — лише частота, період, заповнення, тривалості й напруги: увімкніть «Накопичувати»',
+    'Values of every period of this capture': 'Значення кожного періоду цього захоплення',
+    'Delay and Phase: from the source to the other analog channel (CH1 ↔ CH2), rising edges. FreqHW: the edge counters of the FPGA (CH3 / CH4 on 2.62+, CH1 / CH2 on 2.66+), reciprocal counting with a gate of 1 .. 3 s, independent of the time base.':
+      'Затримка і фаза: від джерела до іншого аналогового каналу (CH1 ↔ CH2), за фронтами. FreqHW: апаратні лічильники ПЛІС (CH3 / CH4 з 2.62, CH1 / CH2 з 2.66), обернений рахунок з інтервалом 1 .. 3 с, не залежить від розгортки.',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',

@@ -45,6 +45,7 @@ class FakeDev {
       else if (/MEM::GetBufferPtr/.test(cmd)) text('{ret:536871000}');
       else if (/OSC::SetPeak/.test(cmd)) text('{ret:1}');
       else if (/GEN::Am/.test(cmd)) text('{ret:536880000}');
+      else if (/OSC::FreqHw/.test(cmd)) text('{ret:' + (this.fhw ? this.fhw.shift() : 0) + '}');
       else if (/CAL::Load/.test(cmd)) text('{ret:' + (this.cal ? 0x20005408 : 0) + '}');
       else if ((m = /MEM::Write\(0x([0-9a-f]+),"([0-9a-f]*)"\)/.exec(cmd))) {
         const a = parseInt(m[1], 16);
@@ -126,6 +127,23 @@ class FakeDev {
     ok(await link.ret('MEM::GetBufferPtr();') === 536871000, 'answer after sync');
     // an answer late after a timeout: one answer behind until sync
     dev.log = [];
+  }
+  // FreqHW: waiting, a value (mHz, kHz above 2 MHz), an older webusb.elf (0)
+  {
+    const link = new UsbLink();
+    const dev = new FakeDev('split');
+    link.device = dev; link.readLoop();
+    Scope.S = Scope.defaults();
+    Scope.S.meas = [{ type: 'FreqHW', src: 2 }, { type: 'FreqHW', src: 3 }];
+    Scope.link = link; Scope.hw = [null, null, null, null];
+    dev.fhw = [-1, 0, 1234567, 2000012000];
+    await Scope.pollFreqHw();
+    ok(Scope.hw[2].state === 'wait' && Scope.hw[3].state === 'old', 'FreqHW first ' + JSON.stringify(Scope.hw));
+    Scope.hwPoll = 0;
+    await Scope.pollFreqHw();
+    ok(Scope.hw[2].state === 'ok' && Math.abs(Scope.hw[2].hz - 1234.567) < 1e-9 && Scope.hw[3].state === 'ok' && Scope.hw[3].hz === 12e6, 'FreqHW values ' + JSON.stringify(Scope.hw));
+    ok(dev.log.includes('OSC::FreqHw(2,0,0);'), 'FreqHW command');
+    Scope.link = null;
   }
   // MINICAL.CFG read from the device (CAL::Load + MEM::Read32)
   {

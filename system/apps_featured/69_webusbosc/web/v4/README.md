@@ -46,7 +46,12 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
   At 2 us/div and faster the edge is aligned in the samples (as gabmini).
 - Cursors X1/X2, Y1/Y2 with dt, 1/dt, dV.
 - Measurements (up to 12): Vpp, Vmax, Vmin, Vavg, Vrms, frequency, period, duty,
-  widths, rise, fall, delay, phase, count; screen or whole buffer.
+  widths, rise, fall, delay, phase, count; screen or whole buffer; FreqHW
+  (the edge counters of the FPGA through `OSC::FreqHw` of webusb.elf, as in
+  the oscilloscope). A plot of a measurement against
+  time: the values of every period of this capture (frequency, period,
+  duty, widths, voltages) or one value per capture accumulated; Clear,
+  statistics, CSV.
 - Protocol decoders of the device: `decoder.wasm` is `58_gabmini`
   `DecoderCore.cpp` built for the browser (UART, LIN, I2C, SPI, 1-Wire, CAN,
   WS2812, NEC, PS/2, Pulse, Counter, Encoder, USB), band under the plot, list,

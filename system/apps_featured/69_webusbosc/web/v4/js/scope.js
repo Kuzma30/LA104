@@ -1,7 +1,7 @@
 // Settings, the device (configuration, acquisition loop) and the demo signals.
 
 const Scope = {
-  ver: '20261203c',         // the same in all files (see App.init)
+  ver: '20261203d',         // the same in all files (see App.init)
   S: null,            // settings (saved in the browser)
   link: null,         // UsbLink when connected
   demo: false,
@@ -15,6 +15,7 @@ const Scope = {
   pending: [],        // configuration commands for the device
   jobs: [],           // generator jobs: { key, fn(link) } (async)
   bufPtr: 0,          // MEM::GetBufferPtr of webusb.elf (the wave of the generator)
+  hw: [null, null, null, null],   // FreqHW per source: { hz, state: ok | wait | na | old, time }
   stats: { frames: 0, last: 0, fps: 0, bytes: 0 },
   peakInfo: null,     // the answer of OSC::SetPeak: 1 on, 2 FPGA older than 2.68, 0 old webusb.elf
   peakNow: false,     // the device samples with peak detection
@@ -204,6 +205,8 @@ const Scope = {
           }
           await this.link.call(c);
         }
+        // also while stopped or waiting for a trigger: the counters run
+        await this.pollFreqHw();
         if (this.state === 'stop') { await this.sleep(30); continue; }
         const mode = this.S.trig.mode;
         const ready = await this.link.ret('OSC::Ready();');
@@ -241,6 +244,38 @@ const Scope = {
   },
 
   sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
+
+  // FreqHW (the edge counters of the FPGA, gated by webusb.elf): asked for
+  // every source a measurement uses, at most 4 times a second; CH1 / CH2
+  // with the comparator at the middle of the last capture (raw values),
+  // hysteresis 1/8 of the swing, as the oscilloscope
+  async pollFreqHw() {
+    const now = performance.now();
+    if (now - (this.hwPoll || 0) < 250) return;
+    this.hwPoll = now;
+    const srcs = [...new Set(this.S.meas.filter(m => m.type === 'FreqHW' && m.src < 4).map(m => m.src))];
+    for (const s of srcs) {
+      let thr = 0, hys = 0;
+      const f = this.frame;
+      if (s < 2) {
+        if (!f || f.peak) continue;
+        let mn = 255, mx = 0;
+        for (let i = 0; i < f.n; i++) { const v = f.data[i * 3 + s]; if (v < mn) mn = v; if (v > mx) mx = v; }
+        if (mx - mn < 8) { this.hw[s] = { hz: null, state: 'swing', time: Date.now() }; continue; }
+        thr = (mn + mx) >> 1; hys = Math.max(2, (mx - mn) >> 3);
+      }
+      const r = await this.link.ret('OSC::FreqHw(' + s + ',' + thr + ',' + hys + ');');
+      const old = this.hw[s];
+      if (r === -2) this.hw[s] = { hz: null, state: 'na', time: Date.now() };
+      else if (r === -1) this.hw[s] = { hz: old && old.state === 'ok' ? old.hz : null, state: old && old.state === 'ok' ? 'ok' : 'wait', time: old ? old.time : 0 };
+      else if (r === 0 && (!old || old.state === 'old')) this.hw[s] = { hz: null, state: 'old', time: Date.now() };
+      else {
+        const u = r >>> 0;
+        const hz = u >= 2e9 ? (u - 2e9) * 1000 : u / 1000;
+        if (!old || old.hz !== hz || old.state !== 'ok') this.hw[s] = { hz, state: 'ok', time: Date.now() };
+      }
+    }
+  },
 
   // MINICAL.CFG of the device (CAL::Load of webusb.elf, read with
   // MEM::Read32); without it (no file, an older webusb.elf) the v3 values

@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261203c',
+  ver: '20261203d',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
@@ -302,7 +302,8 @@ const App = {
         this.btn('×', () => { S.meas.splice(i, 1); this.changed(); }, 'small ghost')));
     });
     if (S.meas.length < 12) p.append(this.btn(t('Add'), () => { S.meas.push({ type: 'Freq', src: 0 }); this.changed(); }));
-    p.append(h('p', { class: 'hint' }, t('Delay and Phase: from the source to the other analog channel (CH1 ↔ CH2), rising edges.')));
+    this.panelMeasPlot(p);
+    p.append(h('p', { class: 'hint' }, t('Delay and Phase: from the source to the other analog channel (CH1 ↔ CH2), rising edges. FreqHW: the edge counters of the FPGA (CH3 / CH4 on 2.62+, CH1 / CH2 on 2.66+), reciprocal counting with a gate of 1 .. 3 s, independent of the time base.')));
   },
 
   panel_decode(p) {
@@ -414,94 +415,76 @@ const App = {
     return out;
   },
 
-  // the points of the chart: this capture, or all captures since Clear
-  // (time since the first one)
-  decPlotData() {
-    const S = Scope.S, f = Scope.frame, d = View.dec, P = S.decPlot;
-    if (!f || !d || !S.dec.protocol) return [];
-    const pts = this.decPoints(d, f, P.key);
-    if (!P.acc) return pts.map(p => Object.assign(p, { seg: 0 }));
-    const H = this.decHist;
-    if (!H || H.key !== P.key || H.pr !== S.dec.protocol) this.decHist = { key: P.key, pr: S.dec.protocol, pts: [], t0: f.time, last: -1, seg: 0 };
-    const G = this.decHist;
-    if (G.last !== f.time) {
-      G.last = f.time; G.seg++;
-      const off = (f.time - G.t0) / 1000;
-      for (const p of pts) G.pts.push({ t: off + p.t, v: p.v, seg: G.seg });
-      if (G.pts.length > 20000) G.pts.splice(0, G.pts.length - 20000);
+  // ------------------------------------------------------------ plots against time
+  // A plot shows the points { t, v, seg } of this capture, or accumulated:
+  // the points of every new capture appended with the time since the first
+  // capture after Clear (seg breaks the line between captures).
+  hists: {},
+  accumulate(name, key, f, pts, join) {
+    let H = this.hists[name];
+    if (!H || H.key !== key) H = this.hists[name] = { key, pts: [], t0: null, last: -1, seg: 0 };
+    if (f && H.last !== f.time) {
+      H.last = f.time;
+      if (!join) H.seg++;
+      if (H.t0 === null) H.t0 = f.time;
+      const off = (f.time - H.t0) / 1000;
+      for (const p of pts) H.pts.push({ t: off + p.t, v: p.v, seg: H.seg });
+      if (H.pts.length > 20000) H.pts.splice(0, H.pts.length - 20000);
     }
-    return G.pts;
+    return H.pts;
+  },
+  // Clear: no points; the capture now on the screen is not taken again
+  clearHist(name, key) {
+    this.hists[name] = { key, pts: [], t0: null, last: Scope.frame ? Scope.frame.time : -1, seg: 0 };
+    this.updateLive();
   },
 
-  panelDecPlot(p) {
-    const S = Scope.S;
-    const list = this.decSeries(S.dec.protocol);
-    if (!list.length) return;
-    if (!S.decPlot) S.decPlot = { key: list[0][0], acc: false, on: true };
-    const P = S.decPlot;
-    if (!list.some(x => x[0] === P.key)) P.key = list[0][0];
-    p.append(this.section(t('Plot against time')));
-    p.append(this.row(t('Value'), this.sel(list.map(x => [x[0], t(x[1])]), P.key, v => { P.key = v; this.decHist = null; this.changed(); })));
-    p.append(this.row(t('Captures'), this.seg([[false, t('This one')], [true, t('Accumulate')]], !!P.acc, v => { P.acc = v; this.decHist = null; this.changed(); }),
-      this.btn(t('Clear'), () => { this.decHist = null; this.updateLive(); }),
-      this.btn('CSV', () => this.saveDecPlot())));
-    const cv = h('canvas', { class: 'decplot', width: 600, height: 340 });
-    cv.addEventListener('click', e => {
-      // this capture: the view to the clicked time
-      if (P.acc || !Scope.frame) return;
-      const L = this.decPlotLayout;
-      if (!L) return;
-      const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * cv.width;
-      const tt = L.t0 + (x - L.x) / L.w * (L.t1 - L.t0), f = Scope.frame;
-      Scope.S.view.center = tt * f.fs + (f.trigAt >= 0 ? f.trigAt : 0);
-      this.refresh(true);
-    });
-    p.append(this.liveEl('dplot', cv, c => this.drawDecPlot(c, list.find(x => x[0] === P.key))));
-    const st = h('pre', { class: 'readout' });
-    p.append(this.liveEl('dplotst', st, e => { e.textContent = this.decPlotStats(list.find(x => x[0] === P.key)); }));
+  fmtUnit(v, u, dig = 4) {
+    if (!isFinite(v)) return '—';
+    if (u === 'Hz' || u === 's' || u === 'V') return DS.si(v, u, dig);
+    return (Math.abs(v) >= 1e5 ? v.toExponential(3) : +v.toFixed(3)) + (u ? (u === '%' || u === '°' ? '' : ' ') + u : '');
   },
-
-  decPlotStats(ser) {
-    const pts = this.decPlotCache || [];
+  plotStats(pts, u) {
     if (!pts.length) return t('No values');
     let mn = Infinity, mx = -Infinity, s = 0, s2 = 0;
     for (const p of pts) { mn = Math.min(mn, p.v); mx = Math.max(mx, p.v); s += p.v; s2 += p.v * p.v; }
     const n = pts.length, mean = s / n, sd = Math.sqrt(Math.max(0, s2 / n - mean * mean));
-    const u = ser[2], f = v => u === 'Hz' || u === 's' ? DS.si(v, u) : (Math.abs(v) >= 1e4 ? v.toExponential(3) : +v.toFixed(3)) + (u ? ' ' + u : '');
-    return t('Points') + ' ' + n + '   ' + t('mean') + ' ' + f(mean) + '\nmin ' + f(mn) + '   max ' + f(mx) + '   σ ' + f(sd);
+    return t('Points') + ' ' + n + '   ' + t('mean') + ' ' + this.fmtUnit(mean, u) + '\nmin ' + this.fmtUnit(mn, u) + '   max ' + this.fmtUnit(mx, u) + '   σ ' + this.fmtUnit(sd, u);
   },
 
-  drawDecPlot(cv, ser) {
-    const pts = this.decPlotCache = this.decPlotData();
+  drawPlot(cv, pts, u, name) {
     const c = cv.getContext('2d'), W = cv.width, H = cv.height;
     c.fillStyle = '#0b0e13'; c.fillRect(0, 0, W, H);
-    const L = this.decPlotLayout = { x: 118, y: 12, w: W - 130, h: H - 46 };
+    const L = { x: 150, y: 12, w: W - 166, h: H - 46 };
+    this.plotLayout = this.plotLayout || {};
+    this.plotLayout[name] = null;
     c.strokeStyle = '#1f2833'; c.lineWidth = 1;
     c.beginPath();
     for (let i = 0; i <= 4; i++) { const y = Math.round(L.y + L.h * i / 4) + 0.5; c.moveTo(L.x, y); c.lineTo(L.x + L.w, y); }
-    for (let i = 0; i <= 5; i++) { const x = Math.round(L.x + L.w * i / 5) + 0.5; c.moveTo(x, L.y); c.lineTo(x, L.y + L.h); }
+    for (let i = 0; i <= 4; i++) { const x = Math.round(L.x + L.w * i / 4) + 0.5; c.moveTo(x, L.y); c.lineTo(x, L.y + L.h); }
     c.stroke();
     c.font = '18px ui-monospace, monospace'; c.fillStyle = '#8899aa';
-    if (!pts.length) { c.textAlign = 'center'; c.fillText(t('No values'), W / 2, H / 2); return; }
+    if (!pts.length) { c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t('No values'), W / 2, H / 2); return; }
     let t0 = Infinity, t1 = -Infinity, v0 = Infinity, v1 = -Infinity;
     for (const p of pts) { t0 = Math.min(t0, p.t); t1 = Math.max(t1, p.t); v0 = Math.min(v0, p.v); v1 = Math.max(v1, p.v); }
     if (t1 <= t0) { t0 -= 1e-6; t1 += 1e-6; }
     if (v1 - v0 < Math.abs(v1) * 1e-6 + 1e-12) { const m = Math.abs(v1) * 0.01 + 1e-9; v0 -= m; v1 += m; }
     const pad = (v1 - v0) * 0.06; v0 -= pad; v1 += pad;
     Object.assign(L, { t0, t1 });
+    this.plotLayout[name] = L;
     const X = tt => L.x + (tt - t0) / (t1 - t0) * L.w, Y = v => L.y + L.h - (v - v0) / (v1 - v0) * L.h;
     // enough digits to tell the labels apart when the values hardly change
     const span = v1 - v0, mag = Math.max(Math.abs(v0), Math.abs(v1));
-    const dig = Math.max(3, Math.min(7, Math.ceil(Math.log10(mag / (span / 4) || 1)) + 1));
-    const u = ser[2], fy = v => u === 'Hz' || u === 's' ? DS.si(v, u, dig) : (Math.abs(v) >= 1e5 ? v.toExponential(3) : +v.toFixed(Math.max(0, dig - Math.max(1, Math.ceil(Math.log10(mag + 1)))))) + (u === '%' ? '%' : '');
+    const dig = Math.max(3, Math.min(6, Math.ceil(Math.log10(mag / (span / 4) || 1)) + 1));
+    const fy = v => u === 'Hz' || u === 's' || u === 'V' ? DS.si(v, u, dig) :
+      (Math.abs(v) >= 1e5 ? v.toExponential(3) : +v.toFixed(Math.max(0, dig - Math.max(1, Math.ceil(Math.log10(mag + 1)))))) + (u === '%' ? '%' : '');
     c.textAlign = 'right'; c.textBaseline = 'middle';
     for (let i = 0; i <= 4; i++) c.fillText(fy(v1 - (v1 - v0) * i / 4), L.x - 6, L.y + L.h * i / 4);
-    c.textAlign = 'center'; c.textBaseline = 'top';
-    for (let i = 0; i <= 5; i++) {
-      c.textAlign = i === 0 ? 'left' : i === 5 ? 'right' : 'center';
-      c.fillText(DS.si(t0 + (t1 - t0) * i / 5, 's', 3), L.x + L.w * i / 5, L.y + L.h + 6);
+    c.textBaseline = 'top';
+    for (let i = 0; i <= 4; i++) {
+      c.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center';
+      c.fillText(DS.si(t0 + (t1 - t0) * i / 4, 's', 3), L.x + L.w * i / 4, L.y + L.h + 6);
     }
-    // the line per capture, the points when few
     c.strokeStyle = '#4fc3f7'; c.lineWidth = 2;
     c.beginPath();
     let seg = null;
@@ -515,12 +498,132 @@ const App = {
     }
   },
 
-  saveDecPlot() {
-    const pts = this.decPlotData(), S = Scope.S;
-    const ser = this.decSeries(S.dec.protocol).find(x => x[0] === S.decPlot.key);
-    const lines = ['t_s;' + ser[0] + (ser[2] ? '_' + ser[2].replace('/', 'per') : '')];
-    for (const p of pts) lines.push(p.t.toExponential(6) + ';' + p.v);
-    this.download('decplot-' + ser[0] + '-' + this.stamp() + '.csv', lines.join('\n') + '\n', 'text/csv');
+  // the plot block of a panel: the value, this capture / accumulate,
+  // Clear (only when accumulating), CSV; get() gives the points, unit(),
+  // a click (this capture) moves the view to that time
+  plotBlock(p, name, opt) {
+    const st = opt.state;
+    p.append(this.row(t('Captures'), this.seg([[false, t('This one')], [true, t('Accumulate')]], !!st.acc, v => { st.acc = v; delete this.hists[name]; this.changed(); }),
+      st.acc ? this.btn(t('Clear'), () => this.clearHist(name, opt.key())) : null,
+      this.btn('CSV', () => {
+        const pts = opt.get(), u = opt.unit();
+        const lines = ['t_s;' + opt.key() + (u ? '_' + u.replace('/', 'per').replace('%', 'pct').replace('°', 'deg') : '')];
+        for (const q of pts) lines.push(q.t.toExponential(6) + ';' + q.v);
+        this.download(name + '-' + opt.key() + '-' + this.stamp() + '.csv', lines.join('\n') + '\n', 'text/csv');
+      })));
+    const cv = h('canvas', { class: 'decplot', width: 600, height: 340 });
+    cv.addEventListener('click', e => {
+      const L = this.plotLayout && this.plotLayout[name], f = Scope.frame;
+      if (st.acc || !L || !f) return;
+      const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * cv.width;
+      const tt = L.t0 + (x - L.x) / L.w * (L.t1 - L.t0);
+      Scope.S.view.center = tt * f.fs + (f.trigAt >= 0 ? f.trigAt : 0);
+      this.refresh(true);
+    });
+    let cache = [];
+    p.append(this.liveEl(name + 'plot', cv, c => { cache = opt.get(); this.drawPlot(c, cache, opt.unit(), name); }));
+    const pre = h('pre', { class: 'readout' });
+    p.append(this.liveEl(name + 'stat', pre, e => {
+      const note = opt.note ? opt.note() : '';
+      e.textContent = (note ? note + '\n' : '') + this.plotStats(cache, opt.unit());
+    }));
+  },
+
+  // ---- decoder
+  decPlotData() {
+    const S = Scope.S, f = Scope.frame, d = View.dec, P = S.decPlot;
+    if (!f || !d || !S.dec.protocol || !P) return [];
+    const key = S.dec.protocol + ':' + P.key;
+    const pts = this.decPoints(d, f, P.key);
+    if (!P.acc) return pts.map(q => Object.assign(q, { seg: 0 }));
+    return this.accumulate('dec', key, f, pts);
+  },
+
+  panelDecPlot(p) {
+    const S = Scope.S;
+    const list = this.decSeries(S.dec.protocol);
+    if (!list.length) return;
+    if (!S.decPlot) S.decPlot = { key: list[0][0], acc: false };
+    const P = S.decPlot;
+    if (!list.some(x => x[0] === P.key)) P.key = list[0][0];
+    p.append(this.section(t('Plot against time')));
+    p.append(this.row(t('Value'), this.sel(list.map(x => [x[0], t(x[1])]), P.key, v => { P.key = v; this.changed(); })));
+    this.plotBlock(p, 'dec', { state: P, key: () => S.dec.protocol + ':' + P.key, get: () => this.decPlotData(),
+      unit: () => (list.find(x => x[0] === P.key) || ['', '', ''])[2] });
+  },
+
+  // ---- measurements: values per period of this capture, or one value per
+  // capture (accumulated)
+  measPoints(m, f) {
+    const a = this.source(m.src, f);
+    if (!a || m.type === 'FreqHW') return null;
+    const [b, e] = this.measRange(f), fs = f.fs, tr = f.trigAt >= 0 ? f.trigAt : 0;
+    const per = ['Freq', 'Period', 'Duty', 'WidthH', 'WidthL', 'Vpp', 'Vmax', 'Vmin', 'Vavg', 'Vrms'];
+    if (!per.includes(m.type)) return null;
+    const E = DS.edges(a, b, e);
+    if (!E || E.rises.length < 2) return [];
+    const out = [];
+    const peak = f.peak && m.src < 2;
+    for (let i = 0; i + 1 < E.rises.length; i++) {
+      const r0 = E.rises[i], r1 = E.rises[i + 1], T = (r1 - r0) / fs;
+      const fall = E.falls.find(x => x > r0 && x < r1);
+      let v;
+      switch (m.type) {
+        case 'Freq': v = 1 / T; break;
+        case 'Period': v = T; break;
+        case 'Duty': v = fall === undefined ? null : (fall - r0) / (r1 - r0) * 100; break;
+        case 'WidthH': v = fall === undefined ? null : (fall - r0) / fs; break;
+        case 'WidthL': v = fall === undefined ? null : (r1 - fall) / fs; break;
+        default: {
+          const i0 = Math.ceil(r0), i1 = Math.ceil(r1);
+          if (peak && (m.type === 'Vmax' || m.type === 'Vmin' || m.type === 'Vpp')) {
+            const hi = DS.levels(f.w.vhi[m.src], i0, i1).max, lo = DS.levels(f.w.vlo[m.src], i0, i1).min;
+            v = m.type === 'Vmax' ? hi : m.type === 'Vmin' ? lo : hi - lo;
+          } else {
+            const L = DS.levels(a, i0, i1);
+            v = m.type === 'Vpp' ? L.max - L.min : m.type === 'Vmax' ? L.max : m.type === 'Vmin' ? L.min : m.type === 'Vavg' ? L.avg : L.rms;
+          }
+        }
+      }
+      if (v !== null && isFinite(v)) out.push({ t: (r0 - tr) / fs, v });
+    }
+    return out;
+  },
+
+  measPlotData() {
+    const S = Scope.S, f = Scope.frame, P = S.measPlot, m = P && S.meas[P.slot];
+    if (!m) return [];
+    const key = m.src + ':' + m.type;
+    if (!P.acc) {
+      if (!f) return [];
+      const pts = this.measPoints(m, f);
+      return pts ? pts.map(q => Object.assign(q, { seg: 0 })) : [];
+    }
+    if (m.type === 'FreqHW') {
+      // a point for every new value of the counters
+      const hw = Scope.hw[m.src];
+      return this.accumulate('meas', key, hw && hw.state === 'ok' ? { time: hw.time } : null, hw && hw.state === 'ok' ? [{ t: 0, v: hw.hz }] : [], true);
+    }
+    const v = f ? this.measValue(m) : null;
+    return this.accumulate('meas', key, f && v !== null && isFinite(v) ? f : null, v !== null && isFinite(v) ? [{ t: 0, v }] : [], true);
+  },
+
+  panelMeasPlot(p) {
+    const S = Scope.S;
+    if (!S.meas.length) return;
+    if (!S.measPlot) S.measPlot = { slot: 0, acc: false };
+    const P = S.measPlot;
+    if (P.slot >= S.meas.length) P.slot = 0;
+    p.append(this.section(t('Plot against time')));
+    p.append(this.row(t('Value'), this.sel(S.meas.map((m, i) => [i, this.srcNames(true)[m.src] + ' ' + t('m:' + m.type)]), P.slot, v => { P.slot = v; this.changed(); })));
+    const m = () => S.meas[P.slot] || S.meas[0];
+    this.plotBlock(p, 'meas', { state: P, key: () => m().src + ':' + m().type, get: () => this.measPlotData(),
+      unit: () => DS.measUnit(m().type),
+      note: () => {
+        const x = m();
+        if (P.acc) return t('One value per capture') + (x.type === 'FreqHW' ? ' (' + t('per gate of the counters') + ')' : '');
+        return this.measPoints(x, Scope.frame || { n: 0 }) === null ? t('Per period only for frequency, period, duty, widths and the voltages: use Accumulate') : t('Values of every period of this capture');
+      } });
   },
 
   panel_math(p) {
@@ -1001,6 +1104,7 @@ const App = {
     this.process(f);
     // the decoder plot gathers the captures also with another tab open
     if (S.decPlot && S.decPlot.acc && View.dec) this.decPlotData();
+    if (S.measPlot && S.measPlot.acc) this.measPlotData();
     // mask
     const K = S.mask, m = Scope.mask;
     if (m) {
@@ -1062,6 +1166,11 @@ const App = {
   },
   measValue(m) {
     const f = Scope.frame;
+    if (m.type === 'FreqHW') {
+      if (Scope.demo && f) { const a = this.source(m.src, f); return a ? DS.measure('Freq', a, 0, f.n, f.fs) : null; }
+      const hw = Scope.hw[m.src];
+      return hw && hw.state === 'ok' ? hw.hz : null;
+    }
     if (!f) return null;
     const a = this.source(m.src, f);
     if (!a) return null;
@@ -1076,6 +1185,14 @@ const App = {
     return DS.measure(m.type, a, b, e, f.fs, other);
   },
   measText(m) {
+    if (m.type === 'FreqHW' && !Scope.demo) {
+      const hw = Scope.hw[m.src];
+      if (m.src > 3) return '—';
+      if (!hw || hw.state === 'wait') return '…';
+      if (hw.state === 'na') return t('FPGA too old');
+      if (hw.state === 'old') return t('old webusb.elf');
+      if (hw.state === 'swing') return t('no signal');
+    }
     const v = this.measValue(m);
     let unit = DS.measUnit(m.type);
     if (m.src === 2 || m.src === 3) if (unit === 'V') return '—';

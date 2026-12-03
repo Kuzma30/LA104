@@ -2,7 +2,7 @@
 // trigger markers, decoder band, the buffer overview and the FFT.
 
 const View = {
-  ver: '20261203c',         // the same in all files (see App.init)
+  ver: '20261203d',         // the same in all files (see App.init)
   cv: null, ctx: null, W: 0, H: 0, dpr: 1,
   colors: ['#f4d03f', '#4fc3f7', '#ef6f9c', '#7ee081'],
   mathColor: '#c792ea', refColors: ['#cfcfcf', '#ffab70', '#80cbc4', '#b0a4ff'],
