@@ -28,10 +28,17 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
 
 ## What it does
 
-- One screen without page scroll bars: the plot takes the free space, the side
-  panel has the settings (only it scrolls when the window is low).
+- Looks like a bench oscilloscope (Rigol style), one window without page
+  scroll bars: the screen in a bezel (status bar, plot, channel bar,
+  measurements, the menu of the pressed key on the right of the screen) and the
+  front panel: menu keys, RUN / STOP, SINGLE, AUTO (auto setup), VERTICAL
+  (CH1-CH4, MATH keys: on / select / off; POSITION and SCALE knobs of the
+  selected channel), HORIZONTAL (POSITION, SCALE), TRIGGER (LEVEL, mode, FORCE),
+  WAVE OUT (FREQUENCY 1-2-5, AMPLITUDE, output on / off). Knobs: mouse wheel or
+  drag; a click is the push (to the middle, 50 %, the menu...). In a narrow
+  window the front panel goes under the screen.
 - CH1, CH2 (analog) and CH3, CH4 (digital, from the bits of every sample), each
-  can be hidden (the buttons in the header, keys 1-4).
+  can be hidden (the channel keys or badges, keys 1-4).
 - The screen of the DS203 shows the settings of the page and the number of
   captures while the page is connected (the signal is on the computer).
 - Buffer **Full** (4050 samples) or **Peak**: the peak detection of FPGA 2.68

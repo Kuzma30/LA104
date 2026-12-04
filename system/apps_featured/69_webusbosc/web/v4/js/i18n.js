@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261203d',         // the same in all files (see App.init)
+  ver: '20261204a',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -127,6 +127,15 @@ const I18n = {
     'Values of every period of this capture': 'Значення кожного періоду цього захоплення',
     'Delay and Phase: from the source to the other analog channel (CH1 ↔ CH2), rising edges. FreqHW: the edge counters of the FPGA (CH3 / CH4 on 2.62+, CH1 / CH2 on 2.66+), reciprocal counting with a gate of 1 .. 3 s, independent of the time base.':
       'Затримка і фаза: від джерела до іншого аналогового каналу (CH1 ↔ CH2), за фронтами. FreqHW: апаратні лічильники ПЛІС (CH3 / CH4 з 2.62, CH1 / CH2 з 2.66), обернений рахунок з інтервалом 1 .. 3 с, не залежить від розгортки.',
+    'VERTICAL': 'ВЕРТИКАЛЬ', 'HORIZONTAL': 'ГОРИЗОНТАЛЬ', 'TRIGGER': 'СИНХРОНІЗАЦІЯ', 'POSITION': 'ПОЛОЖЕННЯ', 'SCALE': 'МАСШТАБ',
+    'LEVEL': 'РІВЕНЬ', 'FORCE': 'ПРИМУС.', 'FREE RUN': 'БЕЗ СИНХР.', 'Menu': 'Меню', 'Menu on / off': 'Меню увімк. / вимк.',
+    'On / select / off': 'Увімк. / вибрати / вимк.', 'Push: to the middle': 'Натиснути: на середину', 'Push: the menu': 'Натиснути: меню',
+    'Push: the trigger back to the screen': 'Натиснути: синхронізацію на екран', 'Push: the whole buffer / 10 div': 'Натиснути: весь буфер / 10 поділок',
+    'Push: 50 %': 'Натиснути: 50 %', 'A capture now, without a trigger': 'Захоплення зараз, без синхронізації',
+    'Auto setup from the signal': 'Автоналаштування за сигналом', 'Auto setup': 'Автоналаштування',
+    'Auto setup: no periodic signal': 'Автоналаштування: немає періодичного сигналу', 'digital': 'цифр.',
+    'WAVE OUT': 'ГЕНЕРАТОР', 'FREQUENCY': 'ЧАСТОТА', 'AMPLITUDE': 'АМПЛІТУДА', 'OUTPUT ON': 'ВИХІД УВІМК.', 'OUTPUT OFF': 'ВИХІД ВИМК.',
+    '1-2-5 steps; push: the menu': 'Кроки 1-2-5; натиснути: меню',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',

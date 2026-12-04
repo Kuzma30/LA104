@@ -1,7 +1,7 @@
 // Settings, the device (configuration, acquisition loop) and the demo signals.
 
 const Scope = {
-  ver: '20261203d',         // the same in all files (see App.init)
+  ver: '20261204a',         // the same in all files (see App.init)
   S: null,            // settings (saved in the browser)
   link: null,         // UsbLink when connected
   demo: false,
@@ -56,6 +56,8 @@ const Scope = {
       persist: 0,
       lang: (navigator.language || 'en').slice(0, 2) === 'uk' ? 'uk' : 'en',
       panel: 'input',
+      sel: 0,
+      menuOff: false,
     };
   },
 
@@ -97,7 +99,17 @@ const Scope = {
   tdiv() { return DS.timebases[this.S.tb]; },
 
   // ------------------------------------------------------------ device
-  cmd(text) { this.pending.push(text); },
+  // a newer setting replaces a waiting one of the same kind (a knob turned
+  // fast sends many)
+  cmd(text) {
+    const m = /^(OSC::Configure\w+\(\d*)/.exec(text);
+    if (m) {
+      const key = /ConfigureInput/.test(text) ? m[1] : m[1].replace(/\d+$/, '');
+      const i = this.pending.findIndex(c => c.startsWith(key));
+      if (i >= 0) this.pending.splice(i, 1);
+    }
+    this.pending.push(text);
+  },
   // a generator job; a waiting job with the same key is replaced
   job(key, fn) {
     if (!this.link) return;
@@ -212,7 +224,8 @@ const Scope = {
         const ready = await this.link.ret('OSC::Ready();');
         const now = performance.now();
         const timeout = mode === 'none' ? 80 : mode === 'auto' ? Math.max(250, 4096 / this.fs() * 1000 * 1.5) : Infinity;
-        const forced = !ready && now - Math.max(lastFrame, this.lastRestart || 0) > timeout;
+        const forced = !ready && (this.forceNext || now - Math.max(lastFrame, this.lastRestart || 0) > timeout);
+        this.forceNext = false;
         if (ready || forced) {
           if (this.pending.length) continue;    // the settings changed meanwhile
           const peak = this.peakNow;

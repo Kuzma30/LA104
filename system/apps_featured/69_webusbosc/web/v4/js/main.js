@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261203d',
+  ver: '20261204a',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
@@ -60,6 +60,7 @@ const App = {
 
   renderAll() {
     document.documentElement.lang = I18n.lang;
+    this.buildFront();
     this.renderHeader();
     this.renderTabs();
     this.renderPanel();
@@ -67,39 +68,276 @@ const App = {
   },
 
   setStatus(text, kind) {
-    const e = document.getElementById('status');
-    e.textContent = text;
-    e.className = 'status ' + (kind || '');
-    this.renderHeader();
+    this.statusText = text;
+    this.statusKind = kind || '';
+    this.renderTop();
   },
 
   // ------------------------------------------------------------ header
+  // ------------------------------------------------------------ the instrument
+  // the screen: status bar on the top, channel bar under the plot, the
+  // menu on the right; the front panel: menu keys, RUN/STOP, the knobs of
+  // the vertical, horizontal and trigger systems (as a bench oscilloscope)
   renderHeader() {
-    const S = Scope.S, hd = document.getElementById('controls');
-    hd.textContent = '';
-    const conn = !!Scope.link;
-    hd.append(...[
-      conn ? h('button', { onclick: () => Scope.disconnect() }, t('Disconnect'))
-           : h('button', { class: 'primary', onclick: () => Scope.connect(true) }, t('Connect')),
-      !conn ? h('button', { class: Scope.demo ? 'on' : '', onclick: () => { Scope.demo ? Scope.stopDemo() : Scope.startDemo(); this.renderHeader(); } }, t('Demo')) : null,
-      h('span', { class: 'sep' }),
-      h('button', { class: 'run ' + (Scope.state === 'stop' ? 'stopped' : 'running'), title: t('Space'),
-        onclick: () => this.runStop() }, Scope.state === 'stop' ? t('Stopped') : Scope.state === 'single' ? t('Waiting') : t('Running')),
-      h('button', { onclick: () => this.single() }, t('Single')),
-      h('span', { class: 'sep' }),
-      h('button', { class: 'small', title: t('Faster time base'), onclick: () => this.setTb(S.tb - 1) }, '−'),
-      h('span', { class: 'tb' }, DS.tdivText(DS.timebases[S.tb]) + '/div', Scope.peakNow ? h('b', { class: 'peak' }, ' ' + t('Peak')) : null),
-      h('button', { class: 'small', title: t('Slower time base'), onclick: () => this.setTb(S.tb + 1) }, '+'),
-      h('span', { class: 'sep' }),
-      ...[0, 1, 2, 3].map(k => h('button', {
-        class: 'chip' + (S.ch[k].on ? ' on' : ''), style: '--c:' + View.colors[k],
-        title: t('Show / hide'), onclick: () => this.toggleCh(k) },
-        'CH' + (k + 1), k < 2 ? h('small', null, DS.rangeNames[S.ch[k].range] + (S.ch[k].couple ? ' AC' : '')) : null)),
-      S.math.op ? h('button', { class: 'chip' + (S.math.on ? ' on' : ''), style: '--c:' + View.mathColor,
-        onclick: () => { S.math.on = !S.math.on; this.changed(); } }, 'M', h('small', null, DS.ops[S.math.op])) : null,
-      ...[0, 1, 2, 3].filter(r => Scope.refs[r]).map(r => h('button', { class: 'chip' + (S.refOn[r] ? ' on' : ''),
-        style: '--c:' + View.refColors[r], onclick: () => { S.refOn[r] = !S.refOn[r]; this.changed(); } }, 'R' + (r + 1))),
+    this.renderTop();
+    this.renderChBar();
+    this.updateFront();
+  },
+
+  trigSymbol(type) { return ['↘', '↗', '▁', '▔', '⊔<T', '⊔>T', '⊓<T', '⊓>T'][type] || '?'; },
+
+  renderTop() {
+    const S = Scope.S, e = document.getElementById('topbar');
+    if (!e) return;
+    const st = Scope.state, f = Scope.frame;
+    const waiting = st !== 'stop' && Scope.running && f && f.forced;
+    const run = st === 'stop' ? ['STOP', 'stop'] : st === 'single' ? ['WAIT', 'wait'] : S.trig.mode === 'none' ? ['ROLL', 'run'] : waiting ? ['AUTO', 'wait'] : ['RUN', 'run'];
+    const T = S.trig, src = T.src;
+    const lv = src < 2 ? DS.si(View.cursorVoltsOf(src, T.level), 'V') : '';
+    const conn = Scope.link ? ['●', 'ok', t('Connected')] : Scope.demo ? ['●', 'demo', t('Demo')] : ['●', 'off', t('Not connected')];
+    e.replaceChildren(...[
+      h('span', { class: 'runst ' + run[1], title: t('Space') }, run[0]),
+      h('span', { class: 'tbx' }, h('i', null, 'H'), ' ', DS.tdivText(DS.timebases[S.tb]) + '/div'),
+      h('span', { class: 'tbx dim' }, DS.si(Scope.fs(), 'Sa/s'), ' · ', f ? (f.n >= 1000 ? (f.n / 1000).toFixed(2) + 'k' : f.n) + ' pts' : '—'),
+      Scope.peakNow ? h('span', { class: 'tag peak' }, t('Peak')) : null,
+      h('span', { class: 'msg ' + (this.statusKind || '') }, this.statusText || ''),
+      h('span', { class: 'trigx', style: '--c:' + View.colors[src] },
+        h('i', null, 'T'), ' ', T.mode === 'none' ? t('Free run') : h('b', null, this.trigSymbol(T.type) + ' CH' + (src + 1)), ' ', T.mode === 'none' ? '' : lv,
+        ' ', h('small', null, T.mode === 'auto' ? 'AUTO' : T.mode === 'normal' ? 'NORM' : '')),
+      h('span', { class: 'conn ' + conn[1], title: conn[2] }, conn[0], ' ', h('small', null, conn[2])),
     ].filter(x => x));
+  },
+
+  // the channel bar under the plot: a click selects the channel for the
+  // knobs and opens its menu
+  renderChBar() {
+    const S = Scope.S, e = document.getElementById('chbar');
+    if (!e) return;
+    const sel = S.sel || 0, items = [];
+    for (let k = 0; k < 4; k++) {
+      const c = S.ch[k];
+      items.push(h('span', { class: 'chb' + (c.on ? ' on' : '') + (sel === k ? ' sel' : ''), style: '--c:' + View.colors[k],
+        onclick: () => this.selectCh(k, true) },
+        h('b', null, String(k + 1)),
+        k < 2 ? h('span', null, DS.si(DS.ranges[c.range] * (c.probe || 1), 'V', 3).replace('.00 ', ' ').replace('.0 ', ' ')) : h('span', null, t('digital')),
+        k < 2 ? h('small', null, (c.couple ? 'AC' : 'DC') + ((c.probe || 1) > 1 ? ' ×' + c.probe : '')) : null));
+    }
+    if (S.math.op) items.push(h('span', { class: 'chb' + (S.math.on ? ' on' : '') + (sel === 4 ? ' sel' : ''), style: '--c:' + View.mathColor,
+      onclick: () => this.selectCh(4, true) }, h('b', null, 'M'), h('span', null, DS.rangeNames[S.math.range]), h('small', null, DS.ops[S.math.op])));
+    for (let r = 0; r < 4; r++) if (Scope.refs[r]) items.push(h('span', { class: 'chb' + (S.refOn[r] ? ' on' : ''), style: '--c:' + View.refColors[r],
+      onclick: () => { S.refOn[r] = !S.refOn[r]; this.changed(); } }, h('b', null, 'R' + (r + 1))));
+    const g = S.gen;
+    items.push(h('span', { class: 'chb gen' + (g.on ? ' on' : ''), style: '--c:#ff9f43', onclick: () => this.openMenu('gen') },
+      h('b', null, 'W'), h('span', null, g.on ? (g.wave === Gen.W.Dc ? 'DC' : this.fmtF(this.genR ? this.genR.real : g.freq)) : t('Off')), h('small', null, g.on ? t(Gen.names[g.wave]) : 'Wave Out')));
+    e.replaceChildren(...items);
+  },
+
+  openMenu(id) {
+    const S = Scope.S;
+    if (S.panel === id && !S.menuOff) S.menuOff = true;
+    else { S.panel = id; S.menuOff = false; }
+    Scope.save();
+    this.renderTabs();
+    this.renderPanel();
+  },
+
+  // Rigol: a channel key turns the channel on and selects it, a second press
+  // on the selected channel turns it off
+  selectCh(k, menu) {
+    const S = Scope.S;
+    const on = k < 4 ? S.ch[k].on : S.math.on;
+    if (!on) { if (k < 4) S.ch[k].on = true; else S.math.on = true; S.sel = k; }
+    else if (S.sel === k && !menu) { if (k < 4) S.ch[k].on = false; else S.math.on = false; }
+    else S.sel = k;
+    if (menu) { S.panel = k === 4 ? 'math' : 'input'; S.menuOff = false; this.renderTabs(); }
+    this.changed();
+  },
+
+  // a knob: the wheel or a drag turns it (up / right = clockwise = +1), a
+  // click pushes it
+  knob(label, step, push, cls, title) {
+    const mark = h('div', { class: 'mark' });
+    const dial = h('div', { class: 'dial', title: title || '' }, mark);
+    let ang = 0, drag = null;
+    const turn = d => { ang += d * 15; dial.style.setProperty('--a', ang + 'deg'); step(d); };
+    dial.addEventListener('wheel', e => { e.preventDefault(); turn(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+    dial.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, acc: 0, moved: false }; dial.setPointerCapture(e.pointerId); });
+    dial.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const d = (drag.y - e.clientY) + (e.clientX - drag.x);
+      drag.x = e.clientX; drag.y = e.clientY; drag.acc += d;
+      while (Math.abs(drag.acc) >= 14) { const s = Math.sign(drag.acc); drag.acc -= s * 14; drag.moved = true; turn(s); }
+    });
+    dial.addEventListener('pointerup', () => { if (drag && !drag.moved && push) push(); drag = null; });
+    dial.addEventListener('pointercancel', () => { drag = null; });
+    return h('div', { class: 'knob ' + (cls || '') }, dial, h('span', { class: 'klabel' }, label));
+  },
+
+  fkey(label, on, cls, title) { return h('button', { class: 'key ' + (cls || ''), title: title || '', onclick: on }, label); },
+
+  buildFront() {
+    const e = document.getElementById('front');
+    if (!e) return;
+    const S = Scope.S;
+    this.fk = {};
+    const reg = (id, el) => { this.fk[id] = el; return el; };
+    const menuKey = (id, label) => reg('m_' + id, this.fkey(t(label), () => this.openMenu(id), 'menukey'));
+    const stepCh = (fn) => d => { const k = S.sel || 0; fn(k, d); };
+    e.replaceChildren(
+      h('div', { class: 'fsec usb' },
+        reg('conn', this.fkey('', () => Scope.link ? Scope.disconnect() : Scope.connect(true), 'wide')),
+        reg('demo', this.fkey(t('Demo'), () => { Scope.demo ? Scope.stopDemo() : Scope.startDemo(); this.renderHeader(); }))),
+      h('div', { class: 'fsec menus' },
+        menuKey('meas', 'Measure'), menuKey('cursor', 'Cursors'), menuKey('decode', 'Decoder'),
+        menuKey('math', 'Math'), menuKey('refs', 'References'), menuKey('mask', 'Mask'),
+        menuKey('fft', 'FFT'), menuKey('gen', 'Gen.'), menuKey('setup', 'Setup'),
+        reg('menuoff', this.fkey(t('Menu'), () => { S.menuOff = !S.menuOff; Scope.save(); this.renderTabs(); }, 'menukey', t('Menu on / off')))),
+      h('div', { class: 'fsec runrow' },
+        reg('run', this.fkey('RUN / STOP', () => this.runStop(), 'runkey')),
+        reg('single', this.fkey('SINGLE', () => this.single(), 'singlekey')),
+        this.fkey('AUTO', () => this.autoset(), 'autokey', t('Auto setup from the signal'))),
+      h('div', { class: 'fsec vert' },
+        h('div', { class: 'ftitle' }, t('VERTICAL')),
+        h('div', { class: 'chkeys' },
+          ...[0, 1, 2, 3].map(k => reg('ch' + k, this.fkey('CH' + (k + 1), () => this.selectCh(k, false), 'chkey', t('On / select / off')))),
+          reg('ch4', this.fkey('MATH', () => this.selectCh(4, false), 'chkey mathkey'))),
+        h('div', { class: 'knobs' },
+          this.knob(t('POSITION'), stepCh((k, d) => this.chPos(k, d * 4)), () => this.chPos(S.sel || 0, null), '', t('Push: to the middle')),
+          this.knob(t('SCALE'), stepCh((k, d) => this.chScale(k, -d)), () => this.openMenu(S.sel === 4 ? 'math' : 'input'), 'big', t('Push: the menu')))),
+      h('div', { class: 'fsec horiz' },
+        h('div', { class: 'ftitle' }, t('HORIZONTAL')),
+        h('div', { class: 'knobs' },
+          this.knob(t('POSITION'), d => { S.view.center += d * View.span() / 25; this.refresh(true); Scope.save(); }, () => View.dbl(), '', t('Push: the trigger back to the screen')),
+          this.knob(t('SCALE'), d => this.setTb(S.tb - d), () => { S.view.zoom = S.view.zoom < 0.999 ? 1 : 0.001; this.refresh(true); }, 'big', t('Push: the whole buffer / 10 div'))),
+        h('div', { class: 'keys2' }, this.fkey(t('Menu'), () => this.openMenu('input'), 'small'),
+          reg('zoom', this.fkey(t('Whole buffer'), () => { S.view.zoom = S.view.zoom < 0.999 ? 1 : 0.001; this.refresh(true); }, 'small')))),
+      h('div', { class: 'fsec trig' },
+        h('div', { class: 'ftitle' }, t('TRIGGER')),
+        h('div', { class: 'knobs' },
+          this.knob(t('LEVEL'), d => this.trigLevel(d * 2), () => this.trigLevel(null), 'big', t('Push: 50 %')),
+          h('div', { class: 'keys3' },
+            this.fkey(t('Menu'), () => this.openMenu('trig'), 'small'),
+            reg('tmode', this.fkey('', () => { const m = ['auto', 'normal', 'none']; S.trig.mode = m[(m.indexOf(S.trig.mode) + 1) % 3]; Scope.applyTrigger(); this.changed(); }, 'small')),
+            this.fkey(t('FORCE'), () => { Scope.forceNext = true; }, 'small', t('A capture now, without a trigger'))))),
+      h('div', { class: 'fsec genp' },
+        h('div', { class: 'ftitle' }, t('WAVE OUT')),
+        h('div', { class: 'knobs' },
+          this.knob(t('FREQUENCY'), d => this.genFreqStep(d), () => this.openMenu('gen'), '', t('1-2-5 steps; push: the menu')),
+          this.knob(t('AMPLITUDE'), d => { const g = S.gen; g.ampl = Math.max(0, Math.min(100, g.ampl + d * 5)); this.genChanged(); this.renderChBar(); }, null, '', '5 %'),
+          h('div', { class: 'keys3' },
+            reg('genout', this.fkey('', () => { S.gen.on = !S.gen.on; this.genChanged(); this.renderHeader(); if (S.panel === 'gen') this.renderPanel(); }, 'small')),
+            this.fkey(t('Menu'), () => this.openMenu('gen'), 'small')))),
+    );
+    this.updateFront();
+  },
+
+  updateFront() {
+    const S = Scope.S, F = this.fk;
+    if (!F) return;
+    F.conn.textContent = Scope.link ? t('Disconnect') : t('Connect');
+    F.conn.className = 'key wide ' + (Scope.link ? '' : 'lit-blue');
+    F.demo.style.display = Scope.link ? 'none' : '';
+    F.demo.classList.toggle('lit-blue', !!Scope.demo);
+    for (const [id] of this.tabs) if (F['m_' + id]) F['m_' + id].classList.toggle('lit', S.panel === id && !S.menuOff);
+    F.menuoff.classList.toggle('lit', !S.menuOff);
+    F.run.className = 'key runkey ' + (Scope.state === 'stop' ? 'lit-red' : 'lit-green');
+    F.single.classList.toggle('lit-orange', Scope.state === 'single');
+    for (let k = 0; k < 5; k++) {
+      const on = k < 4 ? S.ch[k].on : S.math.op && S.math.on;
+      F['ch' + k].className = 'key chkey' + (k === 4 ? ' mathkey' : '') + (on ? ' lit-ch' : '') + ((S.sel || 0) === k ? ' sel' : '');
+      F['ch' + k].style.setProperty('--c', k < 4 ? View.colors[k] : View.mathColor);
+    }
+    F.tmode.textContent = S.trig.mode === 'auto' ? 'AUTO' : S.trig.mode === 'normal' ? 'NORMAL' : t('FREE RUN');
+    F.zoom.classList.toggle('lit', S.view.zoom < 0.999);
+    F.genout.textContent = S.gen.on ? t('OUTPUT ON') : t('OUTPUT OFF');
+    F.genout.className = 'key small' + (S.gen.on ? ' lit-orange' : '');
+  },
+
+  // the generator frequency in 1-2-5 steps
+  genFreqStep(d) {
+    const g = Scope.S.gen, f = g.freq, e = Math.floor(Math.log10(f) + 1e-9), m = f / Math.pow(10, e);
+    const seq = [1, 2, 5, 10];
+    let i = seq.findIndex(x => x >= m - 1e-9);
+    let nf;
+    if (d > 0) nf = (Math.abs(seq[i] - m) < 1e-9 ? seq[i + 1] : seq[i]) * Math.pow(10, e);
+    else { let j = seq.length - 1; while (j > 0 && seq[j] >= m - 1e-9) j--; nf = seq[j] * Math.pow(10, j === 0 && seq[0] >= m - 1e-9 ? e - 1 : e); if (j === 0 && seq[0] >= m - 1e-9) nf = 5 * Math.pow(10, e - 1); }
+    g.freq = Math.max(Gen.FreqMin, Math.min(Gen.maxFreq(g), +nf.toPrecision(6)));
+    this.genChanged();
+    this.renderChBar();
+    if (Scope.S.panel === 'gen') this.renderPanel();
+  },
+
+  // the knobs
+  chPos(k, d) {
+    const S = Scope.S;
+    if (k === 4) { S.math.pos = d === null ? 128 : Math.max(0, Math.min(255, S.math.pos + d)); this.changed(); return; }
+    const c = S.ch[k];
+    let v = d === null ? (k < 2 ? 128 : (k === 2 ? 36 : 12)) : c.pos + d;
+    if (k < 2) v = Math.max(DS.posMin(k), Math.min(DS.posMax(k), v)); else v = Math.max(0, Math.min(230, v));
+    if (k < 2 && S.trig.src === k) S.trig.level = Math.max(0, Math.min(255, S.trig.level + v - c.pos));
+    c.pos = v;
+    if (k < 2) Scope.applyInput(k);
+    this.changed();
+  },
+  chScale(k, d) {
+    const S = Scope.S;
+    if (k === 4) { S.math.range = Math.max(0, Math.min(7, S.math.range + d)); this.changed(); return; }
+    if (k > 1) return;
+    const c = S.ch[k], r = Math.max(0, Math.min(7, c.range + d));
+    if (r === c.range) return;
+    c.range = r;
+    Scope.applyInput(k);
+    this.changed();
+  },
+  trigLevel(d) {
+    const S = Scope.S, T = S.trig, f = Scope.frame;
+    if (T.src > 1) return;
+    if (d === null) {
+      // 50 %: the middle of the signal on the screen
+      if (!f) return;
+      const y = f.w.y[T.src];
+      let mn = 255, mx = 0;
+      for (let i = 0; i < f.n; i++) { mn = Math.min(mn, y[i]); mx = Math.max(mx, y[i]); }
+      T.level = Math.round((mn + mx) / 2);
+    } else T.level = Math.max(0, Math.min(255, T.level + d));
+    Scope.applyTrigger();
+    this.changed();
+  },
+
+  // AUTO: V/div, position, time base and trigger from the last capture
+  autoset() {
+    const S = Scope.S, f = Scope.frame;
+    if (!f) { this.setStatus(t('No capture yet'), 'err'); return; }
+    let trigSrc = -1, freq = null;
+    for (let k = 0; k < 2; k++) {
+      if (!S.ch[k].on) continue;
+      const v = f.w.v[k], L = DS.levels(v, 0, f.n), pp = L.max - L.min;
+      const c = S.ch[k];
+      if (pp < DS.ranges[0] * (c.probe || 1) * 0.5) continue;   // no signal
+      let r = 0;
+      while (r < 7 && pp / (DS.ranges[r] * (c.probe || 1)) > 6) r++;
+      c.range = r;
+      const mid = (L.max + L.min) / 2;
+      c.pos = Math.max(DS.posMin(k), Math.min(DS.posMax(k), Math.round(128 - mid / (DS.ranges[r] * (c.probe || 1)) * DS.Div)));
+      const fr = DS.measure('Freq', v, 0, f.n, f.fs);
+      if (trigSrc < 0 && fr) { trigSrc = k; freq = fr; }
+      Scope.applyInput(k);
+    }
+    if (trigSrc < 0) {
+      for (let k = 2; k < 4; k++) if (S.ch[k].on) { const fr = DS.measure('Freq', f.w.d[k - 2], 0, f.n, f.fs); if (fr) { trigSrc = k; freq = fr; break; } }
+    }
+    if (trigSrc >= 0) {
+      // about 3 periods on 10 divisions
+      let tb = 0;
+      while (tb < DS.timebases.length - 1 && DS.timebases[tb] * 10 < 3 / freq) tb++;
+      S.tb = tb;
+      S.trig.src = trigSrc; S.trig.type = 1; S.trig.mode = 'auto';
+      if (trigSrc < 2) S.trig.level = 128;     // the middle of the signal is in the middle of the screen
+      S.view.zoom = 1; S.view.center = DS.TrigIndex - DS.Begin + 30;
+      Scope.applyTimebase();
+      this.setStatus(t('Auto setup') + ': CH' + (trigSrc + 1) + ' ' + DS.si(freq, 'Hz'), 'ok');
+    } else this.setStatus(t('Auto setup: no periodic signal'), 'err');
+    this.changed();
   },
 
   runStop() {
@@ -136,10 +374,14 @@ const App = {
 
   // ------------------------------------------------------------ panels
   renderTabs() {
-    const e = document.getElementById('tabs');
-    e.textContent = '';
-    for (const [id, name] of this.tabs)
-      e.append(h('button', { class: Scope.S.panel === id ? 'on' : '', onclick: () => { Scope.S.panel = id; Scope.save(); this.renderTabs(); this.renderPanel(); } }, t(name)));
+    const S = Scope.S, e = document.getElementById('menutitle');
+    const menu = document.getElementById('menu');
+    if (menu) menu.style.display = S.menuOff ? 'none' : '';
+    const name = (this.tabs.find(x => x[0] === S.panel) || ['', ''])[1];
+    if (e) e.replaceChildren(h('span', null, t(name)), h('button', { class: 'close', title: t('Menu on / off'),
+      onclick: () => { S.menuOff = true; Scope.save(); this.renderTabs(); } }, '×'));
+    this.updateFront();
+    if (View.cv) View.resize();
   },
 
   renderPanel() {
@@ -481,7 +723,7 @@ const App = {
     c.textAlign = 'right'; c.textBaseline = 'middle';
     for (let i = 0; i <= 4; i++) c.fillText(fy(v1 - (v1 - v0) * i / 4), L.x - 6, L.y + L.h * i / 4);
     c.textBaseline = 'top';
-    for (let i = 0; i <= 4; i++) {
+    for (let i = 0; i <= 4; i += 2) {
       c.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center';
       c.fillText(DS.si(t0 + (t1 - t0) * i / 4, 's', 3), L.x + L.w * i / 4, L.y + L.h + 6);
     }
@@ -1155,6 +1397,8 @@ const App = {
       View.paint();
       this.updateLive();
       this.renderMeasBar();
+      const now = performance.now();
+      if (now - (this.topT || 0) > 200) { this.topT = now; this.renderTop(); }
     });
   },
 
