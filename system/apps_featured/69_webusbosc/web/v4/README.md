@@ -31,12 +31,18 @@ Linux: the access to the device, `/etc/udev/rules.d/70-ds203-webusb.rules`:
 - Looks like a bench oscilloscope (Rigol style), one window without page
   scroll bars: the screen in a bezel (status bar, plot, channel bar,
   measurements, the menu of the pressed key on the right of the screen) and the
-  front panel: menu keys, RUN / STOP, SINGLE, AUTO (auto setup), VERTICAL
+  front panel: menu keys, RUN / STOP, SINGLE, AUTO SET (key A), VERTICAL
   (CH1-CH4, MATH keys: on / select / off; POSITION and SCALE knobs of the
   selected channel), HORIZONTAL (POSITION, SCALE), TRIGGER (LEVEL, mode, FORCE),
   WAVE OUT (FREQUENCY 1-2-5, AMPLITUDE, output on / off). Knobs: mouse wheel or
   drag; a click is the push (to the middle, 50 %, the menu...). In a narrow
   window the front panel goes under the screen.
+- AUTO SET: the auto setup in a few captures. V/div and position of CH1 / CH2
+  from the widest V/div down (clipping goes up again), one channel about 3/4 of
+  the height, two channels 3/8 each (CH1 above CH2, above CH3 / CH4); then the
+  time base for about 3 periods of the first channel with a signal, measured
+  again at the new time base (without edges the time base is swept); the
+  trigger on that channel, rising edge, AUTO, level at the middle.
 - CH1, CH2 (analog) and CH3, CH4 (digital, from the bits of every sample), each
   can be hidden (the channel keys or badges, keys 1-4).
 - The screen of the DS203 shows the settings of the page and the number of

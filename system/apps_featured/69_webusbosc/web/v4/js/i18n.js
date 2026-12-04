@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261204a',         // the same in all files (see App.init)
+  ver: '20261204b',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -132,7 +132,7 @@ const I18n = {
     'On / select / off': 'Увімк. / вибрати / вимк.', 'Push: to the middle': 'Натиснути: на середину', 'Push: the menu': 'Натиснути: меню',
     'Push: the trigger back to the screen': 'Натиснути: синхронізацію на екран', 'Push: the whole buffer / 10 div': 'Натиснути: весь буфер / 10 поділок',
     'Push: 50 %': 'Натиснути: 50 %', 'A capture now, without a trigger': 'Захоплення зараз, без синхронізації',
-    'Auto setup from the signal': 'Автоналаштування за сигналом', 'Auto setup': 'Автоналаштування',
+    'Auto setup from the signal': 'Автоналаштування за сигналом', 'Auto setup': 'Автоналаштування', 'AUTO SET': 'АВТО', 'Auto setup: no signal': 'Автоналаштування: немає сигналу', 'no capture': 'немає захоплення',
     'Auto setup: no periodic signal': 'Автоналаштування: немає періодичного сигналу', 'digital': 'цифр.',
     'WAVE OUT': 'ГЕНЕРАТОР', 'FREQUENCY': 'ЧАСТОТА', 'AMPLITUDE': 'АМПЛІТУДА', 'OUTPUT ON': 'ВИХІД УВІМК.', 'OUTPUT OFF': 'ВИХІД ВИМК.',
     '1-2-5 steps; push: the menu': 'Кроки 1-2-5; натиснути: меню',

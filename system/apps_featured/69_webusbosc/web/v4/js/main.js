@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261204a',
+  ver: '20261204b',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
@@ -195,7 +195,7 @@ const App = {
       h('div', { class: 'fsec runrow' },
         reg('run', this.fkey('RUN / STOP', () => this.runStop(), 'runkey')),
         reg('single', this.fkey('SINGLE', () => this.single(), 'singlekey')),
-        this.fkey('AUTO', () => this.autoset(), 'autokey', t('Auto setup from the signal'))),
+        reg('autoset', this.fkey(t('AUTO SET'), () => this.autoset(), 'autokey', t('Auto setup from the signal') + ' (A)'))),
       h('div', { class: 'fsec vert' },
         h('div', { class: 'ftitle' }, t('VERTICAL')),
         h('div', { class: 'chkeys' },
@@ -249,6 +249,7 @@ const App = {
     }
     F.tmode.textContent = S.trig.mode === 'auto' ? 'AUTO' : S.trig.mode === 'normal' ? 'NORMAL' : t('FREE RUN');
     F.zoom.classList.toggle('lit', S.view.zoom < 0.999);
+    F.autoset.classList.toggle('lit-orange', !!this.asBusy);
     F.genout.textContent = S.gen.on ? t('OUTPUT ON') : t('OUTPUT OFF');
     F.genout.className = 'key small' + (S.gen.on ? ' lit-orange' : '');
   },
@@ -305,39 +306,127 @@ const App = {
   },
 
   // AUTO: V/div, position, time base and trigger from the last capture
-  autoset() {
-    const S = Scope.S, f = Scope.frame;
-    if (!f) { this.setStatus(t('No capture yet'), 'err'); return; }
-    let trigSrc = -1, freq = null;
-    for (let k = 0; k < 2; k++) {
-      if (!S.ch[k].on) continue;
-      const v = f.w.v[k], L = DS.levels(v, 0, f.n), pp = L.max - L.min;
-      const c = S.ch[k];
-      if (pp < DS.ranges[0] * (c.probe || 1) * 0.5) continue;   // no signal
-      let r = 0;
-      while (r < 7 && pp / (DS.ranges[r] * (c.probe || 1)) > 6) r++;
-      c.range = r;
-      const mid = (L.max + L.min) / 2;
-      c.pos = Math.max(DS.posMin(k), Math.min(DS.posMax(k), Math.round(128 - mid / (DS.ranges[r] * (c.probe || 1)) * DS.Div)));
-      const fr = DS.measure('Freq', v, 0, f.n, f.fs);
-      if (trigSrc < 0 && fr) { trigSrc = k; freq = fr; }
-      Scope.applyInput(k);
-    }
-    if (trigSrc < 0) {
-      for (let k = 2; k < 4; k++) if (S.ch[k].on) { const fr = DS.measure('Freq', f.w.d[k - 2], 0, f.n, f.fs); if (fr) { trigSrc = k; freq = fr; break; } }
-    }
-    if (trigSrc >= 0) {
-      // about 3 periods on 10 divisions
-      let tb = 0;
-      while (tb < DS.timebases.length - 1 && DS.timebases[tb] * 10 < 3 / freq) tb++;
-      S.tb = tb;
-      S.trig.src = trigSrc; S.trig.type = 1; S.trig.mode = 'auto';
-      if (trigSrc < 2) S.trig.level = 128;     // the middle of the signal is in the middle of the screen
+  // Auto setup as on a bench oscilloscope: a few captures, each one corrects
+  // the settings. Vertical: from the widest V/div down until the signal takes
+  // about 6 divisions (an input in clipping goes 2 steps up), the middle of
+  // the signal in the middle of the screen. Horizontal: the frequency of the
+  // first channel with a signal, about 3 periods on the screen, measured again
+  // at the new time base; without edges the time base is swept.
+  async autoset() {
+    const S = Scope.S;
+    if (this.asBusy) return;
+    if (!Scope.link && !Scope.demo) { this.setStatus(t('Not connected'), 'err'); return; }
+    this.asBusy = true; this.updateFront();
+    const an = [0, 1].filter(k => S.ch[k].on);
+    try {
+      this.setStatus(t('Auto setup') + '…', '');
+      if (S.peak) S.peak = false;
+      S.trig.mode = 'auto'; S.trig.type = 1;
       S.view.zoom = 1; S.view.center = DS.TrigIndex - DS.Begin + 30;
+      Scope.state = 'run';
+      const top = DS.ranges.length - 1;
+      for (const k of an) { const c = S.ch[k]; c.range = top; c.pos = this.asPos(k, 0); Scope.applyInput(k); }
+      if (DS.timebases[S.tb] < 100e-6 || DS.timebases[S.tb] > 2e-3) S.tb = DS.timebases.indexOf(1e-3);
       Scope.applyTimebase();
-      this.setStatus(t('Auto setup') + ': CH' + (trigSrc + 1) + ' ' + DS.si(freq, 'Hz'), 'ok');
-    } else this.setStatus(t('Auto setup: no periodic signal'), 'err');
-    this.changed();
+      this.changed();
+
+      // vertical: the analog traces above the digital ones (CH3 / CH4 take the
+      // lower 2 divisions); one channel with a signal uses about 3/4 of the
+      // free height, two channels about 3/8 each, CH1 above, CH2 below
+      const sig = [false, false];
+      const base = S.ch[2].on || S.ch[3].on ? 64 : 0, area = 256 - base;
+      let two = false;
+      const at = k => two ? base + area * (k ? 0.25 : 0.75) : base + area / 2;
+      const span = () => area / DS.Div * (two ? 0.47 : 0.75);
+      for (let pass = 0; pass < 6 && an.length; pass++) {
+        const f = await this.asFrame();
+        let done = true;
+        two = an.length === 2 && sig[0] && sig[1];
+        for (const k of an) {
+          const c = S.ch[k], R = r => DS.ranges[r] * (c.probe || 1);
+          let rmin = 255, rmax = 0;
+          for (let i = 0; i < f.n; i++) { const v = f.data[i * 3 + k]; if (v < rmin) rmin = v; if (v > rmax) rmax = v; }
+          const L = DS.levels(f.w.v[k], 0, f.n), pp = L.max - L.min, mid = (L.max + L.min) / 2;
+          let r = c.range;
+          if ((rmin <= 1 || rmax >= 254) && c.range < top) r = Math.min(top, c.range + 2);
+          else {
+            sig[k] = pp >= R(0) * 0.6;
+            r = 0;
+            if (sig[k]) while (r < top && pp / R(r) > span()) r++;
+            else r = Math.max(0, DS.ranges.indexOf(1));       // no signal: 1 V/div, 0 V in the middle
+          }
+          const pos = this.asPos(k, sig[k] ? mid : 0, r, at(k));
+          if (r !== c.range || Math.abs(pos - c.pos) > 3) { c.range = r; c.pos = pos; Scope.applyInput(k); done = false; }
+        }
+        if (done) break;
+      }
+
+      // horizontal
+      const srcs = an.filter(k => sig[k]).concat([2, 3].filter(k => S.ch[k].on));
+      let src = -1, freq = null, dir = 1, tb0 = S.tb;
+      for (let pass = 0; pass < 14 && srcs.length; pass++) {
+        const f = await this.asFrame();
+        src = -1; freq = null;
+        for (const k of srcs) {
+          const fr = DS.measure('Freq', k < 2 ? f.w.v[k] : f.w.d[k - 2], 0, f.n, f.fs);
+          if (fr) { src = k; freq = fr; break; }
+        }
+        let tb;
+        if (freq) {
+          tb = 0;
+          while (tb < DS.timebases.length - 1 && DS.timebases[tb] * 10 < 3 / freq) tb++;
+          if (tb === S.tb) break;
+        } else {
+          // no edges: slower first (a long period), from the start faster (a fast signal hidden in aliasing is rare: the sample rate is above it)
+          tb = S.tb + dir * 2;
+          if (tb > DS.timebases.indexOf(50e-3)) { dir = -1; tb = tb0 - 2; }
+          if (tb < 0) break;
+        }
+        S.tb = tb; Scope.applyTimebase(); this.changed();
+      }
+      if (src >= 0) {
+        S.trig.src = src;
+        if (src < 2) S.trig.level = Math.round(at(src));     // the middle of the signal
+        Scope.applyTrigger();
+        const c = S.ch[src];
+        this.setStatus(t('Auto setup') + ': CH' + (src + 1) + ' ' + DS.si(freq, 'Hz') +
+          (src < 2 ? ', ' + DS.si(DS.ranges[c.range] * (c.probe || 1), 'V') + '/div' : '') + ', ' + DS.si(DS.timebases[S.tb], 's') + '/div', 'ok');
+      } else {
+        S.tb = tb0; Scope.applyTimebase();
+        this.setStatus(t(an.some(k => sig[k]) ? 'Auto setup: no periodic signal' : 'Auto setup: no signal'), 'err');
+      }
+    } catch (e) {
+      this.setStatus(t('Auto setup') + ': ' + e.message, 'err');
+    } finally {
+      this.asBusy = false;
+      this.changed();
+      this.renderAll();
+    }
+  },
+  // the screen position of 0 V that puts the voltage y at the screen level at
+  asPos(k, y, r, at = 128) {
+    const c = Scope.S.ch[k];
+    if (r === undefined) r = c.range;
+    return Math.max(DS.posMin(k), Math.min(DS.posMax(k), Math.round(at - y / (DS.ranges[r] * (c.probe || 1)) * DS.Div)));
+  },
+  // the first capture with the current settings (one more is skipped when the captures are short)
+  asFrame() {
+    const S = Scope.S, t0 = Date.now(), dur = DS.Count / Scope.fs() * 1000, skip = dur < 200 ? 1 : 0;
+    const limit = t0 + 2500 + 3 * dur;
+    let seen = 0, last = Scope.frame;
+    return new Promise((res, rej) => {
+      const poll = () => {
+        if (!Scope.link && !Scope.demo) return rej(new Error(t('Disconnected')));
+        const f = Scope.frame;
+        if (f && f !== last && f.time > t0 && f.tb === S.tb && !f.peak && f.chs[0].range === S.ch[0].range && f.chs[1].range === S.ch[1].range) {
+          last = f;
+          if (seen++ >= skip) return res(f);
+        }
+        if (Date.now() > limit) return rej(new Error(t('no capture')));
+        setTimeout(poll, 25);
+      };
+      poll();
+    });
   },
 
   runStop() {
@@ -363,6 +452,7 @@ const App = {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
     if (e.key === ' ') { e.preventDefault(); this.runStop(); }
     else if (e.key === 's' || e.key === 'S') this.single();
+    else if (e.key === 'a' || e.key === 'A') this.autoset();
     else if (e.key >= '1' && e.key <= '4') this.toggleCh(+e.key - 1);
     else if (e.key === 'ArrowLeft' && e.ctrlKey) this.setTb(Scope.S.tb - 1);
     else if (e.key === 'ArrowRight' && e.ctrlKey) this.setTb(Scope.S.tb + 1);
