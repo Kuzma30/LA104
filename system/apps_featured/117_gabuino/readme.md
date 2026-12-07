@@ -13,6 +13,16 @@ In-browser development environment for STM32:
 - /source - LA104 user application responsible for code flashing, execution and debugging over webusb
 - /examples Examples package (/examples)
 
+The compile service checks every source before the compiler gets it
+(`service/sourcecheck.js`, after gabonator/LA104 pull request 142): only
+`#include <library.h>` and `<math.h>`, no `#pragma` / `#line` / `#embed`,
+no inline assembly, no section attributes, no token pasting, no `.incbin` /
+`.include` in strings; line splices, digraphs and comments are taken into
+account. `node test/test_sourcecheck.js` tests it; all examples pass. The
+paths of the service can be set by `LA104_APPBASE`, `LA104_ROOT` and
+`LA104_GCC`. The check does not replace a sandbox: run the service as a user
+that can read nothing of value.
+
 The compiler is configured to place generated code into RAM, currently there are 8kB available which is plenty for simple experiments. Build times are 160ms for GCC running on the same machine or approx 500ms for cloud hosted compiler. Flashing and other stuff takes less than 20ms, all this together provide incredibly high development speed.
 
 Features:

@@ -8,15 +8,26 @@ optlevel = "-O3";
 
 //var optimize = "";
 // export PATH=$PATH:/Applications/ARM/bin/:/Users/gabrielvalky/Documents/git/LA104/tools/elfstrip/
-const _appbase = "/Users/gabrielvalky/Documents/git/LA104/system/apps/000_service";
-const _laroot = "/Users/gabrielvalky/Documents/git/LA104";
-const _gccroot = "/Applications/ARM/bin/";
+// The paths can be set by the environment (LA104_APPBASE, LA104_ROOT,
+// LA104_GCC; as pull request 142 needed for Windows), the defaults are the
+// ones of the author. path.join / path.delimiter work on every system.
+const path = require('path');
+const _appbase = process.env.LA104_APPBASE || "/Users/gabrielvalky/Documents/git/LA104/system/apps/000_service";
+const _laroot = process.env.LA104_ROOT || "/Users/gabrielvalky/Documents/git/LA104";
+const _gccroot = process.env.LA104_GCC || "/Applications/ARM/bin/";
 /*
 const _appbase = "/root/gcc/LA104/system/apps/000_service";
 const _laroot = "/root/gcc/LA104";
 const _gccroot = "/root/gcc/gcc-arm-none-eabi-10-2020-q4-major/bin/";
 */
+const _build = path.join(_appbase, "build");
+function toolPath()
+{
+  return [process.env.PATH || "", _gccroot, path.join(_laroot, "tools", "elfstrip"), path.join(_laroot, "tools")]
+    .filter(x => x).join(path.delimiter);
+}
 const fs = require('fs');
+const sourceCheck = require('./sourcecheck.js');
 const express = require('express');
 const fileUpload = require('express-fileupload');
 const app = express();
@@ -51,7 +62,7 @@ function _toString(buffer)
 app.post('/compile/:device', function(req, res) 
 {
   if (["la104", "ds213", "ds203"].indexOf(req.params.device) == -1)
-    return res.status(400).send('Unsupported device: ' + res.params.device);
+    return res.status(400).send('Unsupported device: ' + req.params.device);
 
   if (!req.files)
     return res.status(400).send('No files were uploaded.');
@@ -64,7 +75,7 @@ app.post('/compile/:device', function(req, res)
   var textIn = _toString(buffer);
 
   if (!checkSafeIncludes(textIn))
-    return res.status(400).send('Cannot compile this code');
+    return res.status(400).send('Cannot compile this code: ' + sourceCheck.check(textIn));
 
   compile(textIn, req.params.device).then( out =>
   {
@@ -97,7 +108,7 @@ app.post('/assembly/:device', function(req, res)
   var textIn = _toString(buffer);
 
   if (!checkSafeIncludes(textIn))
-    return res.status(400).send('Cannot compile this code');
+    return res.status(400).send('Cannot compile this code: ' + sourceCheck.check(textIn));
 
   debug(textIn, req.params.device).then( out =>
   {
@@ -121,7 +132,7 @@ app.post('/symbols/:device', function(req, res)
   var textIn = _toString(buffer);
 
   if (!checkSafeIncludes(textIn))
-    return res.status(400).send('Cannot compile this code');
+    return res.status(400).send('Cannot compile this code: ' + sourceCheck.check(textIn));
 
   symbols(textIn, req.params.device).then( out =>
   {
@@ -138,26 +149,17 @@ app.listen(8382, function() {
 });
 
 
+// the source is logged, then checked (sourcecheck.js: the includes, the
+// directives, inline assembly and assembler file directives, after pull
+// request 142)
 function checkSafeIncludes(code)
 {
   var hash = crypto.createHash('md5').update(code).digest('hex');
-  fs.writeFileSync("logs/"+hash, code);
-
-  var allowed = [
-    "#include <library.h>",
-    "#include <math.h>"];
-
-  var lines = code.split("\n");
-  for (var i=0; i<lines.length; i++)
-  {
-    var line = lines[i];
-    if (line.indexOf("#include") != -1)
-    {
-      if (allowed.indexOf(line) == -1)
-        return false;
-    }
-  }
-  return true;
+  try { fs.writeFileSync(path.join("logs", hash), code); } catch (e) { console.log(e.message); }
+  var reason = sourceCheck.check(code);
+  if (reason)
+    console.log("refused " + hash + ": " + reason);
+  return reason === null;
 }
 
 const { spawn } = require("child_process");
@@ -192,9 +194,9 @@ function compile(code, device)
 //      args.push(extra)
 
     const ls = spawn("arm-none-eabi-g++", args, {
-      cwd:_appbase + "/build",
+      cwd: _build,
       env: {
-          PATH: process.env.PATH
+          PATH: toolPath()
       }
 });
 
@@ -215,15 +217,21 @@ function compile(code, device)
         console.log(`stderr: ${data}`);
     });
 
+    // a tool that does not start (pull request 142): an answer anyway (a
+    // second resolve of the close event changes nothing)
     ls.on('error', (error) => {
         console.log(`unhandled error: ${error.message}`);
+        out.code = 1;
+        out.error = error.message;
+        resolve(out);
     });
+    if (ls.stdin) ls.stdin.on('error', (error) => console.log(`stdin: ${error.message}`));
 
     ls.on("close", code => {
         console.log(`child process exited with code ${code}`);
         out.code = code;
         if (code == 0)
-          out.files = {"app.elf": _appbase + "/build/app.elf"}; 
+          out.files = {"app.elf": path.join(_build, "app.elf")};
         resolve(out);
 //        prepare();
     });
@@ -235,9 +243,9 @@ function optimize(name)
 {
   return new Promise((resolve) => {
     const ls = spawn("elfstrip", ["app.elf", "appmini.elf"], {
-      cwd:_appbase+"/build",
+      cwd: _build,
       env: {
-          PATH: process.env.PATH //+":"+_laroot+"/tools/elfstrip/"
+          PATH: toolPath()
       }});
 
     var out = {};
@@ -254,9 +262,15 @@ function optimize(name)
         console.log(`stderr: ${data}`);
     });
 
+    // a tool that does not start (pull request 142): an answer anyway (a
+    // second resolve of the close event changes nothing)
     ls.on('error', (error) => {
         console.log(`unhandled error: ${error.message}`);
+        out.code = 1;
+        out.error = error.message;
+        resolve(out);
     });
+    if (ls.stdin) ls.stdin.on('error', (error) => console.log(`stdin: ${error.message}`));
 
     ls.on("close", code => {
         console.log(`child process exited with code ${code}`);
@@ -264,7 +278,7 @@ function optimize(name)
         if (code == 0)
         {
           delete out.stdout;
-          out.files = {"app.elf": fs.readFileSync(_appbase+"/build/appmini.elf").toString("base64")};
+          out.files = {"app.elf": fs.readFileSync(path.join(_build, "appmini.elf")).toString("base64")};
         }
         resolve(out);
     });
@@ -284,7 +298,7 @@ console.log([command, ..._args].join(" "));
 var opt = {
 //      cwd:_appbase + "/build",
       env: {
-          PATH: process.env.PATH+":"+_gccroot
+          PATH: toolPath()
       }
 }
 if (o && o.cwd) opt.cwd = o.cwd;
@@ -311,9 +325,15 @@ if (o && o.cwd) opt.cwd = o.cwd;
         console.log(`stderr: ${data}`);
     });
 
+    // a tool that does not start (pull request 142): an answer anyway (a
+    // second resolve of the close event changes nothing)
     ls.on('error', (error) => {
         console.log(`unhandled error: ${error.message}`);
+        out.code = 1;
+        out.error = error.message;
+        resolve(out);
     });
+    if (ls.stdin) ls.stdin.on('error', (error) => console.log(`stdin: ${error.message}`));
 
     ls.on("close", code => {
         console.log(`child process exited with code ${code}`);
@@ -327,7 +347,7 @@ if (o && o.cwd) opt.cwd = o.cwd;
 
 function symbols(code, device)
 {
-  fs.writeFileSync(_appbase + "/source/test.cpp", code);
+  fs.writeFileSync(path.join(_appbase, "source", "test.cpp"), code);
 
   var cflags = optlevel + " -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -fno-exceptions -fno-rtti -fno-threadsafe-statics " +
     "-fno-use-cxa-atexit -Wno-psabi -D" + device.toUpperCase() + " " +
@@ -336,18 +356,18 @@ function symbols(code, device)
 
   return Promise.resolve()
   .then( () => exec("arm-none-eabi-g++", cflags + 
-    " -nostartfiles -T ../source/app.lds -o appsym.elf ../source/test.cpp", {cwd:_appbase + "/build"}))
+    " -nostartfiles -T ../source/app.lds -o appsym.elf ../source/test.cpp", {cwd: _build}))
   .then( (r) => 
   {
     if (r.code != 0) 
       throw "compilation failed";
   })
-  .then( () => exec("arm-none-eabi-nm", "-a --print-size -C appsym.elf", {cwd:_appbase + "/build"}))
+  .then( () => exec("arm-none-eabi-nm", "-a --print-size -C appsym.elf", {cwd: _build}))
   .then( (r) => 
   {
     if (r.code != 0) 
       throw "symbol export failed";
-    fs.writeFileSync(_appbase+"/build/test.txt", r.stdout);
+    fs.writeFileSync(path.join(_build, "test.txt"), r.stdout);
   })
 /*
   .then( () => exec("arm-none-eabi-nm", "-a --print-size -C "))
@@ -358,18 +378,24 @@ function symbols(code, device)
 
     fs.writeFileSync("test.txt", r.stdout);
   })*/
-  .then( () => exec("node", "nmparse.js "+_appbase+"/build/test.txt test"))
+  .then( () => exec("node", "nmparse.js " + path.join(_build, "test.txt") + " test"))
   .then( (r) => 
   {
     if (r.code != 0) 
       throw "symbol processing failed";
     return r;
   })
+  // a failed step: an answer instead of a request that never ends (pull request 142)
+  .catch( (e) =>
+  {
+    console.log(e);
+    return {error: e};
+  });
 }
 
 function debug(code, device)
 {
-  fs.writeFileSync(_appbase + "/source/test.cpp", code);
+  fs.writeFileSync(path.join(_appbase, "source", "test.cpp"), code);
 
   var cflags = optlevel + " -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -fno-exceptions -fno-rtti -fno-threadsafe-statics " +
     "-fno-use-cxa-atexit -Wno-psabi -D" + device.toUpperCase() + " " +
@@ -379,27 +405,27 @@ function debug(code, device)
   return Promise.resolve()
 /*
   .then( () => exec("arm-none-eabi-g++", cflags + " -S -fverbose-asm " + 
-    "-nostartfiles -T ../source/app.lds -o test_gcc.asm -c ../source/test.cpp", {cwd:_appbase + "/build"}))
+    "-nostartfiles -T ../source/app.lds -o test_gcc.asm -c ../source/test.cpp", {cwd: _build}))
   .then( (r) => 
   {
     if (r.code != 0) 
       throw "compilation failed - 1";
   })
 */
-  .then( () => exec("arm-none-eabi-g++", cflags +  " -nostartfiles -T ../source/app.lds " + "-o test.elf ../source/test.cpp", {cwd:_appbase + "/build"}) )
+  .then( () => exec("arm-none-eabi-g++", cflags +  " -nostartfiles -T ../source/app.lds " + "-o test.elf ../source/test.cpp", {cwd: _build}) )
   .then( (r) => 
   {
     if (r.code != 0) 
       throw "compilation failed - 2";
   })
-  .then( () => exec("arm-none-eabi-objdump", "-l -C -d test.elf", {cwd:_appbase + "/build"}) ) // TODO: in stdout
+  .then( () => exec("arm-none-eabi-objdump", "-l -C -d test.elf", {cwd: _build}) ) // TODO: in stdout
   .then( (r) => 
   {
     if (r.code != 0) 
       throw "compilation failed - 3";
-    fs.writeFileSync(_appbase + "/build/objdump.asm", r.stdout);
+    fs.writeFileSync(path.join(_build, "objdump.asm"), r.stdout);
   })
-  .then( () => exec("node", "assembly.js "+_appbase+"/build/objdump.asm"))
+  .then( () => exec("node", "assembly.js " + path.join(_build, "objdump.asm")))
   .then( (r) =>
   {
     console.log("done!!!");
