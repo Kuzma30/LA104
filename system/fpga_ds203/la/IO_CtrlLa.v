@@ -10,14 +10,17 @@
                 Full; read twice while capturing)
    Select 0x52: ID 0x1A01 (logic analyzer, run length words)
    register 0x16: channels on (bit 0 C, 1 D, 2 A, 3 B; 0xF after loading)
- Version in the status word: 902 ("9.02"; 901 without register 0x16).
+   register 0x17: encoder counters (EncCnt.v), Select 0x60..0x6D their values
+ Version in the status word: 903 ("9.03"; 902 without the encoder counters,
+ 901 without register 0x16).
 *******************************************************************************/
 module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
                 A_Edge, A_TL, A_TH, B_Edge, B_TL, B_TH,
                 C_Edge, C_TL, C_TH, D_Edge, D_TL, D_TH,
                 Depth, PerCnt, Delay,
                 nPD, Trigg_Mode, Vthreshold, Tthreshold, CtrlReg,
-                Bptr, Wptr, Wrapped, AThr, AHys, BThr, BHys, ArmTime, LaMask, DB );
+                Bptr, Wptr, Wrapped, AThr, AHys, BThr, BHys, ArmTime, LaMask,
+                EncCfg, EncRA, EncRB, EncRQ, EncRT, EncNZ, EncNE, EncCQ, DB );
 
   input     CE, nRD, SCK, SDA;
   input     [17:0]Dout;
@@ -38,6 +41,8 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   output    [ 7:0]AThr, AHys, BThr, BHys;
   output    [ 3:0]LaMask;
   output    [15:0]ArmTime;
+  output    [ 7:0]EncCfg;
+  input     [31:0]EncRA, EncRB, EncRQ, EncRT, EncNZ, EncNE, EncCQ;
   inout     [15:0]DB;
 
   reg       [ 7:0]Trigg_Mode;
@@ -56,10 +61,11 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   reg       [ 7:0]AThr, AHys, BThr, BHys;
   reg       [ 3:0]LaMask;
   reg       [15:0]ArmTime;
-  wire      [ 9:0]Version = 10'd902;
+  reg       [ 7:0]EncCfg;
+  wire      [ 9:0]Version = 10'd903;
 
   initial begin
-    AThr = 128; AHys = 8; BThr = 128; BHys = 8; ArmTime = 0; LaMask = 4'hF;
+    AThr = 128; AHys = 8; BThr = 128; BHys = 8; ArmTime = 0; LaMask = 4'hF; EncCfg = 0;
   end
 
   assign nPD = CtrlReg[0];
@@ -88,6 +94,20 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
      8'h50:   Data <= { Wrapped, 3'b0, Bptr };
      8'h51:   Data <= { Full, Ready, 2'b0, Wptr };
      8'h52:   Data <= 16'h1A01;
+     8'h60:   Data <= EncRA[15:0];
+     8'h61:   Data <= EncRA[31:16];
+     8'h62:   Data <= EncRB[15:0];
+     8'h63:   Data <= EncRB[31:16];
+     8'h64:   Data <= EncRQ[15:0];
+     8'h65:   Data <= EncRQ[31:16];
+     8'h66:   Data <= EncRT[15:0];
+     8'h67:   Data <= EncRT[31:16];
+     8'h68:   Data <= EncNZ[15:0];
+     8'h69:   Data <= EncNZ[31:16];
+     8'h6A:   Data <= EncNE[15:0];
+     8'h6B:   Data <= EncNE[31:16];
+     8'h6C:   Data <= EncCQ[15:0];
+     8'h6D:   Data <= EncCQ[31:16];
      default: Data <= 0;
    endcase
   end
@@ -124,6 +144,7 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
           8'h14:  ArmTime   [ 7:0] <= DataBuff;
           8'h15:  ArmTime  [15:8] <= DataBuff;
           8'h16:  LaMask    [ 3:0] <= DataBuff[3:0];
+          8'h17:  EncCfg    [ 7:0] <= DataBuff;
         endcase
       end
     end

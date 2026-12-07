@@ -19,7 +19,7 @@
  the level one MCI later; C / D are delayed by one MCI to match.
 *******************************************************************************/
 
-module LaRle ( Mclk, Din, DinP, Mark, AThr, AHys, BThr, BHys, Mask, Word, Adv, State );
+module LaRle ( Mclk, Din, DinP, Mark, AThr, AHys, BThr, BHys, Mask, Word, Adv, State, Lv );
 
   input   Mclk;
   input   [17:0]Din;       // samples (Din_Bus)
@@ -33,6 +33,7 @@ module LaRle ( Mclk, Din, DinP, Mark, AThr, AHys, BThr, BHys, Mask, Word, Adv, S
   output  [17:0]Word;
   output  Adv;
   output  [ 3:0]State;
+  output  [ 3:0]Lv;            // the levels { B, A, D, C } not masked (EncCnt)
 
   reg     AHi, ALo, BHi, BLo;
   reg     LvA, LvB;
@@ -59,7 +60,8 @@ module LaRle ( Mclk, Din, DinP, Mark, AThr, AHys, BThr, BHys, Mask, Word, Adv, S
     CD <= Din[17:16];
   end
 
-  assign  State = { LvB, LvA, CD[1], CD[0] } & Mask;
+  assign  Lv = { LvB, LvA, CD[1], CD[0] };
+  assign  State = Lv & Mask;
   assign  Adv = ( State != WS ) || ( WR == 14'h3FFF ) || Mark;
   assign  Word = { WS, WR };
 

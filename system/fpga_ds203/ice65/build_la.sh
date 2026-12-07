@@ -10,8 +10,8 @@ OUT=build
 mkdir -p $OUT
 SEED=${SEED:-3}
 : "${YOSYS:=yosys}" "${NEXTPNR:=nextpnr-ice40}" "${ICEPACK:=icepack}"
-SRC="FIFO_L04.v ../la/AddrCtrlLa.v ../scope/Signal.v ../la/IO_CtrlLa.v ../la/FPGA_La.v \
-     ../la/LaRle.v DP_RAM_l04.v RAM4096_L04.v"
+SRC="FIFO_L04.v ../la/AddrCtrlLa.v ../la/SignalLa.v ../la/IO_CtrlLa.v ../la/FPGA_La.v \
+     ../la/LaRle.v ../la/EncCnt.v DP_RAM_l04.v RAM4096_L04.v"
 
 sed -e "s|@SYNTH_OPTS@||g" -e "s|@TOP@|FIFO_L04|g" -e "s|@FLOW@|flow|g" -e "s|@OUT@|$OUT/LA_L04|g" \
     flow/synth_l04.ys.in > $OUT/synth_la.ys

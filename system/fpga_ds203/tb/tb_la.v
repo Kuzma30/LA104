@@ -54,7 +54,22 @@ module tb_la;
     reg lc = 0, ld = 0, la = 0, lb = 0;
     reg tog_c = 0;                      // toggle request of CH_C (long runs)
     reg [7:0] av, bv;
+    // encoder (test 8): quadrature on C (encoder A) and D (encoder B), the
+    // index Z on CH_A; a step every enc_div samples, enc_dir +1 / -1
+    integer encmode = 0, enc_div = 3, enc_dir = 1, enc_ppr = 37, enc_pos = 0, enc_cnt = 0, enc_glitch = 0;
     always @(negedge MCI) begin
+        if (encmode) begin
+            enc_cnt = enc_cnt + 1;
+            if (enc_cnt >= enc_div) begin
+                enc_cnt = 0;
+                enc_pos = (enc_pos + enc_dir + 4 * enc_ppr) % (4 * enc_ppr);
+            end
+            // AB: 00 10 11 01 forward
+            lc = (enc_pos % 4 == 1) || (enc_pos % 4 == 2);
+            ld = (enc_pos % 4 == 2) || (enc_pos % 4 == 3);
+            if (enc_glitch) begin lc = ~lc; ld = ~ld; enc_glitch = 0; end
+            la = (enc_pos < 4);             // Z: high for the first 4 steps of a turn
+        end
         if (tog_c) begin lc = ~lc; tog_c = 0; end
         if (!quiet) begin
             cntc = cntc - 1; if (cntc <= 0) begin lc = ~lc; cntc = 1 + {$random} % maxrun; end
@@ -314,6 +329,53 @@ module tb_la;
         set_param(8'h16, 8'h0F); vmask = 4'hF;
         capture(8'h11, 100, 2000, 16'h7fff);
         verify("mask all again: words = pins", 100, 0);
+
+        // 8. encoder counters (9.03): A = lane C, B = lane D, Z = lane A
+        //    rising; the capture shows only C (mask), the counters see all
+        quiet = 1; encmode = 1; enc_ppr = 37; enc_div = 3; enc_dir = 1;
+        set_param(8'h16, 8'h01);
+        set_param(8'h17, 8'h00);                            // clear
+        set_param(8'h17, 8'h80 | (0 << 4) | (3 << 2) | 2);  // on, Z lane A, B lane D, A lane C
+        #(4 * 4 * 37 * 3 * 2 * 6944);                       // 4 turns
+        begin : enc_chk
+            reg [15:0] l, h;
+            reg [31:0] ra, rb, rq, rt, nz, ne;
+            read_reg(8'h60, l); read_reg(8'h61, h); ra = { h, l };
+            read_reg(8'h62, l); read_reg(8'h63, h); rb = { h, l };
+            read_reg(8'h64, l); read_reg(8'h65, h); rq = { h, l };
+            read_reg(8'h66, l); read_reg(8'h67, h); rt = { h, l };
+            read_reg(8'h68, l); read_reg(8'h69, h); nz = { h, l };
+            read_reg(8'h6A, l); read_reg(8'h6B, h); ne = { h, l };
+            $display("  forward: A %0d B %0d Q %0d T %0d Z %0d errors %0d", ra, rb, $signed(rq), rt, nz, ne);
+            check("encoder: A and B pulses per turn = 37", ra == 37 && rb == 37);
+            check("encoder: x4 steps per turn = +148", rq == 148);
+            check("encoder: samples per turn = 148 x 3", rt == 444);
+            check("encoder: Z counted, no errors", nz >= 3 && ne == 0);
+            // backwards, one error (A and B in one sample)
+            enc_dir = -1;
+            #(3 * 4 * 37 * 3 * 2 * 6944);
+            enc_glitch = 1;
+            #(3 * 4 * 37 * 3 * 2 * 6944);
+            read_reg(8'h64, l); read_reg(8'h65, h); rq = { h, l };
+            read_reg(8'h60, l); read_reg(8'h61, h); ra = { h, l };
+            read_reg(8'h6A, l); read_reg(8'h6B, h); ne = { h, l };
+            $display("  backward: A %0d Q %0d errors %0d", ra, $signed(rq), ne);
+            check("enc. back: x4 steps per turn = -148", $signed(rq) == -148 && ra == 37);
+            check("enc. glitch: 2 errors", ne == 2);
+            // off: all 0
+            set_param(8'h17, 8'h00);
+            #(100000);
+            read_reg(8'h68, l);
+            check("encoder off: cleared", l == 0);
+            read_reg(8'h52, l);
+            H_L = 0; #GPIO; bus_read(w);
+            check("version 903, ID 1A01", w[15:6] == 903 && l == 16'h1A01);
+        end
+        encmode = 0; quiet = 0;
+        set_param(8'h16, 8'h0F); vmask = 4'hF;
+        #(5000000);                         // busy lines: words after the mask change
+        capture(8'h11, 100, 2000, 16'h7fff);
+        verify("after the encoder: words = pins", 100, 0);
 
         if (failures == 0) $display("all passed");
         else $display("%0d FAILED", failures);

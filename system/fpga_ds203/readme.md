@@ -155,6 +155,32 @@ CH_C and CH_D are digital.
 
 Version 268 in the status word ("2.68").
 
+## Logic analyzer image: encoder counters (LAFPGA 9.03, `la/EncCnt.v`)
+
+The run length image of the logic analyzer (`la/`, `ice65/build_la.sh`,
+`tb/run_la.sh`) counts the pulses of an encoder between the index pulses at
+the sample rate, independent of the capture (lanes off in register 0x16 are
+counted too):
+
+| what | how |
+|------|-----|
+| control | register `0x17`: bits 1..0 lane of A, 3..2 B, 5..4 Z (0 A, 1 B, 2 C, 3 D), bit 6 Z falling, bit 7 on (0: all 0) |
+| per turn | at a Z edge: Select `0x60`/`0x61` rising edges of A, `0x62`/`0x63` of B, `0x64`/`0x65` quadrature steps x4 (signed, A leads B: up), `0x66`/`0x67` samples |
+| totals | `0x68`/`0x69` Z edges, `0x6A`/`0x6B` errors (A and B in one sample), `0x6C`/`0x6D` the position x4 now (since the last Z) |
+
+32 bit values, low / high word; the per turn values change only at a Z
+edge (read Z before and after). The decoded events are registered before
+the 32 bit adders. Version 903 in the status word ("9.03"). The analyzer
+uses the trigger logic of 2.67 (`la/SignalLa.v`, a copy: 2.68 changed the
+ports of `scope/Signal.v`, so the image did not build any more). With
+`la/SignalLa.v` and without the counters the build gives the LAFPGA.BIN of
+the release byte for byte. 2215 of 3520 logic cells; the estimate of MCI is
+46 MHz (57 MHz before), the longest path is the comparator of the trigger
+of CH_A (the analog inputs work up to 36 MS/s anyway), not the counters.
+`tb/run_la.sh`: 37 lines per turn on C / D with Z on CH_A (lane C only in
+the capture), +148 / -148 steps, 444 samples per turn, errors, clear, and
+the captures before and after as before.
+
 ## Tests (`tb/run.sh`)
 
 1. The same stimulus (Set_Param of the triggers, ClrW, reading the FIFO as
