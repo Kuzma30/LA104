@@ -57,6 +57,29 @@ Needs the STM32F103VE (512 KB flash, 64 KB RAM) of the DS203 HW 2.6x / 2.7x:
 code at 0x08068000 (58 KB, then 6 KB for the compiled translation), the
 capture (16 KB) in the RAM at 0x2000C000.
 
+## Encoder: lines per turn (item `Enc`, LAFPGA.BIN 9.03)
+
+The pulses of the encoder signals A and B between two index pulses Z are
+counted in the FPGA (`fpga_ds203/la/EncCnt.v`) at the sample rate, without
+the capture: any number of lines per turn, turn after turn. F3 / F4 on
+`Enc` opens the page:
+
+- the lanes of A, B and Z (any of A, B with their thresholds, C, D), the
+  edge of Z, the sample rate (Up / Down: the setting, Left / Right: change)
+- lines per turn of A (min .. max over the turns), pulses of B, quadrature
+  steps x4, direction (A leads B: up), the time of a turn and rpm, the
+  position x4 now, the turns counted, A/B errors (both in one sample)
+- green when A = B and x4 = 4 x A; `rate too low` below 4 samples per x4
+  step (the rate must be above 16 x lines x turns per second)
+- F1 clears, F2 back
+
+Without 9.03 (or for a picture of the signals): a capture with only the
+lanes of A and Z on takes 2 words per line and 2 per turn, so 4095 words
+hold a turn of about 2000 lines; the decoder Encoder shows the steps per
+turn. The oscilloscope (miniosc, Decode Encoder) counts A = C, B = D on
+the pins of FPGA 2.64+ without a sample rate limit and shows the steps
+per turn too.
+
 ## Screen and keys
 
 ```
@@ -83,7 +106,7 @@ the trigger (red), X1 and X2.
 | Left / Right | change the item; View: scroll, Zoom: zoom out / in, X1 / X2: move (held: faster) |
 | F1 | run / stop |
 | F2 | exit |
-| F3 | X1 / X2: next edge of any channel; **Zoom: the data between X1 and X2 on the whole screen, again: the whole capture**; Dec: decoder setup; List: list of the frames; otherwise the whole capture |
+| F3 | Enc: the encoder page; X1 / X2: next edge of any channel; **Zoom: the data between X1 and X2 on the whole screen, again: the whole capture**; Dec: decoder setup; List: list of the frames; otherwise the whole capture |
 | F4 | save VCD; BMP: screenshot; Dec / List: the list of the frames; **X1 / X2: X1 .. X2 on the whole screen / the whole capture**; **VCD: Left / Right chooses the whole capture (`VCD`), only the fragment between the cursors (`VCD:X`, chosen by itself when X1 .. X2 is on the whole screen) or `Open`; F4 saves it / lists the `*.VCD` files (Up / Down, F4 opens, F2 back)** |
 
 Settings: sample rate 72 MS/s .. 30 S/s (right: faster), trigger, pretrigger,
