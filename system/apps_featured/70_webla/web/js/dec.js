@@ -1,0 +1,178 @@
+// The protocol decoders of the logic analyzer in the page: la_decoder.wasm
+// (wasm/build.sh from 66_logic decode.h, the decoders of logic.elf on the
+// DS203). A decoder is a JS object (proto, lanes of the roles, settings);
+// run() writes it into the wasm memory and decodes the events of a capture.
+
+const LaDec = {
+  ver: '20261207a',
+  e: null,
+  ready: false,
+  P: { Off: 0, Uart: 1, Lin: 2, I2c: 3, Spi: 4, OneWire: 5, Can: 6, Ws2812: 7, Nec: 8, Ps2: 9,
+       Pulse: 10, Counter: 11, Encoder: 12, Usb: 13 },
+  K: { Data: 0, AddrW: 1, AddrR: 2, Start: 3, Restart: 4, Stop: 5, Break: 6, Sync: 7, Pid: 8, Checksum: 9,
+       Reset: 10, Presence: 11, CanId: 12, CanDlc: 13, CanCrc: 14, CanAck: 15, Color: 16, Leader: 17,
+       Repeat: 18, NecAddr: 19, NecCmd: 20, Pulse: 21, Count: 22, QuadRun: 23, QuadZ: 24, QuadErr: 25,
+       StuffErr: 26, UsbItem: 27 },
+  F: { Err: 1, Nack: 2, Point: 4, Par: 8, First: 16 },
+  O: null,               // offsets of TCfg / TStats
+  Protos: 14, Roles: 4,
+
+  async load(src) {
+    const b = typeof src === 'string' ? await (await fetch(src)).arrayBuffer() : src;
+    const { instance } = await WebAssembly.instantiate(b, {});
+    this.e = instance.exports;
+    if (this.e.frameSize() !== 16) throw new Error('la_decoder.wasm: frame ' + this.e.frameSize());
+    const p = this.e.scratch();
+    this.e.layout(p);
+    const o = new Int32Array(this.e.memory.buffer, p, 40);
+    const names = ['proto', 'lane', 'inv', 'uartBaud', 'uartBits', 'uartParity', 'uartStop', 'linBaud', 'spiMode', 'spiBits',
+      'spiLsb', 'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tCond', 'tThen', 'tNth', 'tValue', 'tMask',
+      'tThenValue', 'usbSpeed', 'Protos', 'MaxRoles', 'sBaud', 'sEdges', 'sSlow', 'sNoLane', 'sSteps', 'sPerRev', 'sQRate',
+      'sZ', 'sQErr'];
+    this.O = {};
+    names.forEach((n, i) => { this.O[n] = o[i]; });
+    this.Protos = this.O.Protos; this.Roles = this.O.MaxRoles;
+    this.e.defaults();
+    this.base = this.readCfg();
+    this.ready = true;
+  },
+
+  mem() { return new Uint8Array(this.e.memory.buffer); },
+  view() { return new DataView(this.e.memory.buffer); },
+  str(p) { const m = this.mem(); let q = p; while (m[q]) q++; return new TextDecoder().decode(m.subarray(p, q)); },
+
+  // ------------------------------------------------------------ texts
+  name(p) { return this.str(this.e.protoName(p)); },
+  roles(p) {
+    const a = [];
+    for (let r = 0; r < this.Roles; r++) {
+      const n = this.str(this.e.roleName(p, r));
+      if (n) a.push({ role: r, name: n, short: this.str(this.e.roleShort(p, r)), optional: !!this.e.roleOptional(p, r) });
+    }
+    return a;
+  },
+  hasInvert(p) { return !!this.e.hasInvert(p); },
+  conds(p) {
+    const n = this.e.condCount(p), a = [];
+    for (let k = 0; k < n; k++) a.push({ name: this.str(this.e.condName(p, k)), val: this.e.condVal(p, k) });
+    return a;
+  },
+  rateList(fn) { const a = []; for (let i = 0; i < 40; i++) { const v = fn(i); if (i && !v) break; a.push(v); } return a; },
+  rates() {
+    return { uart: this.rateList(this.e.rateUart), lin: this.rateList(this.e.rateLin), can: this.rateList(this.e.rateCan) };
+  },
+
+  // ------------------------------------------------------------ configuration
+  readCfg() {
+    const v = this.view(), c = this.e.cfg(), O = this.O, P = this.Protos, R = this.Roles;
+    const g8 = off => v.getInt8(c + off), cfg = { lane: [], inv: [], tCond: [] };
+    for (let p = 0; p < P; p++) {
+      cfg.lane.push([]);
+      for (let r = 0; r < R; r++) cfg.lane[p].push(g8(O.lane + p * R + r));
+      cfg.inv.push(g8(O.inv + p));
+      cfg.tCond.push(g8(O.tCond + p));
+    }
+    for (const k of ['proto', 'uartBaud', 'uartBits', 'uartParity', 'uartStop', 'linBaud', 'spiMode', 'spiBits', 'spiLsb',
+      'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tThen', 'usbSpeed']) cfg[k] = g8(O[k]);
+    cfg.tNth = v.getUint8(c + O.tNth);
+    for (const k of ['tValue', 'tMask', 'tThenValue']) cfg[k] = v.getUint32(c + O[k], true);
+    return cfg;
+  },
+  // a new decoder: the defaults of decode.h
+  defaults(proto) { const c = JSON.parse(JSON.stringify(this.base)); c.proto = proto || 0; return c; },
+  writeCfg(cfg) {
+    const v = this.view(), c = this.e.cfg(), O = this.O, P = this.Protos, R = this.Roles;
+    this.e.defaults();
+    const s8 = (off, x) => v.setInt8(c + off, x | 0);
+    for (let p = 0; p < P; p++) {
+      for (let r = 0; r < R; r++) s8(O.lane + p * R + r, cfg.lane[p][r]);
+      s8(O.inv + p, cfg.inv[p]);
+      s8(O.tCond + p, cfg.tCond[p]);
+    }
+    for (const k of ['proto', 'uartBaud', 'uartBits', 'uartParity', 'uartStop', 'linBaud', 'spiMode', 'spiBits', 'spiLsb',
+      'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tThen', 'usbSpeed']) s8(O[k], cfg[k]);
+    v.setUint8(c + O.tNth, cfg.tNth & 255);
+    for (const k of ['tValue', 'tMask', 'tThenValue']) v.setUint32(c + O[k], cfg[k] >>> 0, true);
+  },
+
+  // ------------------------------------------------------------ decode
+  // cap: { ev (Uint32Array), end, rate }; text: also the texts of the frames
+  run(cfg, cap, text = true) {
+    if (!this.ready || !cfg.proto || !cap || !cap.ev.length) return { frames: [], stats: {}, overflow: false, trigger: -1 };
+    this.writeCfg(cfg);
+    const max = this.e.maxEvents(), n = Math.min(cap.ev.length, max);
+    new Uint32Array(this.e.memory.buffer, this.e.events(), n).set(cap.ev.subarray(0, n));
+    const nf = this.e.decode(n, cap.end, cap.rate);
+    const v = this.view(), base = this.e.frames(), frames = new Array(nf);
+    for (let i = 0; i < nf; i++) {
+      const q = base + i * 16, b15 = v.getUint8(q + 15);
+      frames[i] = { t0: v.getUint32(q, true), t1: v.getUint32(q + 4, true), v: v.getUint32(q + 8, true),
+                    aux: v.getUint16(q + 12, true), kind: v.getUint8(q + 14), lane: b15 & 3, flags: b15 >> 2 };
+    }
+    if (text)
+      for (let i = 0; i < nf; i++) {
+        frames[i].text = this.str(this.e.format(i, 0, cap.rate));
+        frames[i].long = this.str(this.e.format(i, 1, cap.rate));
+      }
+    const s = this.e.stats(), O = this.O;
+    const stats = { baud: v.getUint32(s + O.sBaud, true), edges: v.getUint32(s + O.sEdges, true),
+                    slow: !!v.getUint8(s + O.sSlow), noLane: !!v.getUint8(s + O.sNoLane),
+                    steps: v.getInt32(s + O.sSteps, true), perRev: v.getInt32(s + O.sPerRev, true),
+                    qRate: v.getFloat32(s + O.sQRate, true), z: v.getUint32(s + O.sZ, true), qErr: v.getUint32(s + O.sQErr, true) };
+    const trigger = cfg.tCond[cfg.proto] ? this.e.findTrigger(cap.rate) : -1;
+    return { frames, stats, overflow: !!this.e.overflow(), trigger };
+  },
+
+  // ------------------------------------------------------------ the check of the generator
+  // a decoder for what WaveGen made (on the lane C), null when there is none
+  forGen(g) {
+    const vf = g.verify;
+    if (!vf || !this.ready) return null;
+    if (vf.cfg) return vf.cfg;
+    const P = this.P, r = this.rates();
+    const near = (list, x) => { const i = list.findIndex(y => y && Math.abs(y - x) / x < 0.005); return i > 0 ? i : 0; };
+    let c;
+    switch (vf.proto) {
+      case 'uart':
+        c = this.defaults(P.Uart);
+        c.lane[P.Uart] = [2, -1, -1, -1];
+        c.uartBaud = near(r.uart, vf.baud); c.uartBits = vf.bits; c.uartParity = vf.parity; c.uartStop = Math.min(2, Math.max(1, vf.stop));
+        c.inv[P.Uart] = vf.inv;
+        break;
+      case 'lin': c = this.defaults(P.Lin); c.lane[P.Lin] = [2, -1, -1, -1]; c.linBaud = near(r.lin, vf.baud); break;
+      case 'can': c = this.defaults(P.Can); c.lane[P.Can] = [2, -1, -1, -1]; c.canRate = near(r.can, vf.bitrate); break;
+      case 'onewire': c = this.defaults(P.OneWire); c.lane[P.OneWire] = [2, -1, -1, -1]; break;
+      case 'nec': c = this.defaults(P.Nec); c.lane[P.Nec] = [2, -1, -1, -1]; c.inv[P.Nec] = vf.inv; break;
+      case 'ws2812': c = this.defaults(P.Ws2812); c.lane[P.Ws2812] = [2, -1, -1, -1]; c.wsOrder = vf.rgb; break;
+      case 'pulse': c = this.defaults(P.Pulse); c.lane[P.Pulse] = [2, -1, -1, -1]; c.inv[P.Pulse] = vf.inv; break;
+      default: return null;
+    }
+    return c;
+  },
+
+  // decodes the ticks of the generator; the values found against the expected
+  checkGen(g, t) {
+    const cfg = this.forGen(g);
+    if (!cfg) return null;
+    const cap = WaveGen.ticksToEvents(t, g.idle, 1, 16 * (g.kind === 'can' ? 1 / g.rate : g.unit));
+    const r = this.run(cfg, cap, true);
+    const K = this.K;
+    const errs = r.frames.filter(f => f.flags & this.F.Err).length;
+    let vals;
+    switch (cfg.proto) {
+      case this.P.Uart: case this.P.Lin: case this.P.OneWire: vals = r.frames.filter(f => f.kind === K.Data || f.kind === K.Sync || f.kind === K.Pid || f.kind === K.Checksum).map(f => f.v & 0x1ff); break;
+      case this.P.Can: vals = r.frames.filter(f => f.kind === K.Data).map(f => f.v); break;
+      case this.P.Ws2812: vals = r.frames.filter(f => f.kind === K.Color).map(f => f.v); break;
+      case this.P.Nec: vals = r.frames.filter(f => f.kind === K.NecAddr || f.kind === K.NecCmd).map(f => f.v); break;
+      default: vals = [];
+    }
+    let match = null;
+    if (g.expect && g.expect.length) {
+      const exp = g.kind === 'ws2812' ? g.expect.map(c => cfg.wsOrder ? c : c) : g.expect;
+      match = vals.length === exp.length && vals.every((x, i) => x === exp[i]);
+    }
+    return { cfg, frames: r.frames, errors: errs, values: vals, match, stats: r.stats, cap };
+  },
+};
+
+if (typeof module !== 'undefined') module.exports = LaDec;

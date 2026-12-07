@@ -228,14 +228,21 @@ static void set_aggregate_callback(
   uint16_t wValue
 );
 
-// LA104 fork: the landing page is the local server of web/v4 (serve.sh)
-static const char* origin_url = "localhost:8203/";
+// LA104 fork: the landing page is the local server of web/v4 (serve.sh);
+// another program sets its own (70_webla: -DWEBUSB_URL=..., -DWEBUSB_PRODUCT=...)
+#ifndef WEBUSB_URL
+#define WEBUSB_URL "localhost:8203/"
+#endif
+#ifndef WEBUSB_PRODUCT
+#define WEBUSB_PRODUCT "DS203 Oscilloscope"
+#endif
+static const char* origin_url = WEBUSB_URL;
 
 static char serial_number[USB_SERIAL_NUM_LENGTH+1];
 
 static const char *usb_strings[] = {
     "Gabriel",                 //  USB Manufacturer
-    "DS203 Oscilloscope",      //  USB Product
+    WEBUSB_PRODUCT,            //  USB Product
     serial_number,             //  Serial number
     //"Blue Pill DFU",         //  DFU
     "DAPBoot DFU",             //  DFU

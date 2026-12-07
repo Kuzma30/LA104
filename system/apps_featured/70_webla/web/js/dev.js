@@ -1,0 +1,110 @@
+// The device: webla.elf over WebUSB (UsbLink). The capture of LAFPGA.BIN
+// (66_logic StartCapture / PollCapture / ReadCapture done from the page) and
+// the generator (runs uploaded, played by DMA on Wave Out).
+
+const Dev = {
+  ver: '20261207a',
+  link: null,
+  version: 0,              // LAFPGA.BIN in the FPGA: 901 / 902
+  calText: '',
+  busy: false,
+  stopReq: false,
+  onClose: null,
+
+  connected() { return !!this.link; },
+
+  async connect(status) {
+    if (!UsbLink.supported()) throw new Error(t('WebUSB is not supported (use Chrome or Edge)'));
+    const link = new UsbLink();
+    let dev = await link.known();
+    if (!dev) dev = await link.request();
+    await link.open(dev);
+    link.onClose = () => { this.link = null; this.version = 0; if (this.onClose) this.onClose(); };
+    if (!(await link.sync())) { await link.close(); throw new Error(t('The device does not answer: start webla.elf on the DS203')); }
+    this.link = link;
+    status(t('Loading LAFPGA.BIN into the FPGA...'));
+    const v = await link.ret('LA::Load();', 8000);
+    if (v <= 0) {
+      this.version = 0;
+      throw new Error(v === 0 ? t('LAFPGA.BIN is missing on the disk of the DS203') : t('LAFPGA.BIN: the FPGA was not configured'));
+    }
+    this.version = v;
+    await this.readCal();
+    return v;
+  },
+
+  async disconnect() {
+    const l = this.link;
+    if (!l) return;
+    try { await l.ret('GEN::Stop();', 1000); await l.ret('LA::Restore();', 4000); } catch (e) {}
+    this.link = null; this.version = 0;
+    await l.close();
+  },
+
+  // MINICAL.CFG: the calibration of A / B (thresholds)
+  async readCal() {
+    const addr = (await this.link.ret('CAL::Load();')) >>> 0;
+    LA.cal = null;
+    this.calText = t('no MINICAL.CFG: default calibration');
+    if (!addr) return;
+    const b = new Uint8Array(512), dv = new DataView(b.buffer);
+    for (let i = 0; i < 128; i++) dv.setUint32(i * 4, (await this.link.ret('MEM::Read32(' + (addr + i * 4) + ');')) >>> 0, true);
+    LA.cal = LA.parseMinical(b);
+    this.calText = LA.cal ? 'MINICAL.CFG v' + LA.cal.version : t('MINICAL.CFG not valid: default calibration');
+  },
+
+  // one capture; s: settings (LA.plan); hooks: onArm(plan) after the start,
+  // onWait() while waiting (true: stop and read what is there)
+  async capture(s, hooks = {}) {
+    const l = this.link;
+    const plan = LA.plan(s, this.version);
+    await l.ret('LA::Setup(' + plan.setup.join(',') + ');');
+    for (const [a, v] of plan.regs) await l.ret('LA::Param(' + a + ',' + v + ');');
+    await l.ret('LA::Arm();');
+    if (hooks.onArm) await hooks.onArm(plan);
+    let stopped = false;
+    for (;;) {
+      const st = await l.ret('LA::Status();');
+      if (st & 0x08) break;                        // full
+      if (hooks.onWait && hooks.onWait(st)) { stopped = true; break; }
+      await new Promise(r => setTimeout(r, 25));
+    }
+    const r50 = await l.ret('LA::Ptr(80);'), r51 = await l.ret('LA::Ptr(81);');
+    const rp = LA.readPlan(r50, r51, plan.pre);
+    if (!rp) return { none: true, stopped };
+    const b = await l.bulk('LA::Read(' + rp.skip + ',' + (rp.n - rp.skip) + ');');
+    const words = LA.bytesToWords(b);
+    const cap = LA.capture(words, rp, s, plan.pre);
+    cap.lanes = plan.lanes;
+    cap.stopped = stopped;
+    return cap;
+  },
+
+  // ------------------------------------------------------------ generator
+  async genSend(tk, cycles, idle, delayMs = 0) {
+    const l = this.link;
+    const bytes = new Uint8Array(tk.runs.buffer.slice(tk.runs.byteOffset, tk.runs.byteOffset + tk.runs.byteLength));
+    // little endian 16 bit words (all browsers are little endian)
+    const n = await l.ret('GEN::Upload(' + bytes.length + ');');
+    if (n !== bytes.length) throw new Error(t('the device refused the runs'));
+    await l.upload(bytes);
+    const sum = bytes.reduce((a, x) => a + x, 0);
+    const got = await l.ret('GEN::Sum();');
+    if (got !== sum) throw new Error(t('upload error') + ' (' + got + ' / ' + sum + ')');
+    const r = await l.ret('GEN::Play(' + tk.runs.length + ',' + tk.div + ',' + cycles + ',' + (idle ? 1 : 0) + ',' + Math.max(0, Math.round(delayMs)) + ');');
+    if (r !== 0) throw new Error(t('the device refused the sequence'));
+  },
+  async genSquare(sq) {
+    const r = await this.link.ret('GEN::Square(' + sq.psc + ',' + sq.arr + ',' + sq.ccr + ');');
+    if (r !== 0) throw new Error(t('the device refused the square wave'));
+  },
+  async genStop() { return this.link.ret('GEN::Stop();'); },
+  async genLevel(l) { return this.link.ret('GEN::Level(' + (l ? 1 : 0) + ');'); },
+  // { state: 0 off / 1 playing / 2 square / 3 waiting, under, cycles }
+  async genState() {
+    const v = await this.link.ret('GEN::State();');
+    return { state: v & 3, under: !!(v & 4), cycles: v >>> 8 };
+  },
+};
+
+if (typeof module !== 'undefined') module.exports = Dev;
