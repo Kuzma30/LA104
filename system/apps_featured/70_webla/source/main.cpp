@@ -23,8 +23,8 @@
 //   MEM::Read32 / Write32 / Read / GetBufferSize (as webusb.elf; 2048: the
 //                         page checks that the answers are in step)
 //
-// The screen shows what the page did. Escape: the oscilloscope image back,
-// the generator off, the exit.
+// The screen shows what the page did. Escape (F2): the oscilloscope image
+// back, the generator off, the USB disk of the OS back, the exit.
 
 #include <library.h>
 #include "../../69_webusbosc/source/v3/terminal.h"
@@ -399,6 +399,7 @@ namespace RPC
 }
 
 #include "../../69_webusbosc/source/v3/evaluator.h"
+#include "../../69_webusbosc/source/v3/usbexit.h"
 
 // ------------------------------------------------------------ main
 char command[128] = {0};
@@ -509,7 +510,8 @@ int main(void)
   BIOS::OS::SetInterruptVector(BIOS::OS::IDMA2_Channel4_5_IRQ, isrDma);
   if (gLaVersion)
     LA::Restore();
-  BIOS::OS::SetInterruptVector(BIOS::OS::IUSB_LP_CAN_RX0_IRQ, isrOld);
+  // the USB disk of the OS back (usbexit.h)
+  USBEXIT::Restore(isrOld);
   return 0;
 }
 

@@ -8,6 +8,7 @@
 #include "adc.h"
 #include "rpc.h"
 #include "evaluator.h"
+#include "usbexit.h"
 #include "webusb/webusb.h"
 //extern "C"  int __cxa_guard_acquire (int *g)  {_ASSERT(0);return 0;}
 //extern "C"  void __cxa_guard_release (int *g)  {_ASSERT(0);}
@@ -37,19 +38,11 @@ extern "C" void* memcpy(void* d, const void* s, size_t n)
 }
 
 char command[128] = {0};
-char buffer[128];
 const char anim[] = "|/-\\|/-\\";
 int animphase = 0;
 
-extern "C" void dbg(const char*id)
-{
-  if (strlen(buffer) < 40)
-  {
-    strcat(buffer, id);
-    if (strlen(buffer) >= 40)
-      strcat(buffer, "...");
-  }
-}
+// the debug texts of the USB stack are not shown (flash: usbexit.h)
+extern "C" void dbg(const char*) {}
 
 extern "C" void __yield()
 {
@@ -66,8 +59,6 @@ CEvaluator evaluator;
 __attribute__((__section__(".entry")))
 int main(void) 
 {
-  buffer[0] = 0;
-
   CRect rcClient(0, 0, BIOS::LCD::Width, BIOS::LCD::Height);
   GUI::Background(rcClient, RGB565(404040), RGB565(101010));
 
@@ -82,8 +73,8 @@ int main(void)
   CRect rcWindow(40, 14+80, BIOS::LCD::Width-40, BIOS::LCD::Height-80);
   GUI::Window(rcWindow, RGB565(ffffff));
   BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+2, RGB565(000000), RGBTRANS, "Info");
-  BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+22, RGB565(000000), RGBTRANS, "Connect the device to computer,");
-  BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+38, RGB565(000000), RGBTRANS, "web/v4/serve.sh, open the page");
+  BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+22, RGB565(000000), RGBTRANS, "Connect the USB cable, run");
+  BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+38, RGB565(000000), RGBTRANS, "web/v4/serve.sh and open");
   BIOS::LCD::Print(rcWindow.left+8, rcWindow.top+54, RGB565(000080), RGBTRANS, "http://localhost:8203/");
 
 #if defined(DS203)
@@ -122,12 +113,6 @@ int main(void)
 
   while ((key = BIOS::KEY::GetKey()) != BIOS::KEY::Escape) 
   {
-    if (buffer[0])
-    {
-      BIOS::LCD::Print(8, BIOS::LCD::Height-14, RGB565(b0b0b0), RGB565(404040), buffer);
-      buffer[0] = 0;
-    }
-
     if (command[0])
     {
       int result = evaluator.Evaluate(command);
@@ -143,9 +128,10 @@ int main(void)
   }
 
   BIOS::DBG::Print("USB end\n");
-  BIOS::OS::SetInterruptVector(BIOS::OS::IUSB_LP_CAN_RX0_IRQ, isrOld);
-  // TODO: reset usb configuration
-//  BIOS::USB::InitializeMass();
+  if (isStreaming())
+    streamerEnd();
+  // the USB disk of the OS back (usbexit.h)
+  USBEXIT::Restore(isrOld);
   return 0;
 }
 
