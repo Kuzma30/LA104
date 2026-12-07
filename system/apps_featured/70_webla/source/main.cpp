@@ -4,7 +4,7 @@
 // it the hardware:
 //
 //   LA::Load()            LAFPGA.BIN into the FPGA (66_logic): its version
-//                         (901 / 902), 0 no file, -1 configuration failed
+//                         (901 .. 903), 0 no file, -1 configuration failed
 //   LA::Restore()         the oscilloscope image back (also at the exit)
 //   LA::Setup(rate, rangeA, posA, rangeB, posB)
 //                         ADC on, inputs A / B (DC, range, position 0..255),
@@ -105,7 +105,7 @@ namespace LA
     bool done = Fpga::ConfigEnd();
     FAT::Close();
     int v = Fpga::Status() >> 6;
-    gLaVersion = ok && done && (v == 901 || v == 902) ? v : 0;
+    gLaVersion = ok && done && v >= 901 && v <= 999 ? v : 0;   // 9.03: encoder counters
     gDirty = true;
     return gLaVersion ? gLaVersion : -1;
   }

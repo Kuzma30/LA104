@@ -54,6 +54,16 @@ the generator on D).
 - Files: VCD (all or X1..X2, for PulseView / GTKWave / `logic.elf`), CSV,
   PNG; a VCD file opened as a capture (up to 4 one bit signals).
 
+## Encoder (menu Enc., LAFPGA.BIN 9.03)
+
+The lines per turn of an incremental encoder: the FPGA counts the pulses of
+A and B between two index pulses Z at the sample rate (no capture, any
+number of lines, many turns). Lanes of A, B, Z (any of A..D), the edge of Z,
+the sample rate; shown: lines per turn (min .. max), B, x4 steps,
+direction, turn time and rpm, the position now, A/B errors, a verdict.
+At least 4 samples per x4 step. Without 9.03: a capture with only A and Z
+on holds about 2000 lines per turn.
+
 ## Generator (Wave Out, 3.3 V, one line)
 
 Signals: **UART** (5..9 bits, parity, 1 / 1.5 / 2 stop bits, inverted,
@@ -84,7 +94,7 @@ possible; else the edges are rounded (the error does not add up).
 
 `LA::Load()`, `LA::Restore()`, `LA::Setup(rate, rangeA, posA, rangeB, posB)`,
 `LA::Param(addr, value)`, `LA::Arm()`, `LA::Status()`, `LA::Ptr(sel)`,
-`LA::Read(skip, n)` (bulk, 3 bytes per word), `CAL::Load()`,
+`LA::Read(skip, n)` (bulk, 3 bytes per word; LA::Param(0x17) and LA::Ptr(0x60..0x6D): the encoder counters), `CAL::Load()`,
 `GEN::Upload(bytes)`, `GEN::Sum()`, `GEN::Play(runs, div, cycles, idle, delayMs)`,
 `GEN::Square(psc, arr, ccr)`, `GEN::Level(l)`, `GEN::Stop()`, `GEN::State()`,
 `MEM::Read32 / Write32 / Read / GetBufferSize`. The capture registers are those

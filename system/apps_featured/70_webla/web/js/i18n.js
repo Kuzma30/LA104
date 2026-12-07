@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261207a',
+  ver: '20261207b',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -246,6 +246,25 @@ const I18n = {
     'with every capture': 'з кожним захопленням',
     'words': 'слів',
     'Gen.': 'Генер.',
+    'Enc.': 'Енкод.', 'Encoder': 'Енкодер', 'Encoder A': 'Енкодер A', 'Encoder B': 'Енкодер B', 'Index Z': 'Індекс Z',
+    'needs LAFPGA.BIN 9.03': 'потрібен LAFPGA.BIN 9.03', 'waiting for the counters…': 'очікування лічильників…',
+    'Start: the FPGA counts the pulses between the Z pulses.': 'Старт: FPGA рахує імпульси між імпульсами Z.',
+    '1 Z pulse: turn on': '1 імпульс Z: крутіть далі', 'no Z pulse yet: turn the shaft': 'імпульсу Z ще немає: крутіть вал',
+    'Lines per turn': 'Ліній на оберт', '(not a usual number)': '(незвичне число)', 'B pulses': 'Імпульсів B',
+    'x4 steps': 'кроків x4', 'Direction': 'Напрямок', 'A leads B': 'A випереджає B', 'B leads A': 'B випереджає A',
+    'Turn': 'Оберт', 'rpm': 'об/хв', 'Turns counted': 'Обертів пораховано', 'Position x4 now': 'Положення x4 зараз',
+    'A/B errors': 'помилок A/B',
+    'the sample rate is too low for this speed: a faster rate': 'замала частота вибірок для цієї швидкості: потрібна більша',
+    'A, B and x4 do not agree: check the lanes, the thresholds and the wiring': 'A, B і x4 не узгоджуються: перевірте лінії, пороги і з\'єднання',
+    'quadrature errors: noise or a too slow sample rate': 'помилки квадратури: завади або замала частота вибірок',
+    'lines per turn': 'ліній на оберт', 'index Z once per turn': 'індекс Z раз на оберт',
+    'The pulses of A and B between two index pulses Z are counted in the FPGA (LAFPGA.BIN 9.03) at the sample rate: no capture, so any number of lines per turn and many turns.':
+      'Імпульси A і B між двома індексними імпульсами Z рахує FPGA (LAFPGA.BIN 9.03) на частоті вибірок: без захоплення, тож будь-яка кількість ліній на оберт і багато обертів.',
+    'At least 4 samples per x4 step: rate > 4 x lines x 4 x turns per second. A and B (analog inputs) use the thresholds of Capture.':
+      'Щонайменше 4 вибірки на крок x4: частота > 4 x ліній x 4 x обертів за секунду. A і B (аналогові входи) беруть пороги з «Захоплення».',
+    'Clear': 'Скинути', 'Start': 'Старт',
+    'Without the counters: a capture with only the lanes A and Z on holds about 2000 lines per turn (2 words per line, 2 per Z); the Encoder decoder shows them too.':
+      'Без лічильників: захоплення лише з лініями A і Z вміщує близько 2000 ліній на оберт (2 слова на лінію, 2 на Z); декодер Encoder теж їх показує.',
     'Trig.': 'Синхр.',
   },
 };

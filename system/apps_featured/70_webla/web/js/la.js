@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261207a',
+  ver: '20261207b',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -200,6 +200,40 @@ const LA = {
     const trig = pre > 0 && d.trig > 0 ? d.trig - 1 : 0;
     return { ev: d.ev, end: d.end, trig, rate: this.rate(cfg.rate), div: this.divs[cfg.rate],
              lanes: plan.lanes, words: words.length, time: Date.now() };
+  },
+
+
+  // ------------------------------------------------------------ encoder counters
+  // LAFPGA.BIN 9.03 (fpga_ds203/la/EncCnt.v): the pulses of the encoder
+  // signals A, B between the index pulses Z, counted in the FPGA at the
+  // sample rate (no capture buffer: any number of lines per turn).
+  // Register 0x17: lanes of A, B, Z (0 A, 1 B, 2 C, 3 D), bit 6 Z falling,
+  // bit 7 on. Select 0x60.. RA, RB, RQ, RT, NZ, NE, CQ (32 bit pairs).
+  EncVersion: 903,
+  encCfg(e) { return 0x80 | (e.zFall ? 0x40 : 0) | ((e.z & 3) << 4) | ((e.b & 3) << 2) | (e.a & 3); },
+  encSel: { ra: 0x60, rb: 0x62, rq: 0x64, rt: 0x66, nz: 0x68, ne: 0x6a, cq: 0x6c },
+  stdPpr: [1, 2, 4, 5, 8, 10, 12, 16, 20, 24, 25, 30, 32, 36, 40, 48, 50, 60, 64, 72, 80, 90, 96, 100, 120, 125, 128,
+    150, 180, 200, 240, 250, 256, 300, 320, 360, 400, 480, 500, 512, 600, 625, 720, 800, 900, 1000, 1024, 1200, 1250,
+    1500, 1800, 2000, 2048, 2400, 2500, 3000, 3600, 4000, 4096, 5000, 6000, 8192, 10000],
+  // the values of the counters -> what the encoder is
+  encInterpret(v, rate) {
+    const r = { turns: v.nz >= 2, ppr: v.ra, x4: Math.abs(v.rq), dir: Math.sign(v.rq) };
+    if (!r.turns) return r;
+    r.good = v.ra > 0 && v.ra === v.rb && r.x4 === 4 * v.ra;
+    r.turnS = v.rt / rate;
+    r.rpm = r.turnS > 0 ? 60 / r.turnS : 0;
+    r.sps = r.x4 ? v.rt / r.x4 : 0;           // samples per x4 step
+    r.slow = r.sps > 0 && r.sps < 4;
+    r.std = this.stdPpr.indexOf(v.ra) >= 0;
+    r.maxRate = r.x4 && r.turnS ? r.x4 / r.turnS : 0;      // x4 steps per second
+    return r;
+  },
+  // demo: an encoder of 1024 lines at about 1500 rpm
+  encDemo(t0, rate) {
+    const turnS = 0.04 + 0.0004 * Math.sin(Date.now() / 700), ppr = 1024;
+    const el = (Date.now() - t0) / 1000, nz = Math.floor(el / turnS);
+    const frac = el / turnS - nz;
+    return { ra: ppr, rb: ppr, rq: 4 * ppr, rt: Math.round(turnS * rate), nz, ne: 0, cq: Math.floor(frac * 4 * ppr) };
   },
 
   // ------------------------------------------------------------ demo

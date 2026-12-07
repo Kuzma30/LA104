@@ -3,7 +3,7 @@
 // the generator (runs uploaded, played by DMA on Wave Out).
 
 const Dev = {
-  ver: '20261207a',
+  ver: '20261207b',
   link: null,
   version: 0,              // LAFPGA.BIN in the FPGA: 901 / 902
   calText: '',
@@ -78,6 +78,37 @@ const Dev = {
     cap.lanes = plan.lanes;
     cap.stopped = stopped;
     return cap;
+  },
+
+  // ------------------------------------------------------------ encoder counters (LAFPGA 9.03)
+  // the sample rate and the thresholds as a capture, then register 0x17
+  async encStart(s, e) {
+    const l = this.link, plan = LA.plan(s, this.version);
+    await l.ret('LA::Setup(' + plan.setup.join(',') + ');');
+    for (const [a, v] of plan.regs) if (a >= 0x10 && a <= 0x13) await l.ret('LA::Param(' + a + ',' + v + ');');
+    await l.ret('LA::Param(23,0);');
+    await l.ret('LA::Param(23,' + LA.encCfg(e) + ');');
+  },
+  async encStop() { if (this.link) await this.link.ret('LA::Param(23,0);'); },
+  // 32 bits of a pair: the high word before and after (running values)
+  async enc32(sel) {
+    const l = this.link, w = async k => (await l.ret('LA::Ptr(' + k + ');')) & 0xffff;
+    const h1 = await w(sel + 1);
+    let lo = await w(sel);
+    const h2 = await w(sel + 1);
+    if (h1 !== h2) lo = await w(sel);
+    return ((h2 << 16) | lo) >>> 0;
+  },
+  async encRead() {
+    const S = LA.encSel;
+    for (let k = 0; k < 4; k++) {
+      const nz = await this.enc32(S.nz), v = {};
+      for (const n of ['ra', 'rb', 'rq', 'rt', 'ne', 'cq']) v[n] = await this.enc32(S[n]);
+      v.rq |= 0; v.cq |= 0;
+      v.nz = await this.enc32(S.nz);
+      if (v.nz === nz) return v;
+    }
+    return null;
   },
 
   // ------------------------------------------------------------ generator

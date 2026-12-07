@@ -180,6 +180,29 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
     Dev.link = null;
   }
 
+  // ---- encoder counters (LAFPGA 9.03)
+  {
+    ok(LA.encCfg({ a: 2, b: 3, z: 0, zFall: false }) === (0x80 | 0 | (3 << 2) | 2), 'encoder register');
+    const r = LA.encInterpret({ ra: 2500, rb: 2500, rq: -10000, rt: 600000, nz: 5, ne: 0, cq: 3 }, 24e6);
+    ok(r.good && r.dir === -1 && Math.abs(r.rpm - 2400) < 1e-6 && r.std && !r.slow, 'encoder: 2500 lines, B leads A, 2400 rpm');
+    ok(LA.encInterpret({ ra: 1000, rb: 1000, rq: 4000, rt: 12000, nz: 3, ne: 0, cq: 0 }, 24e6).slow, 'encoder: rate too low (3 samples per step)');
+    ok(!LA.encInterpret({ ra: 1000, rb: 999, rq: 3998, rt: 1e6, nz: 3, ne: 2, cq: 0 }, 24e6).good, 'encoder: inconsistent');
+    // Dev.encRead through a fake device: 32 bit pairs, a Z edge between the reads
+    const regs = { 0x60: 2048, 0x62: 2048, 0x64: 8192, 0x66: 1234567, 0x68: 7, 0x6a: 0, 0x6c: (-5 >>> 0) };
+    let reads = 0;
+    Dev.link = { async ret(cmd) {
+      const m = /LA::Ptr\((\d+)\)/.exec(cmd);
+      if (!m) return 0;
+      const k = +m[1], base = k & ~1;
+      if (++reads === 3) regs[0x68] = 8;          // a turn ends during the first pass
+      const v = regs[base] >>> 0;
+      return k & 1 ? v >>> 16 : v & 0xffff;
+    } };
+    const v = await Dev.encRead();
+    ok(v && v.ra === 2048 && v.rq === 8192 && v.rt === 1234567 && v.nz === 8 && v.cq === -5, 'encoder read ' + JSON.stringify(v));
+    Dev.link = null;
+  }
+
   console.log(fails ? fails + ' of ' + checks + ' failed' : 'all ok (' + checks + ')');
   process.exit(fails ? 1 : 0);
 })();
