@@ -138,10 +138,8 @@ static const TApp arrApps[] = {
 	{ "FPGATEST.ELF", "FPGA test",    "Тест FPGA",    4, RGB565(ff60ff) },
 	{ "FPGALOAD.ELF", "FPGA load",    "FPGA завант.", 5, RGB565(60a0ff) },
 	{ "FTIME.ELF",    "Freq vs time", "Частота(t)",   6, RGB565(ff8080) },
-	{ "WEBUSB.ELF",   "Web scope",    "Веб-осцил.",   7, RGB565(ffe060) },
-	{ "WEBLA.ELF",    "Web logic",    "Веб-логіка",   8, RGB565(60ff90) },
 };
-static const int OtherIcon = 9;
+static const int OtherIcon = 7;
 
 static bool SameName(const char* a, const char* b)
 {
