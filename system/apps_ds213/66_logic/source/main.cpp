@@ -35,7 +35,7 @@
 using namespace BIOS;
 
 #ifdef _ARM
-extern "C" char _addressRamEnd;         // end of .bss (app_ds203.lds); the stack ends above .got
+extern "C" char _addressGotEnd[];       // end of .got (app_ds203.lds, after .bss); the stack ends above it
 #endif
 
 namespace
@@ -2988,13 +2988,16 @@ int _main(void)
     Status(clrWarn, Lang::Status());
 
   // stack guard: 128 bytes above .got; changed bytes mean the stack came
-  // down to the variables of the application
+  // down to the variables of the application. Above the end of .got (it
+  // comes after .bss: from the end of .bss the guard covered the last
+  // entries of .got once the web functions made it longer than 0x80 bytes,
+  // a call through them jumped to 0xA5A5A5A4)
   uint8_t* guard = nullptr;
   bool guardHit = false;
 #ifdef _ARM
   {
     uint8_t here;
-    uint8_t* g = (uint8_t*)((((uintptr_t)&_addressRamEnd) + 0x80 + 3) & ~(uintptr_t)3);
+    uint8_t* g = (uint8_t*)((((uintptr_t)_addressGotEnd) + 0x40 + 3) & ~(uintptr_t)3);
     if (&here - g > 1024)
     {
       memset(g, 0xA5, 128);
