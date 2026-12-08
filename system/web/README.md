@@ -56,7 +56,8 @@ up to 6 integers (decimal, negative, 0x hex) or "strings".
   `MEM::GetBufferPtr / Write / Mask32`) put into the settings of miniosc;
   `OSC::Get(id) / Set(id, v)` the settings of the device (0..4 CH1 on,
   coupling, V/div, probe, position; 5..9 CH2; 10, 11 CH3, CH4 on; 12 time
-  base, 13 shift; 14..19 trigger mode, type, source, state, level, time),
+  base, 13 shift; 14..19 trigger mode, type, source, state, level, time;
+  20 buffer 0 Full / 1 Screen / 2 Peak),
   `OSC::Key(key)`, `OSC::Auto()` (see `apps_ds213/58_gabmini/source/OscWeb.cpp`).
 - logic.elf: `LA::Load / Restore / Setup / Param / Arm / Status / Ptr / Read`,
   `GEN::Upload / Sum / Play / Square / Level / Stop / State` (see

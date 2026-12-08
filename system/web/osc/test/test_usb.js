@@ -101,7 +101,7 @@ class FakeDev {
     await new Promise(r => setTimeout(r, 50));
     const cmds = dev.log.join(' ');
     ok(frames >= 2, mode + ' frames ' + frames);
-    ok(/OSC::Enable\(1\);/.test(cmds) && /ConfigureInput\(0,0,4,\d+\)/.test(cmds) && /OSC::Timebase\(9\)/.test(cmds) &&
+    ok(/OSC::Enable\(1\); OSC::Set\(20,0\);/.test(cmds) && /OSC::Enable\(1\);/.test(cmds) && /ConfigureInput\(0,0,4,\d+\)/.test(cmds) && /OSC::Timebase\(9\)/.test(cmds) &&
        /ConfigureTrigger\(30,\d+,1,0,0\)/.test(cmds), mode + ' config ' + dev.log.slice(0, 9).join(' '));
     ok(/Transfer\(30,4050\);.*OSC::Restart\(\);/.test(cmds), mode + ' transfer + restart');
     ok(dev.log.every(c => c.length < 64), 'commands fit a packet');
@@ -218,16 +218,16 @@ class FakeDev {
     const dev = new FakeDev('split');
     link.device = dev; link.readLoop();
     Scope.S = Scope.defaults(); Scope.link = link; Scope.pending = []; Scope.dev = null; Scope.devPoll = 0;
-    dev.get = [1, 1, 4, 0, 128, 1, 1, 4, 0, 64, 1, 1, 9, 0, 0, 1, 0, 0, 150, 30];
+    dev.get = [1, 1, 4, 0, 128, 1, 1, 4, 0, 64, 1, 1, 9, 0, 0, 1, 0, 0, 150, 30, 0];
     let changed = 0;
     Scope.onDevice = () => changed++;
     await Scope.pollDevice();
-    ok(changed === 0 && Scope.dev && Scope.dev.length === 20, 'device read, nothing changed yet');
-    dev.get = dev.get.slice(); dev.get[2] = 6; dev.get[6] = 0; dev.get[12] = 14; dev.get[17] = 1; dev.get[14] = 1;
+    ok(changed === 0 && Scope.dev && Scope.dev.length === 21, 'device read, nothing changed yet');
+    dev.get = dev.get.slice(); dev.get[2] = 6; dev.get[6] = 0; dev.get[12] = 14; dev.get[17] = 1; dev.get[14] = 1; dev.get[20] = 1;
     Scope.devPoll = 0;
     await Scope.pollDevice();
     const S = Scope.S;
-    ok(changed === 1 && S.ch[0].range === 6 && S.ch[1].couple === 1 && S.tb === 15 && Scope.state === 'stop' && S.trig.mode === 'normal',
+    ok(changed === 1 && S.ch[0].range === 6 && S.ch[1].couple === 1 && S.tb === 15 && Scope.state === 'stop' && S.trig.mode === 'normal' && S.screen && !S.peak,
        'device changes to the page ' + JSON.stringify([S.ch[0].range, S.ch[1].couple, S.tb, Scope.state, S.trig.mode]));
     Scope.devPoll = 0;
     await Scope.pollDevice();

@@ -18,6 +18,7 @@ const DS = {
   TrigIndex: 150,          // the FPGA keeps 150 samples before the trigger
   Begin: 30,               // samples skipped at the start of a transfer (v3)
   Count: 4050,             // samples transferred (v3: 4096 - 30 - 15)
+  ScreenCount: 450,        // Buf Screen of miniosc: 480 samples, 30 skipped
 
   // calibration of v3 (calibration.js): the zero offset sent for a screen
   // position, the gain correction per range

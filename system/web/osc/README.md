@@ -38,7 +38,8 @@ generator with `GEN::*` and `MEM::*`); miniosc.elf
   coupling, probe, position, time base, trigger, run / stop) comes to the
   page within a second (`OSC::Get`). The samples on the page are those of
   the acquisitions of miniosc.
-- Buffer **Full** (4050 samples) or **Peak**: the peak detection of FPGA 2.68
+- Buffer **Full** (4050 samples), **Screen** (450 samples, one screen as
+  Buf Scr of the device: quicker captures at slow time bases) or **Peak**: the peak detection of FPGA 2.68
   (5 us/div and slower, as gabmini Buf:Peak): the ADC runs at up to 36 MS/s,
   every sample is the minimum and maximum of the fast samples, CH1 / CH2 are
   drawn as bands (2047 pairs, no CH3 / CH4). Sets Buf Peak of the

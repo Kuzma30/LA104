@@ -560,8 +560,8 @@ const App = {
       this.sel(DS.timebases.map(x => DS.tdivText(x)), S.tb, v => this.setTb(v)),
       this.btn('+', () => this.setTb(S.tb + 1), 'small')));
     p.append(this.row(t('Sample rate'), this.liveSpan('fs', () => DS.si(Scope.fs(), 'S/s'))));
-    p.append(this.row(t('Buffer'), this.seg([[false, t('Full')], [true, t('Peak')]], !!S.peak, v => {
-      S.peak = v; Scope.applyPeak(); this.changed();
+    p.append(this.row(t('Buffer'), this.seg([[0, t('Full')], [1, t('Screen')], [2, t('Peak')]], S.peak ? 2 : S.screen ? 1 : 0, v => {
+      S.peak = v === 2; S.screen = v === 1; Scope.applyBuffer(); this.changed();
     })));
     p.append(this.row('', this.liveSpan('peak', () => this.peakText(), 'live small')));
     p.append(this.row(t('View'),
@@ -574,6 +574,7 @@ const App = {
 
   peakText() {
     const S = Scope.S, pk = DS.peakFactor(S.tb);
+    if (S.screen && !S.peak) return t('450 samples: one screen, as Buf Scr of the device (quicker captures)');
     if (!S.peak) return t('4050 samples; Peak: min and max of the fast samples (FPGA 2.68)');
     if (!pk) return t('Peak: 5 µs/div and slower; now as Full');
     if (Scope.peakInfo === 2) return t('Peak: the FPGA is older than 2.68; now as Full');

@@ -22,6 +22,12 @@ const Scope = {
 
   // peak detection wanted and possible at this time base
   peakWanted() { return !!(this.S.peak && DS.peakFactor(this.S.tb)); },
+  // Buf: Full (4050 samples), Screen (one screen: 450 samples after the
+  // 30 skipped, as Buf Scr of miniosc), Peak (OSC::SetPeak at the restart)
+  applyBuffer() {
+    this.cmd('OSC::Set(20,' + (this.S.screen && !this.S.peak ? 1 : 0) + ');');
+    this.applyTimebase();
+  },
   applyPeak() {
     // the time base and the trigger mode reset the FPGA and TIM1, the
     // restart after them sets the peak detection when wanted
@@ -51,6 +57,7 @@ const Scope = {
       mask: { src: 0, action: 0, show: true, collect: false, test: true, step: 2 },
       fft: { on: false, src: 0, win: 'Hann', area: 'buffer', range: 80, harm: true },
       peak: false,
+      screen: false,
       gen: Gen.defaults(),
       pid: { mode: 'off', target: 1, kp: 0.5, ki: 1, kd: 0, period: 100 },
       persist: 0,
@@ -141,6 +148,7 @@ const Scope = {
   },
   applyAll() {
     this.cmd('OSC::Enable(1);');
+    this.cmd('OSC::Set(20,' + (this.S.screen && !this.S.peak ? 1 : 0) + ');');
     this.applyInput(0);
     this.applyInput(1);
     this.applyTimebase();
@@ -276,7 +284,7 @@ const Scope = {
     if (this.pending.length || now - (this.devPoll || 0) < 1000) return;
     this.devPoll = now;
     const v = [];
-    for (let i = 0; i < 20; i++) v.push(await this.link.ret('OSC::Get(' + i + ');'));
+    for (let i = 0; i < 21; i++) v.push(await this.link.ret('OSC::Get(' + i + ');'));
     const old = this.dev;
     this.dev = v;
     if (!old || this.pending.length) return;
@@ -308,6 +316,7 @@ const Scope = {
     if (ch(18) && S.trig.src < 2) { S.trig.level = DS.screen(S.trig.src, v[18], S.ch[S.trig.src]); changed = true; }
     if (ch(19)) { S.trig.time = v[19]; changed = true; }
     if (ch(17)) { this.state = v[17] === 1 ? 'stop' : 'run'; changed = true; }
+    if (ch(20)) { S.peak = v[20] === 2; S.screen = v[20] === 1; changed = true; }
     if (changed && this.onDevice) this.onDevice();
   },
 
@@ -407,7 +416,7 @@ const Scope = {
         if (pk !== this.peakNow) { this.peakNow = pk; if (this.onState) this.onState(); }
         this.peakInfo = pk ? 1 : this.peakInfo;
         if (pk) this.publish(this.demoPeak(), 4094, this.S.trig.mode === 'none' ? -1 : DS.TrigIndex, false, true);
-        else this.publish(this.demoFrame(), DS.Count, this.S.trig.mode === 'none' ? -1 : DS.TrigIndex - DS.Begin, false);
+        else { const d = this.demoFrame(); this.publish(d, d.length / 3, this.S.trig.mode === 'none' ? -1 : DS.TrigIndex - DS.Begin, false); }
         if (this.state === 'single') { this.state = 'stop'; if (this.onState) this.onState(); }
       }
       this.demoTimer = setTimeout(tick, 60);
@@ -462,7 +471,7 @@ const Scope = {
   // CH1 1 kHz sine 3 Vpp with a 3rd harmonic, CH2 1 kHz square 0..3.3 V
   // (30 % duty, 90° later), CH3 UART 9600 Bd "Hello DS203 nn", CH4 10 kHz clock
   demoFrame() {
-    const S = this.S, n = DS.Count, fs = this.fs(), data = new Uint8Array(n * 3);
+    const S = this.S, n = S.screen && !S.peak ? DS.ScreenCount : DS.Count, fs = this.fs(), data = new Uint8Array(n * 3);
     const trig = S.trig.mode === 'none' ? -1 : DS.TrigIndex - DS.Begin;
     // time of the samples: the rising zero crossing of CH1 at the trigger
     const t0 = trig >= 0 ? -trig / fs : Math.random() * 1e-3;

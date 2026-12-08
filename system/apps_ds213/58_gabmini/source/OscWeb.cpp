@@ -9,6 +9,7 @@
 //   OSC::ConfigureTrigger(time, level 0..255, type 0..7 / 8 none, source,
 //     mode 0 auto / 1 normal / 2 none)
 //   OSC::Enable(), OSC::Restart() (waits for the next acquisition),
+//   (Buf Scr: OSC::Transfer gives only the samples of one screen)
 //   OSC::Ready(), OSC::Transfer(begin, n) (3 bytes per sample as the FIFO;
 //   peak detection: a stray word, then min / max pairs marked 0 / 1),
 //   OSC::SetPeak(K, P, T) (Buf Peak / Full: 1 on, 2 not possible),
@@ -22,7 +23,8 @@
 //   0..4 CH1 on, coupling, V/div, probe, position; 5..9 the same of CH2;
 //   10, 11 CH3, CH4 on; 12 time base, 13 shift; 14..19 trigger sync, type,
 //   source, state (run / stop / wait / unsync), level, time;
-//   read only: 20 first valid sample, 21 valid samples, 22 acquisition
+//   20 buffer (0 Full, 1 Screen, 2 Peak: only read, Peak comes with
+//   OSC::SetPeak); read only: 21 valid samples, 22 acquisition
 //   number, 23, 24 the zero of CH1, CH2 (pixels), 25 acquisition length
 // OSC::Key(key): a key of the device (BIOS::KEY::EKey), OSC::Auto(): F3
 
@@ -38,6 +40,7 @@ int g_nWebKey = 0;
 namespace OscWeb
 {
 	enum { Fields = 20 };
+	static void Apply();
 
 	static int Get(int id)
 	{
@@ -59,7 +62,7 @@ namespace OscWeb
 			case 17: return Settings.Trig.State;
 			case 18: return Settings.Trig.nLevel;
 			case 19: return Settings.Trig.nTime;
-			case 20: return Settings.Time.InvalidFirst;
+			case 20: return Settings.Time.Buffer;
 			case 21: return Sampler::GetValid();
 			case 22: return (int)Sampler::GetSequence();
 			case 23: case 24:
@@ -83,6 +86,17 @@ namespace OscWeb
 			CSettings::Trigger::_TypeMax, CSettings::Trigger::_SourceMax, 1, 255, 32000 };
 		if ( id < 0 || id >= Fields || v < arrMin[id] || v > arrMax[id] )
 			return -1;
+		// the buffer: 0 Full, 1 Screen, 2 Peak (Peak comes with OSC::SetPeak)
+		if ( id == 20 && v >= 0 && v <= 2 )
+		{
+			if ( v < 2 || Settings.Time.Buffer != CSettings::TimeBase::_BufPeak )
+			{
+				Settings.Time.Buffer = (CSettings::TimeBase::EBuffer)v;
+				CCoreOscilloscope::ApplyBuffer();
+				Apply();
+			}
+			return Get(id);
+		}
 		if ( id == 17 )
 		{
 			if ( (v == CSettings::Trigger::_Stop) != (Settings.Trig.State == CSettings::Trigger::_Stop) )
@@ -133,12 +147,6 @@ namespace OscWeb
 
 	static int Enable()
 	{
-		// the page reads 4096 samples: no Buf Scr
-		if ( Settings.Time.Buffer == CSettings::TimeBase::_BufScreen )
-		{
-			Settings.Time.Buffer = CSettings::TimeBase::_BufFull;
-			CCoreOscilloscope::ApplyBuffer();
-		}
 		Apply();
 		return 0;
 	}
@@ -181,7 +189,11 @@ namespace OscWeb
 
 	static int SetPeak(int k, int, int)
 	{
-		Settings.Time.Buffer = k > 1 ? CSettings::TimeBase::_BufPeak : CSettings::TimeBase::_BufFull;
+		// off: Full only when it was Peak (Screen stays)
+		if ( k > 1 )
+			Settings.Time.Buffer = CSettings::TimeBase::_BufPeak;
+		else if ( Settings.Time.Buffer == CSettings::TimeBase::_BufPeak )
+			Settings.Time.Buffer = CSettings::TimeBase::_BufFull;
 		CCoreOscilloscope::ApplyBuffer();
 		Apply();
 		return k > 1 && CCoreOscilloscope::PeakFactor() <= 0 ? 2 : 1;
@@ -199,6 +211,9 @@ namespace OscWeb
 		if ( n > Sampler::Samples ) n = Sampler::Samples;
 		s_nSeq = Sampler::GetSequence();
 		s_bPeak = Sampler::Peak();
+		// Buf Scr (or the persistence): only the samples of one screen
+		if ( !s_bPeak && from + n > Sampler::Length() )
+			n = max( 0, Sampler::Length() - from );
 		BIOS::WEB::Print( "{bulk:%d,bps:24}", n * 3 );
 		s_nAt = s_bPeak ? 0 : from;
 		s_nByte = 0;
