@@ -121,8 +121,10 @@ class UsbLink {
   }
 
   // OSC::Transfer: the header, the samples (3 bytes each), the trailing {ret}
-  transfer(begin, count) {
-    const cmd = 'OSC::Transfer(' + begin + ',' + count + ');';
+  // peak: the page reads min / max pairs; miniosc.elf sends nothing when its
+  // samples are stored the other way or none came since the buffer changed
+  transfer(begin, count, peak = false) {
+    const cmd = 'OSC::Transfer(' + begin + ',' + count + ',' + (peak ? 1 : 0) + ');';
     const job = () => new Promise((resolve, reject) => {
       let stage = 0, need = 0, got = 0, buf = null, head = [];
       const t = setTimeout(() => { this.waiter = null; reject(new Error('transfer timeout')); }, 8000);

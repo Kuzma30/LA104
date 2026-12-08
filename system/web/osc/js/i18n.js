@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261208a',         // the same in all files (see App.init)
+  ver: '20261208b',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs

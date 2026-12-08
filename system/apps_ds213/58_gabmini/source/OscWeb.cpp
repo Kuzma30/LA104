@@ -10,8 +10,10 @@
 //     mode 0 auto / 1 normal / 2 none)
 //   OSC::Enable(), OSC::Restart() (waits for the next acquisition),
 //   (Buf Scr: OSC::Transfer gives only the samples of one screen)
-//   OSC::Ready(), OSC::Transfer(begin, n) (3 bytes per sample as the FIFO;
-//   peak detection: a stray word, then min / max pairs marked 0 / 1),
+//   OSC::Ready(), OSC::Transfer(begin, n, peak) (3 bytes per sample as the
+//   FIFO; peak detection: a stray word, then min / max pairs marked 0 / 1;
+//   no samples when the stored ones are not in the layout asked (peak) or
+//   none came since the buffer changed: Full / Screen / Peak discard them),
 //   OSC::SetPeak(K, P, T) (Buf Peak / Full: 1 on, 2 not possible),
 //   OSC::FreqHw (0: not here)
 //   GEN::SetMode / SetFrequency / GetFrequency / SetDuty (the DAC of the
@@ -41,6 +43,7 @@ namespace OscWeb
 {
 	enum { Fields = 20 };
 	static void Apply();
+	static void NewBuffer();
 
 	static int Get(int id)
 	{
@@ -89,11 +92,11 @@ namespace OscWeb
 		// the buffer: 0 Full, 1 Screen, 2 Peak (Peak comes with OSC::SetPeak)
 		if ( id == 20 && v >= 0 && v <= 2 )
 		{
-			if ( v < 2 || Settings.Time.Buffer != CSettings::TimeBase::_BufPeak )
+			if ( ( v < 2 || Settings.Time.Buffer != CSettings::TimeBase::_BufPeak ) && Settings.Time.Buffer != v )
 			{
 				Settings.Time.Buffer = (CSettings::TimeBase::EBuffer)v;
 				CCoreOscilloscope::ApplyBuffer();
-				Apply();
+				NewBuffer();
 			}
 			return Get(id);
 		}
@@ -184,18 +187,33 @@ namespace OscWeb
 		return 0;
 	}
 
+	// another buffer (Full / Screen / Peak): the samples of the old one are
+	// not given to the page (OSC::Transfer sends nothing until a new
+	// acquisition: a forced transfer of the page would show the old buffer,
+	// or read min / max pairs as samples)
+	static void NewBuffer()
+	{
+		Apply();
+		Sampler::Discard();
+		s_nSeq = Sampler::GetSequence();
+	}
+
 	static int Restart() { s_nSeq = Sampler::GetSequence(); return 0; }
 	static int Ready() { return Sampler::GetSequence() != s_nSeq; }
 
 	static int SetPeak(int k, int, int)
 	{
 		// off: Full only when it was Peak (Screen stays)
+		CSettings::TimeBase::EBuffer old = Settings.Time.Buffer;
 		if ( k > 1 )
 			Settings.Time.Buffer = CSettings::TimeBase::_BufPeak;
 		else if ( Settings.Time.Buffer == CSettings::TimeBase::_BufPeak )
 			Settings.Time.Buffer = CSettings::TimeBase::_BufFull;
 		CCoreOscilloscope::ApplyBuffer();
-		Apply();
+		if ( Settings.Time.Buffer != old )
+			NewBuffer();
+		else
+			Apply();
 		return k > 1 && CCoreOscilloscope::PeakFactor() <= 0 ? 2 : 1;
 	}
 	static int FreqHw() { return 0; }    // the page: "not here"
@@ -204,16 +222,20 @@ namespace OscWeb
 	static uint8_t s_arrSample[3];
 	static bool s_bPeak;
 
-	static int Transfer(int from, int n)
+	static int Transfer(int from, int n, int peak)
 	{
 		if ( from < 0 ) from = 0;
 		if ( n < 0 ) n = 0;
 		if ( n > Sampler::Samples ) n = Sampler::Samples;
 		s_nSeq = Sampler::GetSequence();
 		s_bPeak = Sampler::Peak();
-		// Buf Scr (or the persistence): only the samples of one screen
-		if ( !s_bPeak && from + n > Sampler::Length() )
-			n = max( 0, Sampler::Length() - from );
+		// nothing: no acquisition since the buffer changed, or the samples
+		// are stored in the other layout than the page asks (peak pairs)
+		if ( Sampler::GetValidRaw() <= 0 || s_bPeak != ( peak != 0 ) )
+			n = 0;
+		// only the valid samples (Buf Scr, the persistence: one screen)
+		if ( !s_bPeak && from + n > Sampler::GetValidRaw() )
+			n = max( 0, Sampler::GetValidRaw() - from );
 		BIOS::WEB::Print( "{bulk:%d,bps:24}", n * 3 );
 		s_nAt = s_bPeak ? 0 : from;
 		s_nByte = 0;

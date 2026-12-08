@@ -35,8 +35,9 @@ class FakeDev {
     const text = s => this.push(new TextEncoder().encode(s));
     let m;
     setTimeout(() => {
-      if ((m = /OSC::Transfer\((\d+),(\d+)\)/.exec(cmd))) {
-        const n = +m[2] * 3, data = new Uint8Array(n);
+      if ((m = /OSC::Transfer\((\d+),(\d+),([01])\)/.exec(cmd))) {
+        // empty: no capture in the buffer yet (after a change of the buffer)
+        const n = this.empty > 0 ? (this.empty--, 0) : +m[2] * 3, data = new Uint8Array(n);
         for (let i = 0; i < n; i++) data[i] = (i * 7) & 255;
         const head = new TextEncoder().encode('{bulk:' + n + ',bps:24}');
         if (this.mode === 'merge') this.push(new Uint8Array([...head, ...data, ...new TextEncoder().encode('{ret:0}')]));
@@ -103,7 +104,7 @@ class FakeDev {
     ok(frames >= 2, mode + ' frames ' + frames);
     ok(/OSC::Enable\(1\); OSC::Set\(20,0\);/.test(cmds) && /OSC::Enable\(1\);/.test(cmds) && /ConfigureInput\(0,0,4,\d+\)/.test(cmds) && /OSC::Timebase\(9\)/.test(cmds) &&
        /ConfigureTrigger\(30,\d+,1,0,0\)/.test(cmds), mode + ' config ' + dev.log.slice(0, 9).join(' '));
-    ok(/Transfer\(30,4050\);.*OSC::Restart\(\);/.test(cmds), mode + ' transfer + restart');
+    ok(/Transfer\(30,4050,0\);.*OSC::Restart\(\);/.test(cmds), mode + ' transfer + restart');
     ok(dev.log.every(c => c.length < 64), 'commands fit a packet');
     // peak detection at 1 ms/div: SetPeak before the restart, 4094 words
     dev.log = [];
@@ -116,7 +117,25 @@ class FakeDev {
     const pc = dev.log.join(' ');
     ok(/OSC::Timebase\(12\);.*ConfigureTrigger\([^)]*\);.*OSC::SetPeak\(1200,2,30\);.*OSC::Restart\(\);/.test(pc) && Scope.peakNow,
        mode + ' peak setup ' + dev.log.slice(0, 5).join(' '));
-    ok(/Transfer\(0,4094\)/.test(pc), mode + ' peak transfer');
+    ok(/Transfer\(0,4094,1\)/.test(pc), mode + ' peak transfer');
+    // Screen: the old capture goes at once; a single capture waits through
+    // the empty answers (no capture in the new buffer yet) for a frame
+    Scope.S.peak = false; Scope.S.screen = true;
+    Scope.frame = { n: 4050 };
+    let cleared = 0;
+    Scope.onClear = () => { cleared++; };
+    Scope.applyBuffer();
+    ok(Scope.frame === null && cleared === 1, mode + ' buffer change: the old capture cleared');
+    dev.log = []; dev.empty = 3; frames = 0;
+    Scope.state = 'single';
+    Scope.loop();
+    await new Promise(r => setTimeout(r, 500));
+    Scope.running = false;
+    await new Promise(r => setTimeout(r, 50));
+    const sc = dev.log.join(' ');
+    ok(/OSC::Set\(20,1\);/.test(sc) && /Transfer\(30,4050,0\)/.test(sc), mode + ' screen: Set(20,1), transfer');
+    ok(frames === 1 && Scope.state === 'stop' && dev.empty === 0, mode + ' single after the empty answers: ' + frames + ' ' + Scope.state + ' ' + dev.empty);
+    Scope.state = 'run'; Scope.S.screen = false;
   }
   // a stale answer before the first command: sync puts the answers in step
   {

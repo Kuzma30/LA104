@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261208a',
+  ver: '20261208b',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
@@ -40,6 +40,8 @@ const App = {
     }
     View.init(document.getElementById('plot'));
     Scope.onFrame = f => this.onFrame(f);
+    // another buffer: the plots gathered over the captures start again
+    Scope.onClear = () => { this.hists = {}; View.maskFail = -1; this.refresh(); };
     Scope.onStatus = (text, kind) => this.setStatus(text, kind);
     Scope.onState = () => this.renderHeader();
     Scope.onDevice = () => { Scope.save(); this.renderAll(); };

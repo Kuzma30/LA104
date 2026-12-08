@@ -1,7 +1,7 @@
 // Settings, the device (configuration, acquisition loop) and the demo signals.
 
 const Scope = {
-  ver: '20261208a',         // the same in all files (see App.init)
+  ver: '20261208b',         // the same in all files (see App.init)
   S: null,            // settings (saved in the browser)
   link: null,         // UsbLink when connected
   demo: false,
@@ -27,11 +27,21 @@ const Scope = {
   applyBuffer() {
     this.cmd('OSC::Set(20,' + (this.S.screen && !this.S.peak ? 1 : 0) + ');');
     this.applyTimebase();
+    this.clearBuffer();
   },
   applyPeak() {
     // the time base and the trigger mode reset the FPGA and TIM1, the
     // restart after them sets the peak detection when wanted
     this.applyTimebase();
+    this.clearBuffer();
+  },
+  // another buffer (Full / Screen / Peak): the capture of the old one goes
+  // (its length and layout differ), and so do the values gathered over the
+  // captures; the screen stays empty until the first capture of the new one
+  clearBuffer() {
+    this.frame = null;
+    this.bufGen = (this.bufGen || 0) + 1;
+    if (this.onClear) this.onClear();
   },
 
   defaults() {
@@ -248,16 +258,25 @@ const Scope = {
           const peak = this.peakNow;
           const begin = peak ? 0 : mode === 'none' ? 150 : DS.Begin;
           const count = peak ? 4094 : DS.Begin + DS.Count - begin;
-          const data = await this.link.transfer(begin, count);
-          lastFrame = performance.now();
+          const gen = this.bufGen;
+          const data = await this.link.transfer(begin, count, peak);
           const n = Math.floor(data.length / 3);
           this.stats.bytes += data.length;
-          if (this.pending.length && this.pending.some(c => c.indexOf('Configure') >= 0)) {
-            // captured with the old settings
+          let shown = false;
+          if (!n) {
+            // nothing yet in this buffer (or the samples in the other
+            // layout): wait for the next capture, no frame
+            await this.sleep(20);
+          } else if (gen !== this.bufGen || peak !== this.peakNow ||
+                     (this.pending.length && this.pending.some(c => /Configure|Timebase|Set\(20,/.test(c)))) {
+            // captured with the old settings or the old buffer
+            lastFrame = performance.now();
           } else {
+            lastFrame = performance.now();
             this.publish(data, n, mode === 'none' || (forced && mode === 'auto') ? -1 : DS.TrigIndex - begin, forced, peak);
+            shown = true;
           }
-          if (this.state === 'single') { this.state = 'stop'; if (this.onState) this.onState(); }
+          if (this.state === 'single' && shown) { this.state = 'stop'; if (this.onState) this.onState(); }
           else if (this.state === 'run') await this.link.call('OSC::Restart();');
           this.lastRestart = performance.now();
         } else
