@@ -200,6 +200,10 @@ int main()
     // keep argument - for file viewer
     BIOS::OS::HasArgument();
     BIOS::SYS::Execute(address);
+#if defined(DS203)
+    // a program that used WebUSB and did not give the disk back (web.cpp)
+    BIOS::WEB::Stop();
+#endif
 
     if (BIOS::OS::HasArgument())
       strcpy(shell, filename);

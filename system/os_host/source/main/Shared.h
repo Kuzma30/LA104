@@ -91,6 +91,16 @@ uintptr_t GetProcAddress(char* symbol)
     case 0x0000c9d6: return (uint32_t)static_cast<void(*)()>(BIOS::USB::Enable); //_ZN4BIOS3USB6EnableEv
     case 0x000029c0: return (uint32_t)static_cast<void(*)()>(BIOS::USB::Disable); //_ZN4BIOS3USB7DisableEv
 #endif
+#if defined(DS203)
+    case 0x0000af02: return (uint32_t)static_cast<int(*)()>(BIOS::WEB::ReceiveSum); //_ZN4BIOS3WEB10ReceiveSumEv
+    case 0x000039e8: return (uint32_t)static_cast<bool(*)(int, void (*)(unsigned char*, int))>(BIOS::WEB::Bulk); //_ZN4BIOS3WEB4BulkEiPFvPhiE
+    case 0x0000ae68: return (uint32_t)static_cast<bool(*)()>(BIOS::WEB::Poll); //_ZN4BIOS3WEB4PollEv
+    case 0x00006297: return (uint32_t)static_cast<void(*)()>(BIOS::WEB::Stop); //_ZN4BIOS3WEB4StopEv
+    case 0x00008415: return (uint32_t)static_cast<int(*)(char const*, ...)>(BIOS::WEB::Print); //_ZN4BIOS3WEB5PrintEPKcz
+    case 0x000030a1: return (uint32_t)static_cast<bool(*)(int, BIOS::WEB::TProc const*, int)>(BIOS::WEB::Start); //_ZN4BIOS3WEB5StartEiPKNS0_5TProcEi
+    case 0x00008d63: return (uint32_t)static_cast<bool(*)()>(BIOS::WEB::Active); //_ZN4BIOS3WEB6ActiveEv
+    case 0x0000916c: return (uint32_t)static_cast<void(*)(void*, int)>(BIOS::WEB::Receive); //_ZN4BIOS3WEB7ReceiveEPvi
+#endif
 #if defined(LA104)
     case 0x000005e5: return (uint32_t)static_cast<int(*)(BIOS::GPIO::EPin)>(BIOS::GPIO::AnalogRead); //_ZN4BIOS4GPIO10AnalogReadENS0_4EPinE
     case 0x00006d86: return (uint32_t)static_cast<void(*)(BIOS::GPIO::EPin, int)>(BIOS::GPIO::AnalogWrite); //_ZN4BIOS4GPIO11AnalogWriteENS0_4EPinEi

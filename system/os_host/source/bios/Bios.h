@@ -209,6 +209,22 @@ namespace BIOS
     void InitializeFinish(int msk);
   }
 
+  // WebUSB link of the programs to the web page (source/web/web.cpp, DS203):
+  // the USB disk gives way to WebUSB 1209:db42 while a program runs
+  namespace WEB
+  {
+    struct TProc { const char* name; uintptr_t proc; };
+    // app: 1 oscilloscope, 2 logic analyzer, 3 frequency response, 4 f(t)
+    bool Start(int app, const TProc* procs, int count);
+    bool Poll();
+    bool Active();
+    int Print(const char* format, ...);
+    bool Bulk(int bytes, void (*fill)(uint8_t* buffer, int bytes));
+    void Receive(void* buffer, int bytes);
+    int ReceiveSum();
+    void Stop();
+  }
+
 #ifdef LA104
   namespace GPIO
   {

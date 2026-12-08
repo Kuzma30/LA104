@@ -144,6 +144,7 @@ uintptr_t GetProcAddress(char* symbol)
   var wasAdc = false;
   var wasUsb = false;
   var wasMemory = false;
+  var wasWeb = false, isWeb = false;
 
   for (var i = 0; i<demangled.length; i++)
   {
@@ -161,6 +162,8 @@ uintptr_t GetProcAddress(char* symbol)
     var isAdc  = tokens[1].indexOf("ADC") != -1 || tokens[1].indexOf("DAC") != -1;
     var isUsb  = tokens[1].indexOf("USB") != -1;
     var isMemory  = tokens[1].indexOf("MEMORY") != -1;
+    // the WebUSB module of the OS (os_host/source/web): DS203 only
+    isWeb = tokens[1].indexOf("BIOS::WEB::") != -1;
 
     if (!isGpio && wasGpio)
       console.log("#endif")
@@ -170,7 +173,11 @@ uintptr_t GetProcAddress(char* symbol)
       console.log("#endif")
     if (!isMemory && wasMemory)
       console.log("#endif")
+    if (!isWeb && wasWeb)
+      console.log("#endif")
 
+    if (isWeb && !wasWeb)
+      console.log("#if defined(DS203)")
     if (isMemory && !wasMemory)
       console.log("#if defined(USE_FLASHING_SUPPORT)")
     if (isGpio && !wasGpio)
@@ -184,6 +191,7 @@ uintptr_t GetProcAddress(char* symbol)
     wasAdc = isAdc;
     wasUsb = isUsb;
     wasMemory = isMemory;
+    wasWeb = isWeb;
 
     if (!retvalue)
       out += 'return (uint32_t)' + tokens[1] + ';';
@@ -193,7 +201,9 @@ uintptr_t GetProcAddress(char* symbol)
     console.log(out);
   }           
 
-  isGpio = isAdc = isUsb = isMemory = false;
+  isGpio = isAdc = isUsb = isMemory = isWeb = false;
+  if (!isWeb && wasWeb)
+    console.log("#endif")
   if (!isGpio && wasGpio)
     console.log("#endif")
   if (!isAdc && wasAdc)

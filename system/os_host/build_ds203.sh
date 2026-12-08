@@ -34,6 +34,11 @@ arm-none-eabi-gcc -Wall -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-f
   ../source/bios/imports.c \
   ../library/STM32F10x_StdPeriph_Driver/src/misc.c
 
+# the WebUSB module (BIOS::WEB): its RAM is the section .webram (app_ds203.ld)
+arm-none-eabi-gcc -Wall -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -MD \
+  -D STM32F1 -D $TARGET -Wno-unused-variable -Wno-unused-function -Wno-maybe-uninitialized -c \
+  ../source/web/web_usb.c ../source/web/web_cm3.c
+
 arm-none-eabi-g++ -Wall -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -MD -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wno-psabi -Wno-register -Wno-array-bounds -Wno-overloaded-virtual -c -Wall -Werror \
   -D __USER__=\"$USER\" \
   -D __OSTYPE__=\"$OSTYPE\" \
@@ -59,6 +64,7 @@ arm-none-eabi-g++ -Wall -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-f
   ../source/main/Execute.cpp \
   ../source/gui/Gui.cpp \
   ../source/framework/Serialize.cpp \
+  ../source/web/web.cpp \
 
 arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb -o output.elf -nostartfiles -T ../app_ds203.ld \
   ./main.o \
@@ -81,6 +87,9 @@ arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb -o output.elf -nostartfiles -T ../app_
   ./adc.o \
   ./dac.o \
   ./private.o \
+  ./web.o \
+  ./web_usb.o \
+  ./web_cm3.o \
 
 arm-none-eabi-objcopy -O binary ./output.elf ./output.bin
 arm-none-eabi-objcopy -O ihex ./output.elf ./system_ds203.hex

@@ -140,6 +140,20 @@ namespace BIOS
     void InitializeFinish(int imr_msk) {}
   }
 #endif
+
+#if defined(DS203) || defined(DS213)
+  namespace WEB
+  {
+    bool Start(int app, const TProc* procs, int count) { return false; }
+    bool Poll() { return false; }
+    bool Active() { return false; }
+    int Print(const char* format, ...) { return 0; }
+    bool Bulk(int bytes, void (*fill)(uint8_t* buffer, int bytes)) { return false; }
+    void Receive(void* buffer, int bytes) {}
+    int ReceiveSum() { return 0; }
+    void Stop() {}
+  }
+#endif
                    
 #if defined(DS203) || defined(DS203HD) || defined(DS213) 
   namespace ADC

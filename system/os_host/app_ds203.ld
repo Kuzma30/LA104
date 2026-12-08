@@ -1,7 +1,8 @@
 /* Define memory regions. */
 MEMORY
 {
-  rom (rx) : ORIGIN = 0x0800C000, LENGTH = 32K
+  /* 40 KB with the WebUSB module (source/web): up to fpgaload at 0x08016000 */
+  rom (rx) : ORIGIN = 0x0800C000, LENGTH = 40K
   ram (rwx) : ORIGIN = 0x20003000, LENGTH = 34K
 }
 
@@ -67,6 +68,17 @@ SECTIONS
     _edata = .;
   } >ram AT >rom
   _sidata = LOADADDR(.data);
+
+  /* the RAM of the WebUSB module (source/web): above the stack of the OS,
+     below the RAM of the programs at 0x2000C000; zeroed by WEB::Start */
+  .webram 0x2000B800 (NOLOAD) : {
+    _webram_begin = .;
+    *(.webram)
+    *web*.o(.bss .bss.* COMMON)
+    . = ALIGN(4);
+    _webram_end = .;
+  }
+  ASSERT(_webram_end <= 0x2000C000, "the RAM of the web module is above 0x2000C000")
 
   .bss : {
     _sbss = .;
