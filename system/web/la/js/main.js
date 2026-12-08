@@ -1,4 +1,4 @@
-// The page: logic analyzer and digital generator of the DS203 (webla.elf),
+// The page: logic analyzer and digital generator of the DS203 (logic.elf),
 // laid out as a bench instrument: the screen (status bar, waveform, the
 // readouts, the menu of the pressed key) and the front panel with keys and
 // knobs. Settings in localStorage.
@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261207b',
+  ver: '20261208a',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -113,12 +113,14 @@ const App = {
     I18n.lang = this.S.lang;
     View.onChange = () => this.renderInfo();
     View.init(document.getElementById('plot'));
-    Dev.onClose = () => { this.mode = 'stop'; this.setStatus(t('Disconnected'), 'err'); this.renderAll(); };
+    Dev.onClose = () => { this.mode = 'stop'; this.setStatus(t('Disconnected'), 'err'); this.renderAll(); if (!this.leaving) Route.lost(); };
     document.addEventListener('keydown', e => this.key(e));
     this.renderAll();
     this.genBuild();
     this.setStatus(LaDec.ready ? t('Not connected: press Connect, or Demo for test signals') : t('la_decoder.wasm did not load: serve the page by serve.py'), LaDec.ready ? '' : 'err');
     setInterval(() => this.poll(), 500);
+    // a device allowed before: connected at once (logic.elf runs)
+    if (LaDec.ready) this.connect(false);
   },
 
   setStatus(text, kind) { this.statusText = text; this.statusKind = kind || ''; this.renderTop(); },
@@ -241,11 +243,12 @@ const App = {
     this.updateFront();
     this.runLoop();
   },
-  async connect() {
-    if (Dev.connected()) { this.mode = 'stop'; await Dev.disconnect(); this.setStatus(t('Disconnected'), ''); this.renderAll(); return; }
+  async connect(request = true) {
+    if (Dev.connected()) { this.leaving = true; this.mode = 'stop'; await Dev.disconnect(); this.setStatus(t('Disconnected'), ''); this.renderAll(); return; }
     this.demo = false;
+    this.leaving = false;
     try {
-      await Dev.connect(s => this.setStatus(s, ''));
+      if (!(await Dev.connect(s => this.setStatus(s, ''), request))) return;
       this.setStatus(t('Connected') + ': LAFPGA ' + (Dev.version / 100).toFixed(2) + ', ' + Dev.calText, 'ok');
     } catch (e) {
       console.error(e);
@@ -1013,8 +1016,8 @@ const App = {
       this.row(t('Show'), h('div', { class: 'seg' }, [0, 1, 2, 3].map(k => h('button', { class: S.show[k] ? 'on' : '',
         onclick: () => { S.show[k] = !S.show[k]; this.changed(); this.renderPanel(); } }, LA.laneName[k])))),
       h('div', { class: 'section' }, t('Device')),
-      h('pre', { class: 'readout' }, Dev.connected() ? 'webla.elf, LAFPGA.BIN ' + (Dev.version / 100).toFixed(2) + '\n' + Dev.calText :
-        t('Not connected') + '\n' + t('On the DS203: LAFPGA.BIN in the root of the disk, start webla.elf.')),
+      h('pre', { class: 'readout' }, Dev.connected() ? 'logic.elf, LAFPGA.BIN ' + (Dev.version / 100).toFixed(2) + '\n' + Dev.calText :
+        t('Not connected') + '\n' + t('On the DS203: LAFPGA.BIN in the root of the disk, start logic.elf.')),
       h('div', { class: 'section' }, t('Keys')),
       h('pre', { class: 'readout' }, [t('Space: run / stop'), t('S: single'), t('G: send the generator signal'), t('F: the whole capture'),
         t('+ / -: zoom, ← / →: move'), t('Plot: drag to move, wheel to zoom, Shift + wheel to move'),

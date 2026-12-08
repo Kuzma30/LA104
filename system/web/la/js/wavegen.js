@@ -1,11 +1,11 @@
 // Digital signals of the generator (one line: Wave Out of the DS203) and of
 // the demo: protocol frames as runs [level, seconds], their ticks for the
-// device (webla.elf GEN::Upload / GEN::Play: 16 bit runs, bit 15 the level,
+// device (logic.elf GEN::Upload / GEN::Play: 16 bit runs, bit 15 the level,
 // 14..0 ticks of div / 72 MHz, div >= 18) and their events for the decoders
 // (the check of what is generated). Pure functions (test/test_wavegen.js).
 
 const WaveGen = {
-  ver: '20261207b',
+  ver: '20261208a',
   Clock: 72e6,
   MinDiv: 18,
   MaxRuns: 8192,

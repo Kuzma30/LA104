@@ -1,9 +1,9 @@
-// node test/test_usb.js: UsbLink of webla (usb.js) against a simulated
+// node test/test_usb.js: UsbLink (common/link.js) against a simulated
 // device: the RPC answers, LA::Read (bulk, in 64 byte packets or merged into
 // one read) and GEN::Upload (raw bytes after the command) with the sum check
 // of Dev.genSend.
 'use strict';
-const UsbLink = require('../js/usb.js');
+const UsbLink = require('../../common/link.js');
 global.UsbLink = UsbLink;
 global.t = s => s;
 global.LA = require('../js/la.js');

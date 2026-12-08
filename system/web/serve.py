@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# The web logic analyzer on http://localhost:8204/ without browser caching:
+# The web pages of the DS203 programs on http://localhost:8203/ without browser caching:
 # a new version of the page is loaded at once (python3 -m http.server lets
 # the browser keep old scripts). WebUSB needs https or localhost.
 import http.server, sys, os
@@ -13,6 +13,6 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-port = int(sys.argv[1]) if len(sys.argv) > 1 else 8204
-print('DS203 WebUSB logic analyzer: http://localhost:%d/  (Ctrl+C to stop)' % port)
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 8203
+print('DS203 web pages (LA104 OS, WebUSB): http://localhost:%d/  (Ctrl+C to stop)' % port)
 http.server.ThreadingHTTPServer(('127.0.0.1', port), NoCache).serve_forever()

@@ -1,6 +1,6 @@
 // The logic analyzer: sample rates, the run length words of LAFPGA.BIN
 // (66_logic la.h), the event list of a capture, the thresholds of A / B
-// (MINICAL.CFG, 66_logic Analog), the capture on the device (webla.elf) and
+// (MINICAL.CFG, 66_logic Analog), the capture on the device (logic.elf) and
 // the demo. Pure parts are tested by node (test/test_la.js).
 //
 // Word (18 bits): bit 17 B, 16 A, 15 D, 14 C, bits 13..0 length - 1.
@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261207b',
+  ver: '20261208a',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,

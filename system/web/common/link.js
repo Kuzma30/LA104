@@ -1,11 +1,11 @@
-// WebUSB link to webla.elf (70_webla, the protocol of 69_webusbosc v3):
-// text commands "NS::Func(args);" one at a time, answers "{ret:N}";
-// LA::Read answers "{bulk:N,bps:24}", N bytes, "{ret:0}"; GEN::Upload(n)
-// takes the next n bytes raw (the runs of the generator).
-// A command must fit in one USB packet (64 bytes).
+// WebUSB link to the programs of the DS203 (BIOS::WEB of the LA104 OS,
+// 1209:db42): text commands "NS::Func(args);" one at a time, answers
+// "{ret:N}"; bulk answers "{bulk:N,bps:24}", N bytes, "{ret:0}"
+// (LA::Read, OSC::Wave, FRA::Read, FT::Read); after GEN::Upload(n) the next
+// n bytes are taken raw (the runs of the generator). A command must fit in
+// one USB packet (64 bytes). SYS::App() names the running program.
 
 class UsbLink {
-  // the same class as page v4 (69_webusbosc/web/v4/js/usb.js) with upload / bulk
   constructor() {
     this.device = null;
     this.iface = 1; this.epIn = 2; this.epOut = 1;

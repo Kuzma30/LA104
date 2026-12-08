@@ -1,9 +1,9 @@
-// The device: webla.elf over WebUSB (UsbLink). The capture of LAFPGA.BIN
+// The device: logic.elf over WebUSB (UsbLink, BIOS::WEB of the OS). The capture of LAFPGA.BIN
 // (66_logic StartCapture / PollCapture / ReadCapture done from the page) and
 // the generator (runs uploaded, played by DMA on Wave Out).
 
 const Dev = {
-  ver: '20261207b',
+  ver: '20261208a',
   link: null,
   version: 0,              // LAFPGA.BIN in the FPGA: 901 / 902
   calText: '',
@@ -13,14 +13,18 @@ const Dev = {
 
   connected() { return !!this.link; },
 
-  async connect(status) {
+  // request: may ask for the device (a click); without, only a device
+  // allowed before (the start of the page)
+  async connect(status, request = true) {
     if (!UsbLink.supported()) throw new Error(t('WebUSB is not supported (use Chrome or Edge)'));
     const link = new UsbLink();
-    let dev = await link.known();
-    if (!dev) dev = await link.request();
-    await link.open(dev);
+    if (!(await Route.open(link, request))) {
+      if (!request) return 0;
+      throw new Error(t('The device does not answer: start logic.elf on the DS203'));
+    }
+    // another program runs: its page
+    if (!(await Route.check(link, 2))) return 0;
     link.onClose = () => { this.link = null; this.version = 0; if (this.onClose) this.onClose(); };
-    if (!(await link.sync())) { await link.close(); throw new Error(t('The device does not answer: start webla.elf on the DS203')); }
     this.link = link;
     status(t('Loading LAFPGA.BIN into the FPGA...'));
     const v = await link.ret('LA::Load();', 8000);

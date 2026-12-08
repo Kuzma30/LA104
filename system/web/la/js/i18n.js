@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261207b',
+  ver: '20261208a',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -101,7 +101,7 @@ const I18n = {
     'Not connected': 'Не з\'єднано',
     'Not connected: press Connect, or Demo for test signals': 'Не з\'єднано: натисніть «З\'єднати» або «Демо» для тестових сигналів',
     'Occurrence': 'Номер збігу',
-    'On the DS203: LAFPGA.BIN in the root of the disk, start webla.elf.': 'На DS203: LAFPGA.BIN у корені диска, запустіть webla.elf.',
+    'On the DS203: LAFPGA.BIN in the root of the disk, start logic.elf.': 'На DS203: LAFPGA.BIN у корені диска, запустіть logic.elf.',
     'Open': 'Відкрити',
     'Order': 'Порядок',
     'Order RGB (else GRB)': 'Порядок RGB (інакше GRB)',
@@ -158,7 +158,7 @@ const I18n = {
     'TRIGGER': 'СИНХРОНІЗАЦІЯ',
     'Text': 'Текст',
     'The decoders of logic.elf (66_logic decode.h): the same results as on the DS203.': 'Декодери logic.elf (66_logic decode.h): ті самі результати, що й на DS203.',
-    'The device does not answer: start webla.elf on the DS203': 'Пристрій не відповідає: запустіть webla.elf на DS203',
+    'The device does not answer: start logic.elf on the DS203': 'Пристрій не відповідає: запустіть logic.elf на DS203',
     'The hardware trigger (above) starts each capture; the match is marked and shown in the middle.':
       'Апаратна синхронізація (вище) запускає кожне захоплення; збіг позначається і показується посередині.',
     'The lane between X1 and X2 (or all) becomes the signal of the generator: a captured sequence played back on Wave Out.':

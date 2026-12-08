@@ -4,7 +4,7 @@
 // writes the configuration (TCfg, field offsets from layout()) and the events
 // (la.h: state << 28 | first sample; state bit 0 C, 1 D, 2 A, 3 B) into this
 // memory, decode() makes the frames.
-#include "../../../../apps_ds213/66_logic/source/decode.h"
+#include "../../../apps_ds213/66_logic/source/decode.h"
 
 #define EXPORT(name) __attribute__((export_name(#name)))
 #define OFF(f) ((int)__builtin_offsetof(Dec::TCfg, f))

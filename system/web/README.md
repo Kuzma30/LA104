@@ -1,0 +1,88 @@
+# system/web: one site for the programs of the DS203
+
+The usual programs of the DS203 have a web page; there are no separate
+web programs any more (webusb.elf, webla.elf are gone). The WebUSB link is
+a module of the OS (`BIOS::WEB`, `system/os_host/source/web`, needs the OS
+of patch 0101 or newer): a program opens it at its start, the USB disk of
+SYS is away while it runs and comes back at its exit.
+
+```
+serve.sh                 (Windows: serve.bat; Python 3), then
+http://localhost:8203/   in Chrome or Edge
+```
+
+The start page waits for the device. The first time press **Connect** and
+choose the DS203 (1209:db42); later a device allowed before is taken without
+a click. It asks `SYS::App()` and opens the page of the program that runs;
+when the program ends (the device goes away) the page goes back to the
+start page, which opens the page of the next program. Every page also
+connects by itself when it is opened directly.
+
+| program on the DS203 | app | page | what the page does |
+|---|---|---|---|
+| miniosc.elf | 1 | `osc/` | mirror of the oscilloscope: the traces as the device draws them (calibrated, 32 pixels per division), channels, time base, trigger, run / stop, automatic setup, the keys of the device, measurements, CSV |
+| logic.elf | 2 | `la/` | logic analyzer, protocol decoders, protocol generator, encoder counters (the page of webla.elf, unchanged in function; `LAFPGA.BIN` loaded by logic.elf) |
+| freq.elf | 3 | `fra/` | frequency response: the items of the device, sweep / calibration, gain and phase, cursor, CSV |
+| ftime.elf | 4 | `ftime/` | frequency over time: the items, run / stop, one capture or clear the log, the curve with the cursor, CSV |
+
+The device keeps its own screen and keys in every program: what is changed
+on the device shows on the page (the settings are read again about once a
+second) and the other way round.
+
+## Linux, Windows
+
+- Linux: the COMM interface is vendor specific, `cdc_acm` does not take the
+  device; Chrome needs access to the device file, e.g.
+  `/etc/udev/rules.d/70-ds203-webusb.rules`:
+  `SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="db42", MODE="0666"`.
+- Windows: a WinUSB driver for 1209:db42 (Zadig, https://zadig.akeo.ie/).
+- Chrome no longer shows the WebUSB notification of the landing page
+  (localhost:8203): open the page by hand.
+
+## Protocol
+
+Text commands `NS::Func(args);` one at a time (at most 63 bytes), answer
+`{ret:N}`; bulk answers `{bulk:N,bps:24}`, N bytes, `{ret:0}`. Arguments:
+up to 6 integers (decimal, negative, 0x hex) or "strings".
+
+- OS (all programs): `SYS::App()` (1 osc, 2 la, 3 fra, 4 ftime),
+  `SYS::Web()` (version 1), `MEM::Read32 / Write32`, `MEM::GetBufferSize()`
+  (2048: the page checks that the answers are in step), `CAL::Load()`
+  (MINICAL.CFG in the RAM, its address).
+- miniosc.elf: `OSC::Get(id) / Set(id, v)` (0..4 CH1 on, coupling, V/div,
+  probe, position; 5..9 CH2; 10, 11 CH3, CH4 on; 12 time base, 13 shift;
+  14..19 trigger mode, type, source, state, level, time; read only 20 first
+  valid sample, 21 valid samples, 22 acquisition number, 23, 24 zeros of
+  CH1 / CH2, 25 length), `OSC::Wave(from, n)` (3 bytes per sample),
+  `OSC::Key(key)`, `OSC::Auto()`.
+- logic.elf: `LA::Load / Restore / Setup / Param / Arm / Status / Ptr / Read`,
+  `GEN::Upload / Sum / Play / Square / Level / Stop / State` (see
+  `apps_ds213/66_logic/source/web.h`).
+- freq.elf: `FRA::Get(id) / Set(id, v)`, `FRA::Run(cal)`, `FRA::Stop()`,
+  `FRA::Read()` (6 floats per point).
+- ftime.elf: `FT::Get(id) / Set(id, v)`, `FT::Run(on)`, `FT::Clear()`,
+  `FT::Read(from, n)` (floats in Hz).
+
+## Files
+
+```
+index.html, start.js     the start page
+common/link.js           UsbLink: commands, bulk answers, raw upload
+common/route.js          SYS::App -> page, connect without a click, back on loss
+common/ui.js, site.css   the common part of osc, fra, ftime
+osc/ fra/ ftime/         the pages (data in osc.js / fra.js / ftime.js, DOM in page.js)
+la/                      the logic analyzer page (la/wasm: la_decoder.wasm from 66_logic decode.h)
+serve.py / .sh / .bat    http://localhost:8203/ without caching
+```
+
+## Tests
+
+```
+node test/test_pages.js        osc / fra / ftime data, routing, the link with a simulated program
+node la/test/test_la.js        the logic analyzer page against the C++ of the device
+node la/test/test_usb.js       RPC, bulk, upload of the generator
+g++ -O2 -o /tmp/r la/test/ref_la.cpp && /tmp/r > la/test/ref_la.txt
+la/wasm/build.sh               la/la_decoder.wasm (clang, wasm-ld)
+```
+
+Not tested on a DS203 yet.

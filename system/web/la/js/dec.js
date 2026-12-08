@@ -4,7 +4,7 @@
 // run() writes it into the wasm memory and decodes the events of a capture.
 
 const LaDec = {
-  ver: '20261207b',
+  ver: '20261208a',
   e: null,
   ready: false,
   P: { Off: 0, Uart: 1, Lin: 2, I2c: 3, Spi: 4, OneWire: 5, Can: 6, Ws2812: 7, Nec: 8, Ps2: 9,

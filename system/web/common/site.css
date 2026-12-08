@@ -1,0 +1,78 @@
+/* The pages of the DS203 programs (start page, osc, fra, ftime): the look
+   of the logic analyzer page (la/css/style.css), simpler: the screen in a
+   bezel on the left, the panel of the program on the right. */
+:root {
+  --bg: #05070a; --bg2: #0d1218; --bg3: #18202a; --line: #253140; --fg: #dde4ec; --dim: #8899aa;
+  --acc: #4fc3f7; --ok: #7ee081; --err: #ff6b6b; --warn: #ffb02e;
+  --body: #2a2e33; --body2: #1f2226; --key: #3a3f46; --key2: #2c3036;
+  --c1: #ffe14d; --c2: #4fc3f7; --c3: #ff7ad9; --c4: #7ee081;
+  font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; color: var(--fg); background: #111316; }
+body { padding: 10px; }
+.instrument {
+  height: 100%; display: flex; gap: 12px; padding: 14px; border-radius: 18px;
+  background: linear-gradient(180deg, #34383e 0%, var(--body) 40%, var(--body2) 100%);
+  box-shadow: 0 2px 0 #4a4f56 inset, 0 -2px 0 #15171a inset, 0 10px 30px #000a;
+}
+.bezel {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 6px;
+  border-radius: 12px; background: #0b0c0e; box-shadow: 0 0 0 2px #45494f, 0 3px 10px #000c inset;
+}
+.screen { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); border-radius: 4px; overflow: hidden;
+  box-shadow: 0 0 0 1px #000, 0 0 18px #1b3a5a33 inset; }
+.maker { display: flex; gap: 10px; align-items: baseline; color: #8a9099; font-size: 11px; letter-spacing: .08em; padding: 0 4px; }
+.maker b { color: #d8dde3; font-size: 15px; letter-spacing: .12em; }
+
+.top { flex: none; display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 8px;
+  background: linear-gradient(#18222e, #0f161e); border-bottom: 1px solid #22303e;
+  font: 12px/1 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; }
+.top .st { padding: 3px 8px; border-radius: 3px; font-weight: 700; color: #000; letter-spacing: .05em; background: #777; }
+.top .st.run { background: #3ddc6a; } .top .st.stop { background: #ff4d4d; } .top .st.wait { background: #ffb02e; }
+.top .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-family: system-ui, sans-serif; text-align: center; }
+.top .msg.ok { color: var(--ok); } .top .msg.err { color: var(--err); }
+.top .conn.ok { color: #3ddc6a; } .top .conn.off { color: #777; }
+
+.plotbox { flex: 1; position: relative; min-height: 0; }
+.plotbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.info { flex: none; display: flex; flex-wrap: wrap; gap: 3px 14px; padding: 4px 8px; background: #0b1016; border-top: 1px solid #1c2733;
+  min-height: 26px; font: 12px/18px ui-monospace, monospace; }
+.info span b { color: var(--c, var(--acc)); font-weight: 600; }
+
+.panel { flex: none; width: 300px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 2px; }
+.group { background: #22262b; border-radius: 10px; padding: 8px 10px; box-shadow: 0 1px 0 #3b4046 inset, 0 2px 6px #0006; }
+.group h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.group h3 i { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--acc)); display: inline-block; }
+.row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.row label { flex: 0 0 86px; color: var(--dim); font-size: 12px; }
+.row select, .row input[type=number] { flex: 1; min-width: 0; background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; font: inherit; }
+.row input[type=range] { flex: 1; min-width: 0; accent-color: var(--c, var(--acc)); }
+.row output { flex: 0 0 44px; text-align: right; font: 12px ui-monospace, monospace; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px; }
+button, .key {
+  background: linear-gradient(#474c54, var(--key)); color: #eef2f6; border: 0; border-radius: 6px; padding: 6px 10px;
+  font: 600 12px system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 0 #5c626a inset, 0 2px 3px #0008;
+}
+button:hover { filter: brightness(1.15); }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .45; cursor: default; }
+button.lit { background: linear-gradient(#2f7d48, #22603a); }
+button.red { background: linear-gradient(#8a3434, #6b2424); }
+button.blue { background: linear-gradient(#2c6a91, #1f4e6d); }
+button.wide { flex: 1; }
+.hint { color: var(--dim); font-size: 12px; margin: 4px 0; }
+.hint.err { color: var(--err); }
+.mono { font: 12px ui-monospace, monospace; }
+table.pts { width: 100%; border-collapse: collapse; font: 11px ui-monospace, monospace; }
+table.pts td, table.pts th { padding: 1px 4px; text-align: right; border-bottom: 1px solid #2a323c; }
+
+/* the start page */
+.start { max-width: 760px; margin: 40px auto; }
+.start .bezel { padding: 24px; }
+.start h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .06em; }
+.start .apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
+.start .app { background: #151b22; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.start .app b { display: block; color: var(--acc); }
+.start .state { font-size: 15px; margin: 12px 0; }
