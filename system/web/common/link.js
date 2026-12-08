@@ -1,7 +1,7 @@
 // WebUSB link to the programs of the DS203 (BIOS::WEB of the LA104 OS,
 // 1209:db42): text commands "NS::Func(args);" one at a time, answers
 // "{ret:N}"; bulk answers "{bulk:N,bps:24}", N bytes, "{ret:0}"
-// (LA::Read, OSC::Wave, FRA::Read, FT::Read); after GEN::Upload(n) the next
+// (LA::Read, OSC::Transfer, FRA::Read, FT::Read); after GEN::Upload(n) the next
 // n bytes are taken raw (the runs of the generator). A command must fit in
 // one USB packet (64 bytes). SYS::App() names the running program.
 

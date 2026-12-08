@@ -1,22 +1,36 @@
-// The web page of the oscilloscope (system/web, osc page) through the
-// WebUSB module of the OS (BIOS::WEB, app 1): a mirror of the device. The
-// device keeps its own screen and keys; the page reads and changes its
-// settings and reads the samples as the device draws them.
-//
-// OSC::Get(id) / OSC::Set(id, value):
+// The web page of the oscilloscope (system/web, page osc/: the bench
+// oscilloscope page v4 of webusb.elf) through the WebUSB module of the OS
+// (BIOS::WEB, app 1). The page sends the settings with the commands of
+// webusb.elf v3; they are put into the settings of miniosc, so the screen
+// of the device shows the signals and the menus as set by the page, and
+// the page reads the samples of the acquisitions of miniosc:
+//   OSC::ConfigureInput(ch, coupling 0 DC / 1 AC, V/div, offset 0..255)
+//   OSC::Timebase(i) (the table of the page: 100 ns .. 1 s; 100 ns as 200 ns)
+//   OSC::ConfigureTrigger(time, level 0..255, type 0..7 / 8 none, source,
+//     mode 0 auto / 1 normal / 2 none)
+//   OSC::Enable(), OSC::Restart() (waits for the next acquisition),
+//   OSC::Ready(), OSC::Transfer(begin, n) (3 bytes per sample as the FIFO;
+//   peak detection: a stray word, then min / max pairs marked 0 / 1),
+//   OSC::SetPeak(K, P, T) (Buf Peak / Full: 1 on, 2 not possible),
+//   OSC::FreqHw (0: not here)
+//   GEN::SetMode / SetFrequency / GetFrequency / SetDuty (the DAC of the
+//   BIOS), GEN::Am (0: not here), MEM::GetBufferPtr (the wave buffer of the
+//   generator of miniosc, 1024 samples), MEM::Write(address, "hex"),
+//   MEM::Mask32(address, mask, value)
+// The device changes its settings with its keys; the page reads them back
+// (OSC::Get / Set):
 //   0..4 CH1 on, coupling, V/div, probe, position; 5..9 the same of CH2;
 //   10, 11 CH3, CH4 on; 12 time base, 13 shift; 14..19 trigger sync, type,
 //   source, state (run / stop / wait / unsync), level, time;
 //   read only: 20 first valid sample, 21 valid samples, 22 acquisition
 //   number, 23, 24 the zero of CH1, CH2 (pixels), 25 acquisition length
-// OSC::Wave(from, n): 3 bytes per sample: CH1, CH2 in pixels of the screen
-//   (32 per division, calibrated, as drawn), bit 0 CH3, bit 1 CH4
 // OSC::Key(key): a key of the device (BIOS::KEY::EKey), OSC::Auto(): F3
 
 #include <library.h>
 #include "MainWnd.h"
 #include "Settings.h"
 #include "Oscilloscope/Core/CoreOscilloscope.h"
+#include "Generator/Core/CoreGenerator.h"
 
 extern CMainWnd app;
 int g_nWebKey = 0;
@@ -102,34 +116,115 @@ namespace OscWeb
 		return Get(id);
 	}
 
-	static CSettings::Calibrator::FastCalc s_cal1, s_cal2;
+	// ------------------------------------------------ the commands of v3
+	static uint32_t s_nSeq = 0;       // the acquisition read last
+	static bool s_bDirty = false;     // the screen of the device to draw
+	static uint32_t s_lChanged = 0;
+
+	// a setting of the page: the hardware at once, the screen soon
+	static void Apply()
+	{
+		CCoreOscilloscope::ConfigureAdc();
+		CCoreOscilloscope::ConfigureTrigger();
+		s_nSeq = Sampler::GetSequence();
+		s_bDirty = true;
+		s_lChanged = BIOS::SYS::GetTick();
+	}
+
+	static int Enable()
+	{
+		// the page reads 4096 samples: no Buf Scr
+		if ( Settings.Time.Buffer == CSettings::TimeBase::_BufScreen )
+		{
+			Settings.Time.Buffer = CSettings::TimeBase::_BufFull;
+			CCoreOscilloscope::ApplyBuffer();
+		}
+		Apply();
+		return 0;
+	}
+
+	static int ConfigureInput(int k, int couple, int range, int offset)
+	{
+		if ( k < 0 || k > 1 ) return 0;
+		CSettings::AnalogChannel& ch = k ? Settings.CH2 : Settings.CH1;
+		ch.Coupling = couple ? CSettings::AnalogChannel::_AC : CSettings::AnalogChannel::_DC;
+		ch.Resolution = (CSettings::AnalogChannel::eResolution)( range & 7 );
+		ch.u16Position = max( 0, min( offset, 255 ) );
+		Apply();
+		return 0;
+	}
+
+	static int Timebase(int i)
+	{
+		Settings.Time.Resolution = (CSettings::TimeBase::EResolution)max( 0, min( i - 1, (int)CSettings::TimeBase::_ResolutionMax ) );
+		CCoreOscilloscope::ApplyBuffer();
+		Apply();
+		return 0;
+	}
+
+	static int ConfigureTrigger(int time, int level, int type, int src, int mode)
+	{
+		// mode of the page: 0 auto, 1 normal, 2 none (type 8)
+		Settings.Trig.Sync = type >= 8 || mode == 2 ? CSettings::Trigger::_None :
+			mode == 1 ? CSettings::Trigger::_Norm : CSettings::Trigger::_Auto;
+		if ( type < 8 )
+			*(int*)&Settings.Trig.Type = type;
+		*(int*)&Settings.Trig.Source = src & 3;
+		Settings.Trig.nLevel = max( 0, min( level, 255 ) );
+		Settings.Trig.nTime = max( 0, min( time, 4000 ) );
+		Apply();
+		return 0;
+	}
+
+	static int Restart() { s_nSeq = Sampler::GetSequence(); return 0; }
+	static int Ready() { return Sampler::GetSequence() != s_nSeq; }
+
+	static int SetPeak(int k, int, int)
+	{
+		Settings.Time.Buffer = k > 1 ? CSettings::TimeBase::_BufPeak : CSettings::TimeBase::_BufFull;
+		CCoreOscilloscope::ApplyBuffer();
+		Apply();
+		return k > 1 && CCoreOscilloscope::PeakFactor() <= 0 ? 2 : 1;
+	}
+	static int FreqHw() { return 0; }    // the page: "not here"
+
 	static int s_nAt, s_nByte;
 	static uint8_t s_arrSample[3];
+	static bool s_bPeak;
 
-	static int Wave(int from, int n)
+	static int Transfer(int from, int n)
 	{
-		int nValid = Sampler::GetValid();
 		if ( from < 0 ) from = 0;
-		if ( from > nValid ) from = nValid;
-		if ( n > nValid - from ) n = nValid - from;
 		if ( n < 0 ) n = 0;
-		Settings.CH1Calib.Prepare( &Settings.CH1, s_cal1 );
-		Settings.CH2Calib.Prepare( &Settings.CH2, s_cal2 );
+		if ( n > Sampler::Samples ) n = Sampler::Samples;
+		s_nSeq = Sampler::GetSequence();
+		s_bPeak = Sampler::Peak();
 		BIOS::WEB::Print( "{bulk:%d,bps:24}", n * 3 );
-		s_nAt = from;
+		s_nAt = s_bPeak ? 0 : from;
 		s_nByte = 0;
 		return BIOS::WEB::Bulk( n * 3, [](uint8_t* buf, int bytes)
 		{
+			const uint8_t* p = Sampler::GetBuffer();
 			for ( int i = 0; i < bytes; i++ )
 			{
 				if ( s_nByte == 0 )
 				{
-					ui32 s = Sampler::GetAt( s_nAt++ );
-					int a = Settings.CH1Calib.Correct( s_cal1, (ui8)(s & 0xff) );
-					int b = Settings.CH2Calib.Correct( s_cal2, (ui8)((s >> 8) & 0xff) );
-					s_arrSample[0] = (uint8_t)max(0, min(a, 255));
-					s_arrSample[1] = (uint8_t)max(0, min(b, 255));
-					s_arrSample[2] = (uint8_t)((s >> 16) & 3);
+					int j = s_nAt++;
+					if ( s_bPeak )
+					{
+						// word 0: a stray word (a maximum), then the pairs of
+						// sample 1.. as the FIFO gives them
+						int k = ( j + 1 ) >> 1;
+						bool bMax = !( j & 1 );
+						if ( k >= Sampler::PeakSamples ) k = Sampler::PeakSamples - 1;
+						const uint8_t* q = p + ( k + ( bMax ? Sampler::PeakSamples : 0 ) ) * Sampler::BytesPerSample;
+						s_arrSample[0] = q[0]; s_arrSample[1] = q[1]; s_arrSample[2] = bMax;
+					} else
+					{
+						if ( j >= Sampler::Samples ) j = Sampler::Samples - 1;
+						const uint8_t* q = p + j * Sampler::BytesPerSample;
+						s_arrSample[0] = q[0]; s_arrSample[1] = q[1]; s_arrSample[2] = q[2] & 3;
+					}
 				}
 				buf[i] = s_arrSample[s_nByte];
 				if ( ++s_nByte == 3 ) s_nByte = 0;
@@ -137,14 +232,51 @@ namespace OscWeb
 		}) ? 0 : -1;
 	}
 
+	static uint32_t GetBufferPtr() { return (uint32_t)CCoreGenerator::GetRamDac(); }
+	static int Hex(char c) { return c <= '9' ? c - '0' : ( c | 0x20 ) - 'a' + 10; }
+	static int MemWrite(uint32_t a, const char* s)
+	{
+		uint8_t* p = (uint8_t*)a;
+		while ( s[0] && s[1] ) { *p++ = ( Hex(s[0]) << 4 ) | Hex(s[1]); s += 2; }
+		return 0;
+	}
+	static uint32_t Mask32(uint32_t a, uint32_t m, uint32_t v)
+	{
+		volatile uint32_t* p = (volatile uint32_t*)a;
+		*p = ( *p & ~m ) | v;
+		return *p;
+	}
+	static int GenAm() { return 0; }
+
 	static int Key(int k) { g_nWebKey = k; return 0; }
 	static int Auto() { app.AutoSet(); return 0; }
 
 	static const BIOS::WEB::TProc arrProcs[] = {
 		{ "OSC::Get", (uintptr_t)Get }, { "OSC::Set", (uintptr_t)Set },
-		{ "OSC::Wave", (uintptr_t)Wave }, { "OSC::Key", (uintptr_t)Key },
-		{ "OSC::Auto", (uintptr_t)Auto },
+		{ "OSC::Key", (uintptr_t)Key }, { "OSC::Auto", (uintptr_t)Auto },
+		{ "OSC::Enable", (uintptr_t)Enable }, { "OSC::ConfigureInput", (uintptr_t)ConfigureInput },
+		{ "OSC::Timebase", (uintptr_t)Timebase }, { "OSC::ConfigureTrigger", (uintptr_t)ConfigureTrigger },
+		{ "OSC::Restart", (uintptr_t)Restart }, { "OSC::Ready", (uintptr_t)Ready },
+		{ "OSC::Transfer", (uintptr_t)Transfer }, { "OSC::SetPeak", (uintptr_t)SetPeak },
+		{ "OSC::FreqHw", (uintptr_t)FreqHw },
+		{ "GEN::SetMode", (uintptr_t)BIOS::DAC::SetMode }, { "GEN::SetFrequency", (uintptr_t)BIOS::DAC::SetFrequency },
+		{ "GEN::GetFrequency", (uintptr_t)BIOS::DAC::GetFrequency }, { "GEN::SetDuty", (uintptr_t)BIOS::DAC::SetDuty },
+		{ "GEN::Am", (uintptr_t)GenAm }, { "MEM::GetBufferPtr", (uintptr_t)GetBufferPtr },
+		{ "MEM::Write", (uintptr_t)MemWrite }, { "MEM::Mask32", (uintptr_t)Mask32 },
 	};
+
+	// the main loop: the screen of the device after the settings of the
+	// page (a knob of the page sends many: at most 5 times a second)
+	void Tick()
+	{
+		if ( s_bDirty && BIOS::SYS::GetTick() - s_lChanged > 150 )
+		{
+			s_bDirty = false;
+			app.m_wndGraph.MarkFullInfo();
+			app.WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
+			app.WindowMessage( CWnd::WmPaint );
+		}
+	}
 
 	void Start()
 	{

@@ -10,7 +10,7 @@ Ui.add({
   'Press Connect and choose the DS203 (the first time)': 'Натисніть «Підключити» і виберіть DS203 (перший раз)',
   'Found': 'Знайдено', 'opening its page': 'відкриваю її сторінку',
   'no program with a web page runs': 'не запущено програму з веб-сторінкою',
-  'Oscilloscope (mirror of the device)': 'Осцилограф (дзеркало пристрою)',
+  'Oscilloscope, generator, decoders': 'Осцилограф, генератор, декодери',
   'Logic analyzer, generator, decoders': 'Логічний аналізатор, генератор, декодери',
   'Frequency response': 'АЧХ', 'Frequency over time': 'Частота від часу',
   'While a program with a web page runs, the USB disk of the DS203 is away; it comes back at the exit of the program (F2).':
@@ -42,7 +42,7 @@ const Start = {
     document.getElementById('blang').textContent = Ui.lang === 'uk' ? 'English' : 'Українська';
     const apps = document.getElementById('apps');
     apps.textContent = '';
-    const text = { 1: 'Oscilloscope (mirror of the device)', 2: 'Logic analyzer, generator, decoders', 3: 'Frequency response', 4: 'Frequency over time' };
+    const text = { 1: 'Oscilloscope, generator, decoders', 2: 'Logic analyzer, generator, decoders', 3: 'Frequency response', 4: 'Frequency over time' };
     for (const a of [1, 2, 3, 4])
       apps.append(h('div', { class: 'app' }, h('b', null, Route.elf[a]), T(text[a]), h('div', { class: 'hint' }, Route.pages[a] + '/')));
     document.getElementById('help').textContent = T('While a program with a web page runs, the USB disk of the DS203 is away; it comes back at the exit of the program (F2).') +

@@ -36,7 +36,7 @@ CMainWnd app;
 
 #ifdef DS203
 // the web page (OscWeb.cpp, the WebUSB module of the OS)
-namespace OscWeb { void Start(); }
+namespace OscWeb { void Start(); void Tick(); }
 extern int g_nWebKey;
 #endif
 
@@ -171,6 +171,9 @@ int _main(void)
         // gate of the FPGA edge counters (measurement FreqHW)
         MeasCore::Tick();
         SettingsStore::Tick();
+#ifdef DS203
+        OscWeb::Tick();
+#endif
     }
 #ifdef DS203
     BIOS::WEB::Stop();

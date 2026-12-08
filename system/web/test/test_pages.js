@@ -1,49 +1,24 @@
-// node test/test_pages.js: the data of the pages osc, fra, ftime (decoding
+// node test/test_pages.js: the data of the pages fra, ftime (decoding
 // of the bulk answers, measurements, time axis, CSV), the routing table and
 // the link (common/link.js) against a simulated device with the commands of
-// the programs (OSC::Wave, FRA::Read, FT::Read, SYS::App).
+// the programs (FRA::Read, FT::Read, SYS::App). The page osc/ has its own
+// tests (osc/test).
 'use strict';
 global.UsbLink = require('../common/link.js');
 global.Route = require('../common/route.js');
 const { Ui } = require('../common/ui.js');
 global.Ui = Ui;
-const Osc = require('../osc/osc.js'), Fra = require('../fra/fra.js'), Ft = require('../ftime/ftime.js');
+const Fra = require('../fra/fra.js'), Ft = require('../ftime/ftime.js');
 let fails = 0, checks = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log('FAIL', m); } };
 const near = (a, b, e, m) => ok(Math.abs(a - b) <= e, m + ': ' + a + ' vs ' + b);
 
 // versions in step (the pages refuse old files of the cache)
-for (const o of [Osc, Fra, Ft, Route]) ok(o.ver === Ui.ver, 'version ' + o.ver);
+for (const o of [Fra, Ft, Route]) ok(o.ver === Ui.ver, 'version ' + o.ver);
 
 // ------------------------------------------------------------ routing
 ok(Route.url(1, false) === '../osc/' && Route.url(2, true) === 'la/' && Route.url(0, false) === '../index.html', 'urls');
 ok(Object.keys(Route.pages).length === 4, 'four programs');
-
-// ------------------------------------------------------------ osc
-{
-  const s = new Array(Osc.Fields).fill(0);
-  s[0] = 1; s[2] = 4; s[3] = 0; s[23] = 100;          // CH1 1 V/div, zero at 100
-  s[5] = 1; s[7] = 0; s[8] = 1; s[24] = 50;           // CH2 50 mV/div x10
-  s[12] = 11;                                          // 1 ms/div: 33.3 us per sample
-  const n = 300, b = new Uint8Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    // CH1: a sine of 2 div amplitude, 5 periods in the window
-    b[3 * i] = Math.round(100 + 64 * Math.sin(2 * Math.PI * 5 * i / n));
-    b[3 * i + 1] = 82;                                 // CH2: 1 div above zero
-    b[3 * i + 2] = (i >> 4) & 3;
-  }
-  const w = Osc.decode(b, s);
-  ok(w.n === n, 'osc samples');
-  near(w.b[0], 0.5, 1e-6, 'osc CH2 volts with probe');
-  const m = Osc.measure(w.a, Osc.tbValue[s[12]] / Osc.SamplesDiv);
-  near(m.pp, 4, 0.07, 'osc Vpp');
-  near(m.mean, 0, 0.05, 'osc mean');
-  near(m.rms, 2 / Math.SQRT2, 0.05, 'osc rms');
-  near(m.f, 5 / (n * 1e-3 / 30), 8, 'osc frequency');
-  const csv = Osc.csv(w, s).split('\n');
-  ok(csv[0].startsWith('t_s;CH1_V') && csv.length === n + 2, 'osc csv');
-  ok(Osc.tbText.length === Osc.tbValue.length && Osc.tbText.length === 21, 'osc time bases (DS203: 21)');
-}
 
 // ------------------------------------------------------------ fra
 {
@@ -101,7 +76,6 @@ class FakeDev {
     setTimeout(() => {
       if (/SYS::App/.test(cmd)) text('{ret:' + this.app + '}');
       else if (/MEM::GetBufferSize/.test(cmd)) text('{ret:2048}');
-      else if ((m = /OSC::Wave\((\d+),(\d+)\)/.exec(cmd))) bulk(Uint8Array.from({ length: +m[2] * 3 }, (_, i) => i % 3 === 2 ? 1 : 128));
       else if ((m = /FT::Read\((\d+),(\d+)\)/.exec(cmd))) bulk(new Uint8Array(Float32Array.from({ length: +m[2] }, (_, i) => 1000 + +m[1] + i).buffer));
       else if (/FRA::Read/.test(cmd)) bulk(new Uint8Array(Float32Array.from([50, 1, 0, 1, 1, 1]).buffer));
       else text('{ret:-1}');
@@ -116,9 +90,6 @@ class FakeDev {
   l.device = d; l.readLoop();
   ok(await l.sync(), 'sync');
   ok(await Route.app(l) === 1, 'SYS::App');
-  const s = new Array(Osc.Fields).fill(0); s[2] = 4; s[23] = 128;
-  const w = Osc.decode(await l.bulk('OSC::Wave(10,300);'), s);
-  ok(w.n === 300 && w.a[5] === 0 && w.d[7] === 1, 'OSC::Wave through the link');
   const f = Ft.floats(await l.bulk('FT::Read(5,1000);'));
   ok(f.length === 1000 && f[0] === 1005 && f[999] === 2004, 'FT::Read through the link (4000 bytes)');
   const p = Fra.decode(await l.bulk('FRA::Read();'), 1);

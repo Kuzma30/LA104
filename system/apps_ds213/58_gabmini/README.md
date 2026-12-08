@@ -182,14 +182,15 @@ files are ignored once).
 ## Web page
 
 On the DS203 (OS of patch 0101 or newer) miniosc.elf opens the WebUSB link
-of the OS at its start (`source/OscWeb.cpp`); the web page (`system/web`,
-page `osc/`, `http://localhost:8203/`) is a mirror of the device: the
-device keeps its screen and keys, the page shows the traces as the device
-draws them (calibrated, 32 pixels per division), the settings (channels,
-time base, trigger, run / stop) and changes them, presses keys of the
-device and starts the automatic setup. Functions: `OSC::Get(id) / Set(id,
-value)`, `OSC::Wave(from, n)`, `OSC::Key(key)`, `OSC::Auto()`. The USB disk
-of SYS is away while miniosc.elf runs and comes back at its exit.
+of the OS at its start (`source/OscWeb.cpp`). The web page (`system/web`,
+page `osc/`, `http://localhost:8203/`) is the bench oscilloscope page of
+webusb.elf (page v4) with all its tools; its settings (inputs, time base,
+trigger, run / stop, Buf Peak, the generator) go into the settings of
+miniosc, so the screen of the device shows the signals and the menus as
+set by the page, and the page reads the samples of the acquisitions of
+miniosc. What is changed with the keys of the device comes to the page
+within a second. The USB disk of SYS is away while miniosc.elf runs and
+comes back at its exit.
 
 ## Build
 
