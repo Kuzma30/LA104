@@ -40,3 +40,11 @@ bitstream of SYS at 0x0802C000).
   ADC).
 
 Build: `./build_ds203.sh` -> `build/68ftime3.elf` (copy as `ftime.elf`).
+
+Web page (`system/web`, page `ftime/`, needs the OS of patch 0101 or
+newer): the curve of the device in the browser, the items and Run / Clear:
+`FT::Get(id) / Set(id, value)` (0 mode, 1 source, 2 AC, 3 V/div -1 auto, 4
+span, 5 step, 6 method; 7 run, 8 points, 9 range, 10 capture step, 11
+span, 12 log step as float bits, 13 log age in ms), `FT::Run(on)`,
+`FT::Clear()`, `FT::Read(from, n)` (the points, floats in Hz). A change of
+the page that loses a log is asked on the page, not on the device.

@@ -749,6 +749,77 @@ namespace
     }
     return true;
   }
+
+  // ------------------------------------------------------------ web page
+  // the page of the OS WebUSB module (BIOS::WEB, app 3, system/web: fra):
+  // FRA::Get(id) / Set(id, value) the items (0 start, 1 stop, 2 points,
+  // 3 mode A/B, 4 AC, 5 amplitude, 6 cursor; read only: 7 run, 8 measured,
+  // 9 planned, 10 calibration valid), FRA::Run(cal), FRA::Stop(),
+  // FRA::Read(): per point 6 floats (f, H re, H im, |A|, |B|, ok), H as on
+  // the screen (A/B or A, divided by the calibration)
+  int WebGet(int id)
+  {
+    switch (id)
+    {
+      case 0: return nStart;
+      case 1: return nStop;
+      case 2: return nPoints;
+      case 3: return bModeAB;
+      case 4: return bAc;
+      case 5: return nAmp;
+      case 6: return nCursor;
+      case 7: return (int)eRun;
+      case 8: return gCount;
+      case 9: return gTotal;
+      case 10: return CalValid();
+    }
+    return -1;
+  }
+  int WebSet(int id, int v)
+  {
+    if (id < 0 || id > 6 || (id != 6 && eRun != Idle)) return -1;
+    if (id == 3 || id == 4) v = v != 0;
+    if (v == WebGet(id)) return v;
+    int save = nItem;
+    nItem = id;
+    Change(v - WebGet(id));
+    nItem = save;
+    DrawAll();
+    return WebGet(id);
+  }
+  int WebRun(int cal)
+  {
+    if (eRun != Idle) return -1;
+    StartSweep(cal != 0);
+    return 0;
+  }
+  int WebStop()
+  {
+    if (eRun != Idle) FinishSweep(false);
+    return 0;
+  }
+  int s_pt, s_byte;
+  int WebRead()
+  {
+    BIOS::WEB::Print("{bulk:%d,bps:24}", gCount * 24);
+    s_pt = 0; s_byte = 0;
+    return BIOS::WEB::Bulk(gCount * 24, [](uint8_t* buf, int bytes)
+    {
+      for (int i = 0; i < bytes; i++)
+      {
+        Fra::TCplx h = Response(s_pt);
+        float v[6] = { gPt[s_pt].f, h.re, h.im, Fra::Mag(gPt[s_pt].a), Fra::Mag(gPt[s_pt].b),
+          gPt[s_pt].ok ? 1.0f : 0.0f };
+        buf[i] = ((uint8_t*)v)[s_byte];
+        if (++s_byte == 24) { s_byte = 0; s_pt++; }
+      }
+    }) ? 0 : -1;
+  }
+  const BIOS::WEB::TProc arrWeb[] = {
+    { "FRA::Get", (uintptr_t)WebGet }, { "FRA::Set", (uintptr_t)WebSet },
+    { "FRA::Run", (uintptr_t)WebRun }, { "FRA::Stop", (uintptr_t)WebStop },
+    { "FRA::Read", (uintptr_t)WebRead },
+  };
 }
 
 #ifdef _ARM
@@ -759,14 +830,17 @@ int _main(void)
   LoadCalibration();
   LCD::Clear(clrBack);
   DrawAll();
+  WEB::Start(3, arrWeb, sizeof(arrWeb) / sizeof(arrWeb[0]));
   while (true)
   {
+    WEB::Poll();
     KEY::EKey key = KEY::GetKey();
     if (key != KEY::None && !OnKey(key))
       break;
     if (eRun != Idle)
       SweepStep();
   }
+  WEB::Stop();
   DacOff();
   return 0;
 }

@@ -7,6 +7,7 @@ cd build
 arm-none-eabi-g++ -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wno-psabi -MD -D DS203 -D _ARM -D STM32F10X_HD -c \
   ../source/main.cpp \
   ../source/MainWnd.cpp \
+  ../source/OscWeb.cpp \
   ../source/ToolBar.cpp \
   ../source/Shapes.cpp \
   ../source/Settings.cpp \
@@ -53,6 +54,7 @@ arm-none-eabi-g++ -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -
 arm-none-eabi-gcc -Os -fPIC -mcpu=cortex-m3 -mthumb -o output.elf -nostartfiles -T ../source/app_ds203.lds \
   ./main.o \
   ./MainWnd.o \
+  ./OscWeb.o \
   ./ToolBar.o \
   ./Wnd.o \
   ./Utils.o \

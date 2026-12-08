@@ -1228,6 +1228,94 @@ namespace
     }
     return true;
   }
+
+  // ------------------------------------------------------------ web page
+  // the page of the OS WebUSB module (BIOS::WEB, app 4, system/web: ftime):
+  // FT::Get(id) / Set(id, value) the items (0 mode, 1 source, 2 AC, 3 V/div
+  // -1 auto, 4 span (rate), 5 step (capture or log), 6 method; read only:
+  // 7 run, 8 points, 9 range now, 10 capture step, 11 span, 12 log step (the
+  // float bits), 13 log age ms), FT::Run(on), FT::Clear() (log: clear,
+  // capture: one capture), FT::Read(from, n): the points, floats in Hz
+  int FloatBits(float f) { int i; memcpy(&i, &f, 4); return i; }
+  int WebGet(int id)
+  {
+    switch (id)
+    {
+      case 0: return nMode;
+      case 1: return nSource;
+      case 2: return bAc;
+      case 3: return nVdiv;
+      case 4: return nRate;
+      case 5: return nMode == ModeLog ? nLogStep : nStep;
+      case 6: return nMeth;
+      case 7: return bRun;
+      case 8: return gCount;
+      case 9: return gRange;
+      case 10: return FloatBits(gStepT);
+      case 11: return FloatBits(gSpanT);
+      case 12: return FloatBits(LogStepT());
+      case 13: return nMode == ModeLog && gCount ? (int)(SYS::GetTick() - gLogT0) : 0;
+    }
+    return -1;
+  }
+  int WebSet(int id, int v)
+  {
+    static const uint8_t item[7] = { ItMode, ItSource, ItCouple, ItVdiv, ItSpan, ItStep, ItMeth };
+    if (id < 0 || id > 6) return -1;
+    if (id == 0 || id == 2 || id == 6) v = v != 0;
+    int save = nItem;
+    nItem = item[id];
+    // the page asked before it loses a log
+    for (int i = 0; i < 32 && WebGet(id) != v; i++)
+    {
+      int old = WebGet(id);
+      gSaved = true;
+      Change(v > old ? 1 : -1);
+      if (WebGet(id) == old) break;     // not possible now
+    }
+    nItem = save;
+    DrawMenu();
+    return WebGet(id);
+  }
+  int WebRun(int on)
+  {
+    if (on && !bRun) Start();
+    if (!on && bRun) Stop();
+    return bRun;
+  }
+  int WebClear()
+  {
+    if (nMode == ModeLog)
+    {
+      LogClear(); gLogT0 = SYS::GetTick(); gLogNext = gLogT0;
+      DrawPlot();
+    }
+    else { if (bRun) Stop(); ADC::Enable(true); CaptureOnce(); DrawAll(); }
+    return 0;
+  }
+  int s_from, s_byte;
+  int WebRead(int from, int n)
+  {
+    if (from < 0) from = 0;
+    if (from > gCount) from = gCount;
+    if (n > gCount - from) n = gCount - from;
+    if (n < 0) n = 0;
+    WEB::Print("{bulk:%d,bps:24}", n * 4);
+    s_from = from; s_byte = 0;
+    return WEB::Bulk(n * 4, [](uint8_t* buf, int bytes)
+    {
+      for (int i = 0; i < bytes; i++)
+      {
+        buf[i] = ((uint8_t*)&gVal[s_from])[s_byte];
+        if (++s_byte == 4) { s_byte = 0; s_from++; }
+      }
+    }) ? 0 : -1;
+  }
+  const WEB::TProc arrWeb[] = {
+    { "FT::Get", (uintptr_t)WebGet }, { "FT::Set", (uintptr_t)WebSet },
+    { "FT::Run", (uintptr_t)WebRun }, { "FT::Clear", (uintptr_t)WebClear },
+    { "FT::Read", (uintptr_t)WebRead },
+  };
 }
 
 #ifdef _ARM
@@ -1237,8 +1325,10 @@ int _main(void)
 {
   LCD::Clear(clrBack);
   DrawAll();
+  WEB::Start(4, arrWeb, sizeof(arrWeb) / sizeof(arrWeb[0]));
   while (true)
   {
+    WEB::Poll();
     KEY::EKey key = gPendingKey != KEY::None ? gPendingKey : KEY::GetKey();
     gPendingKey = KEY::None;
     if (key != KEY::None && !OnKey(key))
@@ -1254,6 +1344,7 @@ int _main(void)
         DrawPlot();
     }
   }
+  WEB::Stop();
   return 0;
 }
 

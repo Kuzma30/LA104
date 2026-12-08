@@ -239,6 +239,7 @@ namespace
   // oscilloscope): a key that wakes the display is used only for that
   KEY::EKey Key()
   {
+    BIOS::WEB::Poll();                  // the web page (the module of the OS)
     Sleep::Tick();
     KEY::EKey key = KEY::GetKey();
     if (key != KEY::None && Sleep::Wake())
@@ -2947,6 +2948,8 @@ namespace
     }
     return true;
   }
+
+#include "web.h"
 }
 
 #ifdef _ARM
@@ -2978,6 +2981,7 @@ int _main(void)
   bool repaired = Sanitize();
   LCD::Clear(clrBack);
   DrawAll();
+  Web::Begin();
   if (repaired)
     Status(clrWarn, "settings repaired");
   else if (Lang::Status()[0])
@@ -3002,8 +3006,11 @@ int _main(void)
   while (true)
   {
     KEY::EKey key = Key();
+    if (key != KEY::None)
+      Web::Release();
     if (key != KEY::None && !OnKey(key))
       break;
+    Web::Loop();
     if (eRun != Idle)
       PollCapture();
     if (guard && !guardHit)
@@ -3021,6 +3028,7 @@ int _main(void)
       GenFire(s);
     }
   }
+  Web::End();
   GenOff();
   RestoreImage();
   return 0;

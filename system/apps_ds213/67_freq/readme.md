@@ -76,3 +76,11 @@ frequency in mode A.
 
 Build: `./build_ds203.sh` -> `build/67freq3.elf`. Code at 0x0807C000, the
 samples in the RAM at 0x2000C000 (STM32F103VE of the DS203 HW 2.6x / 2.7x).
+
+Web page (`system/web`, page `fra/`, needs the OS of patch 0101 or newer):
+while freq.elf runs the page shows the plot of the device, changes its
+items and starts / stops sweeps: `FRA::Get(id) / Set(id, value)` (0 start,
+1 stop, 2 points, 3 mode A/B, 4 AC, 5 amplitude, 6 cursor; 7 run, 8
+measured, 9 planned, 10 calibration valid), `FRA::Run(cal)`, `FRA::Stop()`,
+`FRA::Read()` (per point f, H re, H im, |A|, |B|, ok as floats, H as on the
+screen). The USB disk of SYS is away while freq.elf runs.

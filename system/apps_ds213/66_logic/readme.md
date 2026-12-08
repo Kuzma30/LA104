@@ -348,3 +348,19 @@ The settings of the System tab of the oscilloscope (`SYSTEM.CFG`) are used:
 brightness and volume at the start; sleep of the display: no key and no
 capture with changes for that time switch the backlight off, any key
 switches it on (that key does nothing else).
+
+## Web page
+
+logic.elf is also the device of the web logic analyzer (`system/web`, page
+`la/`, before in webla.elf): at its start it opens the WebUSB link of the
+OS (`BIOS::WEB`, needs the OS of patch 0101 or newer), the USB disk of SYS
+is away while logic.elf runs and comes back at its exit. Open
+`http://localhost:8203/` (`system/web/serve.py`) in Chrome or Edge: the page
+of the running program is shown. Functions (`source/web.h`): `LA::Load`
+(the version of LAFPGA.BIN, loaded by logic.elf), `LA::Setup / Param / Arm
+/ Status / Ptr / Read`, `GEN::Upload / Sum / Play / Square / Level / Stop /
+State` (the runs of the generator in the memory of the decoded frames, the
+table of the DMA in `gGenTab`, `common/wave.h`). While the page captures
+the status line of the device shows `web` and the analyzer of the device is
+idle; a key gives it back (the frames of the screen are decoded again).
+Host test of the run stream: `test/test_wave.cpp`.

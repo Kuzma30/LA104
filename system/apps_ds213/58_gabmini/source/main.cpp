@@ -34,6 +34,12 @@ static bool SignalPresent()
 
 CMainWnd app;
 
+#ifdef DS203
+// the web page (OscWeb.cpp, the WebUSB module of the OS)
+namespace OscWeb { void Start(); }
+extern int g_nWebKey;
+#endif
+
 #ifdef _ARM
 __attribute__((__section__(".entry")))
 #endif
@@ -54,11 +60,25 @@ int _main(void)
     // zero calibration of the channels (Tools: Zero cal)
     Tools::LoadCalibration();
     app.WindowMessage( CWnd::WmPaint );
+#ifdef DS203
+    OscWeb::Start();
+#endif
 
     BIOS::KEY::EKey key;
     while (app.IsRunning())
     {
+#ifdef DS203
+        BIOS::WEB::Poll();
+#endif
 	    key = BIOS::KEY::GetKey();
+#ifdef DS203
+        // a key from the page
+        if (key == BIOS::KEY::None && g_nWebKey)
+        {
+            key = (BIOS::KEY::EKey)g_nWebKey;
+            g_nWebKey = 0;
+        }
+#endif
         // the display sleeps (no key, no signal): a key only wakes it
         if (key != BIOS::KEY::None)
         {
@@ -152,6 +172,9 @@ int _main(void)
         MeasCore::Tick();
         SettingsStore::Tick();
     }
+#ifdef DS203
+    BIOS::WEB::Stop();
+#endif
     DecodeUi::Shutdown();
     SettingsStore::Save();
     

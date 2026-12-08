@@ -179,6 +179,18 @@ down to about 2 Hz, below 20 Hz a few seconds.
 Settings are kept in MINIOSC.CFG (format 8; formats 6 and 7 load, older
 files are ignored once).
 
+## Web page
+
+On the DS203 (OS of patch 0101 or newer) miniosc.elf opens the WebUSB link
+of the OS at its start (`source/OscWeb.cpp`); the web page (`system/web`,
+page `osc/`, `http://localhost:8203/`) is a mirror of the device: the
+device keeps its screen and keys, the page shows the traces as the device
+draws them (calibrated, 32 pixels per division), the settings (channels,
+time base, trigger, run / stop) and changes them, presses keys of the
+device and starts the automatic setup. Functions: `OSC::Get(id) / Set(id,
+value)`, `OSC::Wave(from, n)`, `OSC::Key(key)`, `OSC::Auto()`. The USB disk
+of SYS is away while miniosc.elf runs and comes back at its exit.
+
 ## Build
 
 `./build_ds203.sh` (or `build_ds213.sh`), needs `arm-none-eabi-gcc` and
