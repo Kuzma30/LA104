@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261208c',
+  ver: '20261208d',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -76,7 +76,7 @@ const App = {
       decs: [],
       cur: { x1: 0, x2: 0 },
       gen: { kind: 'uart', p, cycles: 1, gapMs: 0, fire: false },
-      gc: { x: 2, y: 3, g: 0, gFall: false, cont: false, ex: 0, ey: 0, flt: 3 },
+      gc: { x: 2, y: 3, g: 0, gFall: false, cont: false, ex: 0, ey: 0, flt: 3, quad: false },
       panel: 'capture', menuOff: false, listDec: -1,
       lang: (navigator.language || 'en').slice(0, 2) === 'uk' ? 'uk' : 'en',
     };
@@ -900,10 +900,10 @@ const App = {
   async encStart() {
     const S = this.S;
     if (!this.demo && !Dev.connected()) { this.setStatus(t('Not connected: press Connect, or Demo for test signals'), 'err'); return; }
-    if (!this.demo && Dev.version < LA.GcVersion) { this.setStatus(t('needs LAFPGA.BIN 9.05'), 'err'); return; }
+    if (!this.demo && Dev.version < LA.GcVersion) { this.setStatus(t('needs LAFPGA.BIN 9.06'), 'err'); return; }
     this.mode = 'stop'; this.stopReq = true;
     while (this.busy) await new Promise(r => setTimeout(r, 30));
-    this.gcLog = LA.gcList();
+    this.gcLog = LA.gcList(!!S.gc.quad);
     this.encLast = null; this.encErr = '';
     try {
       if (!this.demo) await Dev.gcStart(S, S.gc);
@@ -923,7 +923,7 @@ const App = {
     if (!this.encOn || this.encBusy) return;
     this.encBusy = true;
     try {
-      const v = this.demo ? LA.gcDemo(this.encT0, LA.rate(this.S.rate)) : await Dev.gcRead();
+      const v = this.demo ? LA.gcDemo(this.encT0, LA.rate(this.S.rate), this.gcLog.quad) : await Dev.gcRead();
       if (v) {
         const added = LA.gcAdd(this.gcLog, v);
         this.encLast = v;
@@ -939,13 +939,16 @@ const App = {
     if (this.encErr) { e.textContent = this.encErr; return; }
     if (!v) { e.textContent = this.encOn ? t('waiting for the counters…') : t('Start: the FPGA counts X and Y in the windows of the gate.'); if (li) li.textContent = ''; return; }
     const open = v.tr >>> 31, tr = v.tr & 0x7fffffff;
-    e.textContent = (open ? t('open') : t('closed')) + ':  X ' + v.xr + '   Y ' + v.yr + '   ' + this.fmtT(tr / rate) +
+    const xr = L.quad ? v.xr | 0 : v.xr;
+    e.textContent = (open ? t('open') : t('closed')) + ':  X ' + xr + (L.quad ? ' (' + (xr / 4).toFixed(2) + ' ' + t('lines') + ')' : '') + '   ' + (L.quad ? t('errors') : 'Y') + ' ' + v.yr + '   ' + this.fmtT(tr / rate) +
       '\n' + t('windows') + ': ' + v.n + (L.missed ? '   ' + t('not in the list') + ': ' + L.missed : '');
     if (li) {
       const rows = L.rows.slice(-500);
       const pad = (x, n) => String(x).padStart(n);
-      li.textContent = t('window') + '        X          Y        ' + t('time') + '      X/Y\n' +
-        rows.map(r => pad('#' + r.n, 7) + pad(r.x, 11) + pad(r.y, 11) + pad(this.fmtT(r.t / rate), 12) + pad(r.y ? (r.x / r.y).toFixed(3) : '—', 10)).join('\n');
+      li.textContent = (L.quad ? t('window') + '   ' + t('steps x4') + '   ' + t('lines') + '  ' + t('errors') + '      ' + t('time') + '\n' :
+        t('window') + '        X          Y        ' + t('time') + '      X/Y\n') +
+        rows.map(r => L.quad ? pad('#' + r.n, 7) + pad(r.x, 11) + pad((r.x / 4).toFixed(2), 10) + pad(r.y, 8) + pad(this.fmtT(r.t / rate), 12)
+          : pad('#' + r.n, 7) + pad(r.x, 11) + pad(r.y, 11) + pad(this.fmtT(r.t / rate), 12) + pad(r.y ? (r.x / r.y).toFixed(3) : '—', 10)).join('\n');
       li.scrollTop = li.scrollHeight;
     }
   },
@@ -956,12 +959,14 @@ const App = {
     const set = fn => v => { fn(v); this.save(); if (this.encOn) this.encStart(); else this.renderPanel(); };
     const rate = LA.rate(S.rate);
     const out = [
-      h('div', { class: 'hint' }, t('The FPGA (LAFPGA.BIN 9.05) counts the edges of X and Y in a window of the gate: a short pulse on the gate opens it, the next one closes it (continuous: every pulse closes and opens). Every closed window is a row of the list.')),
+      h('div', { class: 'hint' }, t('The FPGA (LAFPGA.BIN 9.06) counts the edges of X and Y in a window of the gate: a short pulse on the gate opens it, the next one closes it (continuous: every pulse closes and opens). Every closed window is a row of the list.')),
       this.row('X', this.select(lanes, G.x, set(v => { G.x = +v; })), this.select(edges, G.ex, set(v => { G.ex = +v; }))),
       this.row('Y', this.select(lanes, G.y, set(v => { G.y = +v; })), this.select(edges, G.ey, set(v => { G.ey = +v; }))),
       this.row(t('Gate'), this.select(lanes, G.g, set(v => { G.g = +v; })),
         this.seg([[false, '↑'], [true, '↓']], G.gFall, set(v => { G.gFall = v; }))),
       this.row(t('Mode'), this.seg([[false, t('start / stop')], [true, t('continuous')]], G.cont, set(v => { G.cont = v; }))),
+      this.row(t('Count'), this.seg([[false, t('edges')], [true, t('quadrature')]], !!G.quad, set(v => { G.quad = v; }))),
+      G.quad ? h('div', { class: 'hint' }, t('Quadrature: X = A, Y = B of an encoder. X counts the steps with their sign (4 per line), so a change of the direction in the window gives the net movement; Y counts the errors (A and B in one sample).')) : null,
       this.row(t('Sample rate'), this.select(LA.divs.map((d, i) => [i, this.rateText(i)]).slice(1), S.rate, set(v => { S.rate = +v; }))),
       this.row(t('Filter'), this.select(LA.gcFilters.map(f => [f, f + ' = ' + this.fmtT((f + 1) / rate)]), G.flt, set(v => { G.flt = +v; }))),
       h('div', { class: 'rowbtn' },
@@ -970,7 +975,7 @@ const App = {
         h('button', { onclick: () => this.gcLog && this.gcLog.rows.length && this.download('gate.csv', LA.gcCsv(this.gcLog, LA.rate(this.S.rate)), 'text/csv') }, 'CSV')),
       h('pre', { id: 'encout', class: 'readout' }),
       h('pre', { id: 'enclist', class: 'readout', style: 'max-height:260px;overflow:auto' }),
-      Dev.connected() && Dev.version < LA.GcVersion ? h('div', { class: 'hint err' }, t('needs LAFPGA.BIN 9.05')) : null,
+      Dev.connected() && Dev.version < LA.GcVersion ? h('div', { class: 'hint err' }, t('needs LAFPGA.BIN 9.06')) : null,
     ];
     requestAnimationFrame(() => this.renderEnc());
     return out;

@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261208c',
+  ver: '20261208d',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -247,10 +247,13 @@ const I18n = {
     'words': 'слів',
     'Gen.': 'Генер.',
     'Enc.': 'Лічильн.', 'Encoder': 'Енкодер', 'Encoder A': 'Енкодер A', 'Encoder B': 'Енкодер B', 'Index Z': 'Індекс Z',
-    'needs LAFPGA.BIN 9.05': 'потрібен LAFPGA.BIN 9.05', 'waiting for the counters…': 'очікування лічильників…',
+    'needs LAFPGA.BIN 9.06': 'потрібен LAFPGA.BIN 9.06', 'waiting for the counters…': 'очікування лічильників…',
     'Start: the FPGA counts X and Y in the windows of the gate.': 'Старт: FPGA рахує X і Y у вікнах затвора.',
-    'The FPGA (LAFPGA.BIN 9.05) counts the edges of X and Y in a window of the gate: a short pulse on the gate opens it, the next one closes it (continuous: every pulse closes and opens). Every closed window is a row of the list.':
-      'FPGA (LAFPGA.BIN 9.05) рахує фронти X і Y у вікні затвора: короткий імпульс на затворі відкриває його, наступний закриває (безперервно: кожен імпульс закриває і відкриває). Кожне закрите вікно — рядок списку.',
+    'The FPGA (LAFPGA.BIN 9.06) counts the edges of X and Y in a window of the gate: a short pulse on the gate opens it, the next one closes it (continuous: every pulse closes and opens). Every closed window is a row of the list.':
+      'FPGA (LAFPGA.BIN 9.06) рахує фронти X і Y у вікні затвора: короткий імпульс на затворі відкриває його, наступний закриває (безперервно: кожен імпульс закриває і відкриває). Кожне закрите вікно — рядок списку.',
+    'Count': 'Лічба', 'edges': 'фронти', 'quadrature': 'квадратура', 'lines': 'ліній', 'steps x4': 'кроки x4',
+    'Quadrature: X = A, Y = B of an encoder. X counts the steps with their sign (4 per line), so a change of the direction in the window gives the net movement; Y counts the errors (A and B in one sample).':
+      'Квадратура: X = A, Y = B енкодера. X рахує кроки зі знаком (4 на лінію), тож зміна напрямку у вікні дає чисте переміщення; Y рахує помилки (A і B в одній вибірці).',
     'Gate': 'Затвор', 'start / stop': 'старт / стоп', 'continuous': 'безперервно', 'Filter': 'Фільтр',
     'open': 'відкрито', 'closed': 'закрито', 'windows': 'вікон', 'not in the list': 'не в списку', 'window': 'вікно', 'time': 'час',
     'Clear': 'Скинути', 'Start': 'Старт',

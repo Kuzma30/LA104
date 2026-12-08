@@ -152,7 +152,7 @@ namespace
     return m;
   }
   // 9.01, 9.02 channels on (register 0x16), 9.03 encoder counters (0x17)
-  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 905, LaVersionMax = 999 };
+  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 906, LaVersionMax = 999 };
   int gLaVersion = 0;                   // of the loaded image
   uint8_t gCapMask = 15;                // channels on in the capture shown
 
@@ -2701,6 +2701,7 @@ namespace
   bool gcCont = false;                  // every pulse of G closes and opens
   uint8_t gcEdge[2] = { 0, 0 };         // X, Y: 0 rising, 1 falling, 2 both
   uint8_t gcFlt = 3;                    // glitch filter, samples
+  bool gcQuad = false;                  // quadrature: X = A, Y = B; X signed steps, Y errors
   // the values: last window X, Y, samples, windows; running X, Y, samples
   // (bit 31: open)
   struct TGc { uint32_t x, y, t, n, xr, yr, tr; };
@@ -2742,15 +2743,15 @@ namespace
     Fpga::SetParam(0x12, b.thr); Fpga::SetParam(0x13, b.hys);
     Fpga::SetParam(0x17, 0);
     Fpga::SetParam(0x18, gcFlt);
-    Fpga::SetParam(0x19, gcEdge[0] | (gcEdge[1] << 2) | (gcCont ? 0x10 : 0));
+    Fpga::SetParam(0x19, gcEdge[0] | (gcEdge[1] << 2) | (gcCont ? 0x10 : 0) | (gcQuad ? 0x20 : 0));
     Fpga::SetParam(0x17, 0x80 | (gcFall ? 0x40 : 0) | (gcLane[2] << 4) | (gcLane[1] << 2) | gcLane[0]);
   }
 
-  // the settings: two columns
-  const int GcRows = 9;                 // X, Y, G, G edge, mode, X edges, Y edges, rate, filter
+  // the settings: two columns of 5
+  const int GcRows = 10;                // X, Y, G, G edge, mode | count, X edges, Y edges, rate, filter
   void GcDrawSettings(int sel)
   {
-    static const char* const label[GcRows] = { "X", "Y", "Gate", "Gate edge", "Mode", "X edges", "Y edges", "Sample rate", "Filter" };
+    static const char* const label[GcRows] = { "X", "Y", "Gate", "Gate edge", "Mode", "Count", "X edges", "Y edges", "Sample rate", "Filter" };
     static const char* const edges[3] = { "rising", "falling", "both" };
     Bar(0, 18, W, 18 + 5 * 15, clrBack);
     for (int r = 0; r < GcRows; r++)
@@ -2760,8 +2761,9 @@ namespace
       if (r < 3) { s[0] = "ABCD"[(int)gcLane[r]]; s[1] = 0; }
       else if (r == 3) strcpy(s, Lang::T(gcFall ? "falling" : "rising"));
       else if (r == 4) strcpy(s, Lang::T(gcCont ? "continuous" : "start / stop"));
-      else if (r < 7) strcpy(s, Lang::T(edges[gcEdge[r - 5]]));
-      else if (r == 7) PutSI(s, 72e6f / arrDiv[nRate], "S/s");
+      else if (r == 5) strcpy(s, Lang::T(gcQuad ? "quadrature" : "edges"));
+      else if (r < 8) strcpy(s, gcQuad ? "-" : Lang::T(edges[gcEdge[r - 6]]));
+      else if (r == 8) PutSI(s, 72e6f / arrDiv[nRate], "S/s");
       else { char* p = PutU(s, gcFlt); strcpy(p, " = "); PutSI(p + 3, (gcFlt + 1) * arrDiv[nRate] / 72e6f, "s"); }
       Text(x, y, clrDim, RGBTRANS, label[r]);
       int vx = x + 92, w = Lang::Width(s);
@@ -2771,13 +2773,19 @@ namespace
     }
   }
 
+  // a signed value (the steps of the quadrature)
+  char* PutI(char* p, int32_t v)
+  {
+    if (v < 0) { *p++ = '-'; v = -v; }
+    return PutU(p, (uint32_t)v);
+  }
   // a row of the list: number, X, Y, the time of the window
   void GcRowText(char* s, const TGcRow& r)
   {
     char* p = s;
     *p++ = '#'; p = PutU(p, r.n);
     while (p - s < 7) *p++ = ' ';
-    p = PutU(p, r.x);
+    p = gcQuad ? PutI(p, (int32_t)r.x) : PutU(p, r.x);
     while (p - s < 18) *p++ = ' ';
     p = PutU(p, r.y);
     while (p - s < 29) *p++ = ' ';
@@ -2787,7 +2795,7 @@ namespace
   void GcDrawList()
   {
     Bar(0, GcListY - 16, W, GcListY + GcLines * 15, clrBack);
-    Text(4, GcListY - 16, clrDim, RGBTRANS, "window      X          Y          time");
+    Text(4, GcListY - 16, clrDim, RGBTRANS, gcQuad ? "window  steps x4    errors     time" : "window      X          Y          time");
     int first = gcRows > GcLines ? gcRows - GcLines : 0;
     for (int i = first; i < gcRows; i++)
     {
@@ -2805,7 +2813,7 @@ namespace
     bool open = g.tr >> 31;
     p = s;
     strcpy(p, Lang::T(open ? "open:" : "closed:")); p += strlen(p);
-    strcpy(p, "  X "); p = PutU(p + 4, g.xr);
+    strcpy(p, "  X "); p = gcQuad ? PutI(p + 4, (int32_t)g.xr) : PutU(p + 4, g.xr);
     strcpy(p, "  Y "); p = PutU(p + 4, g.yr);
     strcpy(p, "  "); PutSI(p + 2, (g.tr & 0x7fffffff) * (float)arrDiv[nRate] / 72e6f, "s");
     Text(4, y, open ? clrOk : clrDim, RGBTRANS, s);
@@ -2825,11 +2833,13 @@ namespace
     if (ok)
     {
       TWriter w;
-      w.Str("window,x,y,samples,time_us\n");
+      w.Str(gcQuad ? "window,steps_x4,errors,samples,time_us\n" : "window,x,y,samples,time_us\n");
       for (int i = 0; i < gcRows && w.ok; i++)
       {
         const TGcRow& r = GcLog()[i];
-        w.U64(r.n); w.Put(','); w.U64(r.x); w.Put(','); w.U64(r.y); w.Put(','); w.U64(r.t); w.Put(',');
+        w.U64(r.n); w.Put(',');
+        if (gcQuad && (int32_t)r.x < 0) { w.Put('-'); w.U64((uint32_t)-(int32_t)r.x); } else w.U64(r.x);
+        w.Put(','); w.U64(r.y); w.Put(','); w.U64(r.t); w.Put(',');
         w.U64((uint64_t)r.t * arrDiv[nRate] / 72); w.Put('\n');
       }
       ok = Finish(w);
@@ -2844,7 +2854,7 @@ namespace
   {
     if (gLaVersion < LaVersionEnc)
     {
-      Status(clrWarn, "needs LAFPGA.BIN 9.05");
+      Status(clrWarn, "needs LAFPGA.BIN 9.06");
       return;
     }
     if (eRun != Idle) { eRun = Idle; }
@@ -2878,8 +2888,9 @@ namespace
         if (sel < 3) gcLane[sel] = (int8_t)((gcLane[sel] + d + 4) % 4);
         else if (sel == 3) gcFall = !gcFall;
         else if (sel == 4) gcCont = !gcCont;
-        else if (sel < 7) gcEdge[sel - 5] = (uint8_t)((gcEdge[sel - 5] + d + 3) % 3);
-        else if (sel == 7) nRate = max(1, min(Rates - 1, nRate - d));   // right: faster; not 72 MS/s (A, B)
+        else if (sel == 5) gcQuad = !gcQuad;
+        else if (sel < 8) gcEdge[sel - 6] = (uint8_t)((gcEdge[sel - 6] + d + 3) % 3);
+        else if (sel == 8) nRate = max(1, min(Rates - 1, nRate - d));   // right: faster; not 72 MS/s (A, B)
         else
         {
           static const uint8_t steps[] = { 0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255 };
@@ -3035,7 +3046,7 @@ int _main(void)
     RestoreImage();
     LCD::Clear(clrBack);
     Text(8, 90, clrTrig, RGBTRANS, "LAFPGA.BIN missing or not the logic");
-    Text(8, 106, clrTrig, RGBTRANS, "analyzer image (version 9.01 .. 9.05).");
+    Text(8, 106, clrTrig, RGBTRANS, "analyzer image (version 9.01 .. 9.06).");
     Text(8, 130, clrDim, RGBTRANS, "Copy it to the disk. Any key: exit");
     while (KEY::GetKey() == KEY::None);
     return 0;

@@ -191,6 +191,10 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
     ok(L.rows.length === 3 && L.missed === 2 && L.rows[1].n === 4 && L.rows[2].x === 50, 'gate list ' + JSON.stringify(L));
     const csv = LA.gcCsv(L, 1e6).split('\n');
     ok(csv[0] === 'window,x,y,samples,time_s' && csv[1] === '1,10,2,100,1.000000e-4', 'gate csv ' + csv[1]);
+    ok(LA.gcEdg({ ex: 0, ey: 0, cont: false, quad: true }) === 0x20, 'gate register 0x19 quadrature');
+    const Q = LA.gcList(true);
+    LA.gcAdd(Q, { n: 1, x: (-4096 >>> 0), y: 0, t: 10 });
+    ok(Q.rows[0].x === -4096 && LA.gcCsv(Q, 1e6).split('\n')[1].startsWith('1,-4096,0,'), 'gate quadrature: signed steps');
     const d = LA.gcDemo(Date.now() - 4000, 1e6);
     ok(d.x === 1024 && d.y === 256 && d.n >= 2 && (d.tr >>> 31) === 1, 'gate demo');
     // Dev.gcRead through a fake device: 32 bit pairs, a window closed between the reads

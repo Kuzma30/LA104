@@ -60,7 +60,7 @@ module tb_la;
     // swing_at it goes back and forth over 8 steps (crossing Z) until
     // enc_swing is cleared; zglitch: Z high for one sample far from Z
     integer encmode = 0, enc_div = 3, enc_dir = 1, enc_ppr = 37, enc_pos = 0, enc_cnt = 0, enc_glitch = 0;
-    integer enc_swing = 0, swing_on = 0, swing_at = 144, swing_n = 0, swings = 0, enc_zglitch = 0, enc_hold = 0;
+    integer enc_swing = 0, swing_on = 0, swing_at = 144, swing_n = 0, swings = 0, enc_zglitch = 0, enc_hold = 0, enc_noz = 0;
     always @(negedge MCI) begin
         if (encmode) begin
             enc_cnt = enc_cnt + 1;
@@ -79,7 +79,7 @@ module tb_la;
             lc = (enc_pos % 4 == 1) || (enc_pos % 4 == 2);
             ld = (enc_pos % 4 == 2) || (enc_pos % 4 == 3);
             if (enc_glitch) begin lc = ~lc; ld = ~ld; enc_glitch = 0; end
-            la = (enc_pos < 4);             // Z: high for the first 4 steps of a turn
+            la = (enc_pos < 4) && !enc_noz; // Z: high for the first 4 steps of a turn
             if (enc_zglitch) begin la = 1; enc_zglitch = 0; end
         end
         if (tog_c) begin lc = ~lc; tog_c = 0; end
@@ -399,10 +399,35 @@ module tb_la;
             $display("  start / stop pulses: X %0d Y %0d T %0d N +%0d, open %0d", x, y, t, n - n0, tr[31]);
             check("gate pulses: one window of 600 steps", n == n0 + 1 && t >= 1797 && t <= 1803 && !tr[31]);
             check("gate pulses: 150 edges of X and Y", x >= 149 && x <= 151 && y >= 149 && y <= 151 && xr == x);
+            // quadrature (9.06): start, on, back, on again, stop: the net steps
+            set_param(8'h19, 8'h20);                        // quadrature, toggle
+            enc_noz = 1;                                    // only the pulses by hand on G
+            #(20000);
+            wait (enc_pos == 1100); enc_zglitch = 1;        // start
+            wait (enc_pos == 1300); enc_dir = -1;
+            wait (enc_pos == 1200); enc_dir = 1;
+            wait (enc_pos == 1500); enc_zglitch = 1;        // stop
+            #(20000);
+            read_reg(8'h60, l); read_reg(8'h61, h); x = { h, l };
+            read_reg(8'h62, l); read_reg(8'h63, h); y = { h, l };
+            $display("  quadrature, back and forth: X %0d Y %0d", $signed(x), y);
+            check("gate quad: net +400 steps, no errors", $signed(x) >= 399 && $signed(x) <= 401 && y == 0);
+            // backwards: start at 2000, down to 1700, stop
+            wait (enc_pos == 2000); enc_dir = -1; enc_zglitch = 1;
+            wait (enc_pos == 1800); enc_dir = 1;
+            wait (enc_pos == 1850); enc_dir = -1;
+            wait (enc_pos == 1700); enc_zglitch = 1;
+            #(20000);
+            enc_dir = 1;
+            read_reg(8'h60, l); read_reg(8'h61, h); x = { h, l };
+            $display("  quadrature, backwards: X %0d", $signed(x));
+            check("gate quad: net -300 steps", $signed(x) >= -301 && $signed(x) <= -299);
+            set_param(8'h19, 8'h00);
+            enc_noz = 0;
             // the filter (2 samples): a 1-sample pulse on G does not open
             set_param(8'h18, 8'h02);
             #(20000);
-            wait (enc_pos == 3000); enc_zglitch = 1;
+            wait (enc_pos == 3200); enc_zglitch = 1;
             #(3000);
             read_reg(8'h6C, l); read_reg(8'h6D, h); tr = { h, l };
             $display("  filter 2: a glitch on G, open %0d", tr[31]);
@@ -416,7 +441,7 @@ module tb_la;
             check("gate counters off: cleared", l == 0);
             read_reg(8'h52, l);
             H_L = 0; #GPIO; bus_read(w);
-            check("version 905, ID 1A01", w[15:6] == 905 && l == 16'h1A01);
+            check("version 906, ID 1A01", w[15:6] == 906 && l == 16'h1A01);
         end
         encmode = 0; quiet = 0;
         set_param(8'h16, 8'h0F); vmask = 4'hF;

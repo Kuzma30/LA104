@@ -3,7 +3,7 @@
 // the generator (runs uploaded, played by DMA on Wave Out).
 
 const Dev = {
-  ver: '20261208c',
+  ver: '20261208d',
   link: null,
   version: 0,              // LAFPGA.BIN in the FPGA: 901 / 902
   calText: '',
@@ -84,7 +84,7 @@ const Dev = {
     return cap;
   },
 
-  // ------------------------------------------------------------ gated counters (LAFPGA 9.05)
+  // ------------------------------------------------------------ gated counters (LAFPGA 9.06)
   // the sample rate and the thresholds as a capture, then registers 0x17..0x19
   async gcStart(s, g) {
     const l = this.link, plan = LA.plan(s, this.version);

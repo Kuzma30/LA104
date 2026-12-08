@@ -57,7 +57,7 @@ Needs the STM32F103VE (512 KB flash, 64 KB RAM) of the DS203 HW 2.6x / 2.7x:
 code at 0x08068000 (58 KB, then 6 KB for the compiled translation), the
 capture (16 KB) in the RAM at 0x2000C000.
 
-## Gated counters (item `Enc`, LAFPGA.BIN 9.05)
+## Gated counters (item `Enc`, LAFPGA.BIN 9.06)
 
 Two pulse counters X and Y and a gate G in the FPGA
 (`fpga_ds203/la/GateCnt.v`), counted at the sample rate without the
@@ -70,9 +70,14 @@ and its number are latched. F3 / F4 on `Enc` opens the page:
 
 - settings in two columns (Up / Down: the setting, Left / Right: change):
   the lanes of X, Y and G (any of A, B with their thresholds, C, D), the
-  edge of G that is the pulse, the mode, the edges of X and of Y, the
-  sample rate, the glitch filter (a change counts when it stayed for that
-  many samples + 1)
+  edge of G that is the pulse, the mode, the count (`edges` or
+  `quadrature`), the edges of X and of Y, the sample rate, the glitch
+  filter (a change counts when it stayed for that many samples + 1)
+- `quadrature` (9.06): X = A, Y = B of an encoder; X counts the steps
+  with their sign (+ A leads B, 4 per line), so a shaft that changes its
+  direction between the start and the stop pulse gives the net movement
+  (edges count every edge whatever the direction); Y counts the errors
+  (A and B changed in one sample: more filter or a faster rate)
 - the list: one row per closed window, the newest at the bottom
   (number, X, Y, time); up to 1024 rows in the memory of the decoded
   frames (decoded again at the exit)
@@ -82,11 +87,12 @@ and its number are latched. F3 / F4 on `Enc` opens the page:
 - F1 clears, F3 saves the list as GATEnnn.CSV (window, x, y, samples,
   time_us), F2 back
 
-For the lines per turn of an encoder: X = A, Y = B, G = Z, continuous: X
-per window is the lines per turn (Z rising, rotation in one direction).
-Turned by hand, back and forth, the list shows how the counts change.
+For the lines per turn of an encoder: X = A, Y = B, G = Z, `quadrature`,
+`continuous`: X / 4 per window is the lines per turn, also turned by hand
+back and forth (the net movement; a whole turn back gives a negative
+value).
 
-Without 9.05 (or for a picture of the signals): a capture with only the
+Without 9.06 (or for a picture of the signals): a capture with only the
 lanes of A and Z on takes 2 words per line and 2 per turn, so 4095 words
 hold a turn of about 2000 lines; the decoder Encoder shows the steps per
 turn. The oscilloscope (miniosc, Decode Encoder) counts A = C, B = D on

@@ -12,7 +12,8 @@
    register 0x16: channels on (bit 0 C, 1 D, 2 A, 3 B; 0xF after loading)
    registers 0x17 / 0x18 / 0x19: two gated pulse counters (GateCnt.v), lanes
    and on / glitch filter / edges and mode; Select 0x60..0x6D their values
- Version in the status word: 905 ("9.05"; 904, 903 encoder counters
+ Version in the status word: 906 ("9.06", the mode quadrature; 905 without
+ it, 904, 903 encoder counters
  instead, 902 without counters, 901 without register 0x16).
 *******************************************************************************/
 module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
@@ -63,7 +64,7 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   reg       [ 3:0]LaMask;
   reg       [15:0]ArmTime;
   reg       [ 7:0]GcCfg, GcFlt, GcEdg;
-  wire      [ 9:0]Version = 10'd905;
+  wire      [ 9:0]Version = 10'd906;
 
   initial begin
     AThr = 128; AHys = 8; BThr = 128; BHys = 8; ArmTime = 0; LaMask = 4'hF; GcCfg = 0; GcFlt = 0; GcEdg = 0;

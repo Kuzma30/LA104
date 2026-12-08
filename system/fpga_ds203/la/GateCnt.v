@@ -1,6 +1,13 @@
 /*******************************************************************************
- LA104 logic analyzer image (9.05): two gated pulse counters, counted in the
+ LA104 logic analyzer image (9.06): two gated pulse counters, counted in the
  FPGA at the sample rate (MCI), independent of the capture.
+
+ 9.06: the mode "quadrature" (register 0x19 bit 5): X and Y are the
+ signals A and B of an encoder; X counts the quadrature steps with their
+ sign (+1 A leads B, -1 B leads A, 4 per line), so a shaft that changes
+ its direction in the window gives the net movement between the opening
+ and the closing pulse; Y counts the quadrature errors (A and B changed
+ in one sample). 9.05 counted the edges of X and Y whatever the direction.
 
  A gate lane G opens and closes a window: a short pulse on G opens it, the
  next pulse closes it (toggle); in the mode "continuous" every pulse closes
@@ -27,6 +34,8 @@
    bits 1..0  the edges of X: 0 rising, 1 falling, 2 / 3 both
    bits 3..2  the edges of Y
    bit 4      continuous: every pulse of G closes and opens a window
+   bit 5      quadrature: X = A, Y = B of an encoder; X the signed steps
+              (x4, two's complement), Y the errors; bits 3..0 not used
  Results (Select low / high word):
    0x60 X   edges of X in the last closed window
    0x62 Y   edges of Y in the last closed window
@@ -93,9 +102,13 @@ module GateCnt ( Mclk, Lv, Cfg, Flt, Edg, X, Y, T, N, XR, YR, TR );
       endcase
     end
   endfunction
-  reg     EX, EY, EG;
-  initial begin EX = 0; EY = 0; EG = 0; end
-  wire    Cont = E[4];
+  reg     EX, EY, EG, DX;
+  initial begin EX = 0; EY = 0; EG = 0; DX = 0; end
+  wire    Cont = E[4], Quad = E[5];
+  // the increment of X: 0, +1 or -1 (DX: a step down in quadrature)
+  wire    [31:0]IncX = DX ? 32'hFFFFFFFF : { 31'd0, EX };
+  wire    [31:0]IncY = { 31'd0, EY };
+  wire    XChg = X0 ^ X1, YChg = Y0 ^ Y1;
 
   always @( posedge Mclk ) begin
     C <= Cfg;
@@ -109,26 +122,35 @@ module GateCnt ( Mclk, Lv, Cfg, Flt, Edg, X, Y, T, N, XR, YR, TR );
     if ( IY == Y0 ) NY <= 0; else if ( NY >= F ) begin Y0 <= IY; NY <= 0; end else NY <= NY + 8'd1;
     if ( IG == G0 ) NG <= 0; else if ( NG >= F ) begin G0 <= IG; NG <= 0; end else NG <= NG + 8'd1;
     X1 <= X0; Y1 <= Y0; G1 <= G0;
-    EX <= Edge( X0, X1, E[1:0] );
-    EY <= Edge( Y0, Y1, E[3:2] );
+    if ( Quad ) begin
+      // a step: one of A, B changed; up when the new A differs from the
+      // old B (A leads B: AB 00 10 11 01); an error: both in one sample
+      EX <= XChg ^ YChg;
+      DX <= ( XChg ^ YChg ) && !( X0 ^ Y1 );
+      EY <= XChg && YChg;
+    end else begin
+      EX <= Edge( X0, X1, E[1:0] );
+      DX <= 0;
+      EY <= Edge( Y0, Y1, E[3:2] );
+    end
     EG <= Edge( G0, G1, { 1'b0, C[6] } );
     if ( !On ) begin
       X <= 0; Y <= 0; T <= 0; N <= 0; XR <= 0; YR <= 0; TC <= 0; Open <= 0;
     end else if ( EG && Open ) begin
       // close: the edges of this sample still count; continuous: open again
-      X <= XR + EX; Y <= YR + EY; T <= TC + 1;
+      X <= XR + IncX; Y <= YR + IncY; T <= TC + 1;
       N <= N + 1;
       Open <= Cont;
-      XR <= Cont ? 32'd0 : XR + EX;
-      YR <= Cont ? 32'd0 : YR + EY;
+      XR <= Cont ? 32'd0 : XR + IncX;
+      YR <= Cont ? 32'd0 : YR + IncY;
       TC <= Cont ? 31'd0 : TC + 1;
     end else if ( EG ) begin
       // open: from the next sample
       Open <= 1;
       XR <= 0; YR <= 0; TC <= 0;
     end else if ( Open ) begin
-      XR <= XR + EX;
-      YR <= YR + EY;
+      XR <= XR + IncX;
+      YR <= YR + IncY;
       if ( !TC[30] ) TC <= TC + 1;
     end
   end

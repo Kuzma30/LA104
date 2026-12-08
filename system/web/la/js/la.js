@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261208c',
+  ver: '20261208d',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -204,43 +204,51 @@ const LA = {
 
 
   // ------------------------------------------------------------ gated counters
-  // LAFPGA.BIN 9.05 (fpga_ds203/la/GateCnt.v): two pulse counters X, Y and a
+  // LAFPGA.BIN 9.06 (fpga_ds203/la/GateCnt.v): two pulse counters X, Y and a
   // gate G, counted in the FPGA at the sample rate. A short pulse on G opens
   // a window, the next one closes it (continuous: every pulse closes and
   // opens one); at the close the edges of X and Y, the samples and the
   // number of the window are latched. Register 0x17: lanes of X, Y, G (0 A,
   // 1 B, 2 C, 3 D), bit 6 G falling, bit 7 on; 0x18 glitch filter
   // (samples); 0x19 edges of X (bits 1..0: 0 rising, 1 falling, 2 both), of
-  // Y (bits 3..2), bit 4 continuous. Select 0x60 X, 0x62 Y, 0x64 samples,
+  // Y (bits 3..2), bit 4 continuous, bit 5 quadrature (X = A, Y = B: X the
+  // signed steps x4, the net movement also when the direction changes; Y
+  // the errors). Select 0x60 X, 0x62 Y, 0x64 samples,
   // 0x66 windows, 0x68 / 0x6A X, Y now, 0x6C bit 31 open, samples now.
-  GcVersion: 905,
+  GcVersion: 906,
   gcCfg(g) { return 0x80 | (g.gFall ? 0x40 : 0) | ((g.g & 3) << 4) | ((g.y & 3) << 2) | (g.x & 3); },
-  gcEdg(g) { return (g.ex & 3) | ((g.ey & 3) << 2) | (g.cont ? 0x10 : 0); },
+  gcEdg(g) { return (g.ex & 3) | ((g.ey & 3) << 2) | (g.cont ? 0x10 : 0) | (g.quad ? 0x20 : 0); },
   gcSel: { x: 0x60, y: 0x62, t: 0x64, n: 0x66, xr: 0x68, yr: 0x6a, tr: 0x6c },
   gcFilters: [0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255],
   // the list: a new row when the number of windows changed; windows closed
   // between two readings are counted as missed (only the last one is known)
-  gcList() { return { rows: [], lastN: 0, missed: 0 }; },
+  gcList(quad = false) { return { rows: [], lastN: 0, missed: 0, quad }; },
   gcAdd(L, v, max = 100000) {
     if (v.n === L.lastN) return false;
     if (v.n < L.lastN) { L.lastN = v.n; return false; }
     if (v.n > L.lastN + 1) L.missed += v.n - L.lastN - 1;
     L.lastN = v.n;
-    if (L.rows.length < max) L.rows.push({ n: v.n, x: v.x, y: v.y, t: v.t });
+    if (L.rows.length < max) L.rows.push({ n: v.n, x: L.quad ? v.x | 0 : v.x, y: v.y, t: v.t });
     return true;
   },
   gcCsv(L, rate) {
-    let out = 'window,x,y,samples,time_s\n';
+    let out = L.quad ? 'window,steps_x4,errors,samples,time_s\n' : 'window,x,y,samples,time_s\n';
     for (const r of L.rows) out += r.n + ',' + r.x + ',' + r.y + ',' + r.t + ',' + (r.t / rate).toExponential(6) + '\n';
     return out;
   },
   // demo: X 1024 pulses, Y 256 per turn, a turn by hand in 1 .. 2 s, the
   // gate the index (continuous)
-  gcDemo(t0, rate) {
+  gcDemo(t0, rate, quad) {
     const el = (Date.now() - t0) / 1000;
     const turns = el / 1.5 + 0.1 * Math.sin(el * 2.1);
     const k = Math.floor(turns), f = turns - k;
     const tt = Math.round(rate * (1.5 + 0.3 * Math.sin(k)));
+    // quadrature: an encoder of 1024 lines turned by hand, back now and then
+    // (the net steps of the window; 4096 for a whole turn forward)
+    if (quad) {
+      const back = k % 3 === 2 ? -1 : 1;
+      return { x: (back * 4096) >>> 0, y: 0, t: tt, n: k, xr: (Math.round(back * 4096 * f)) >>> 0, yr: 0, tr: (0x80000000 | Math.round(f * tt)) >>> 0 };
+    }
     return { x: 1024, y: 256, t: tt, n: k, xr: Math.round(1024 * f), yr: Math.round(256 * f), tr: (0x80000000 | Math.round(f * tt)) >>> 0 };
   },
 

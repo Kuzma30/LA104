@@ -155,7 +155,7 @@ CH_C and CH_D are digital.
 
 Version 268 in the status word ("2.68").
 
-## Logic analyzer image: gated counters (LAFPGA 9.05, `la/GateCnt.v`)
+## Logic analyzer image: gated counters (LAFPGA 9.06, `la/GateCnt.v`)
 
 The run length image of the logic analyzer (`la/`, `ice65/build_la.sh`,
 `tb/run_la.sh`) has two pulse counters X, Y and a gate G, counted at the
@@ -164,7 +164,7 @@ counted too):
 
 | what | how |
 |------|-----|
-| control | register `0x17`: bits 1..0 lane of X, 3..2 Y, 5..4 G (0 A, 1 B, 2 C, 3 D), bit 6 the falling edge of G is the pulse, bit 7 on (0: all 0, window closed); `0x18`: glitch filter, a change counts after Flt + 1 equal samples; `0x19`: bits 1..0 edges of X, 3..2 of Y (0 rising, 1 falling, 2 both), bit 4 continuous |
+| control | register `0x17`: bits 1..0 lane of X, 3..2 Y, 5..4 G (0 A, 1 B, 2 C, 3 D), bit 6 the falling edge of G is the pulse, bit 7 on (0: all 0, window closed); `0x18`: glitch filter, a change counts after Flt + 1 equal samples; `0x19`: bits 1..0 edges of X, 3..2 of Y (0 rising, 1 falling, 2 both), bit 4 continuous, bit 5 quadrature (X = A, Y = B: X the signed steps, two's complement, Y the errors) |
 | window | a pulse of G opens it, the next one closes it; continuous: every pulse closes and opens |
 | results | Select `0x60`/`0x61` X of the last closed window, `0x62`/`0x63` Y, `0x64`/`0x65` its samples, `0x66`/`0x67` windows closed, `0x68`/`0x69` X now, `0x6A`/`0x6B` Y now, `0x6C`/`0x6D` bit 31 open, the samples so far |
 
@@ -172,15 +172,19 @@ counted too):
 the number before and after). The counting starts 4 samples after a change
 of the configuration. 9.03 / 9.04 had encoder counters at these registers
 (edges between Z, then the position at the index); not reliable for an
-encoder turned by hand, replaced. Version 905 in the status word ("9.05").
+encoder turned by hand, replaced. 9.06 adds the mode quadrature (9.05
+counted every edge whatever the direction: wrong when the shaft turned
+back in the window). Version 906 in the status word ("9.06"); 9.05 and
+9.06 by nextpnr 45..47 MHz (seed 3; seeds 1, 2, 4, 5: 41..46 MHz), as 9.03.
 The analyzer uses the trigger logic of 2.67 (`la/SignalLa.v`, a copy:
-2.68 changed the ports of `scope/Signal.v`). 2335 of 3520 logic cells; the
-estimate of MCI is 47.3 MHz (9.01: 48 MHz, runs at 72 MHz), the longest
+2.68 changed the ports of `scope/Signal.v`). 2337 of 3520 logic cells; the
+estimate of MCI is 45.6 MHz (9.01: 48 MHz, runs at 72 MHz), the longest
 path is in the capture (AddrCtrlLa), not the counters. `tb/run_la.sh`: an
 encoder of 37 lines on C / D with Z on CH_A: continuous 37 / 37 edges and
 444 samples per window, toggle with both edges 74 / 74 and a window every
 second turn, short start and stop pulses 600 steps apart (1800 samples,
-150 edges), a 1 sample pulse filtered, clear, version.
+150 edges), quadrature: forward, back, forward between the pulses +400,
+backwards -300, no errors; a 1 sample pulse filtered, clear, version.
 
 ## Tests (`tb/run.sh`)
 
