@@ -181,35 +181,31 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
     Dev.link = null;
   }
 
-  // ---- encoder counters (LAFPGA 9.04): index positions
+  // ---- gated counters (LAFPGA 9.05)
   {
-    ok(LA.encCfg({ a: 2, b: 3, z: 0, zFall: false }) === (0x80 | 0 | (3 << 2) | 2), 'encoder register');
-    const r = LA.encInterpret({ ra: -20000, rb: -10000, rq: -10000, rt: 600000, nz: 5, ne: 0, cq: -20003 }, 24e6);
-    ok(r.turns && r.ppr === 2500 && r.whole && r.dir === -1 && Math.abs(r.rpm - 2400) < 1e-6 && r.std && r.from === -3, 'encoder: 2500 lines, B leads A, 2400 rpm');
-    ok(!LA.encInterpret({ ra: 3998, rb: 0, rq: 3998, rt: 1e6, nz: 3, ne: 0, cq: 0 }, 24e6).whole, 'encoder: x4 not /4');
-    ok(!LA.encInterpret({ ra: 5, rb: 0, rq: 5, rt: 1e3, nz: 3, ne: 0, cq: 0 }, 24e6).turns, 'encoder: < 2 lines is no turn');
-    // by hand: the same index again (NZ unchanged), a turn, a turn back
-    const H = LA.encHist();
-    const seq = [{ nz: 1, rq: 0 }, { nz: 2, rq: 4096 }, { nz: 2, rq: 4096 }, { nz: 3, rq: 4096 }, { nz: 4, rq: -4096 }, { nz: 5, rq: 4100 }];
-    for (const x of seq) LA.encAdd(H, Object.assign({ ra: 0, rb: 0, rt: 1, ne: 0, cq: 0 }, x));
-    const m = LA.encMode(H);
-    ok(H.turns === 4 && m.ppr === 1024 && m.n === 3 && H.min === 1024 && H.max === 1025 && H.same === 1 && H.last === 1025,
-       'encoder: turns by hand ' + JSON.stringify(H));
-    const d1 = LA.encDemo(Date.now() - 5000, 24e6);
-    ok(d1.rq === 4096 && d1.nz >= 1, 'encoder demo');
-    // Dev.encRead through a fake device: 32 bit pairs, a Z edge between the reads
-    const regs = { 0x60: 2048, 0x62: (-6144 >>> 0), 0x64: 8192, 0x66: 1234567, 0x68: 7, 0x6a: 0, 0x6c: (-5 >>> 0) };
+    ok(LA.gcCfg({ x: 2, y: 3, g: 0, gFall: false }) === (0x80 | (3 << 2) | 2), 'gate register 0x17');
+    ok(LA.gcEdg({ ex: 2, ey: 1, cont: true }) === (2 | (1 << 2) | 0x10), 'gate register 0x19');
+    const L = LA.gcList();
+    const seq = [{ n: 0 }, { n: 1, x: 10 }, { n: 1, x: 10 }, { n: 4, x: 40 }, { n: 5, x: 50 }];
+    for (const v of seq) LA.gcAdd(L, Object.assign({ x: 0, y: 2, t: 100 }, v));
+    ok(L.rows.length === 3 && L.missed === 2 && L.rows[1].n === 4 && L.rows[2].x === 50, 'gate list ' + JSON.stringify(L));
+    const csv = LA.gcCsv(L, 1e6).split('\n');
+    ok(csv[0] === 'window,x,y,samples,time_s' && csv[1] === '1,10,2,100,1.000000e-4', 'gate csv ' + csv[1]);
+    const d = LA.gcDemo(Date.now() - 4000, 1e6);
+    ok(d.x === 1024 && d.y === 256 && d.n >= 2 && (d.tr >>> 31) === 1, 'gate demo');
+    // Dev.gcRead through a fake device: 32 bit pairs, a window closed between the reads
+    const regs = { 0x60: 2048, 0x62: 70000, 0x64: 8192, 0x66: 7, 0x68: 3, 0x6a: 0, 0x6c: (0x80001234 >>> 0) };
     let reads = 0;
     Dev.link = { async ret(cmd) {
       const m = /LA::Ptr\((\d+)\)/.exec(cmd);
       if (!m) return 0;
       const k = +m[1], base = k & ~1;
-      if (++reads === 3) regs[0x68] = 8;          // a turn ends during the first pass
+      if (++reads === 3) regs[0x66] = 8;          // a window closes during the first pass
       const v = regs[base] >>> 0;
       return k & 1 ? v >>> 16 : v & 0xffff;
     } };
-    const v = await Dev.encRead();
-    ok(v && v.ra === 2048 && v.rb === -6144 && v.rq === 8192 && v.rt === 1234567 && v.nz === 8 && v.cq === -5, 'encoder read ' + JSON.stringify(v));
+    const v = await Dev.gcRead();
+    ok(v && v.x === 2048 && v.y === 70000 && v.t === 8192 && v.n === 8 && v.xr === 3 && v.tr === 0x80001234, 'gate read ' + JSON.stringify(v));
     Dev.link = null;
   }
 

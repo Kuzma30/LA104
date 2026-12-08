@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261208b',
+  ver: '20261208c',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -246,23 +246,13 @@ const I18n = {
     'with every capture': 'з кожним захопленням',
     'words': 'слів',
     'Gen.': 'Генер.',
-    'Enc.': 'Енкод.', 'Encoder': 'Енкодер', 'Encoder A': 'Енкодер A', 'Encoder B': 'Енкодер B', 'Index Z': 'Індекс Z',
-    'needs LAFPGA.BIN 9.04': 'потрібен LAFPGA.BIN 9.04', 'waiting for the counters…': 'очікування лічильників…',
-    'Start: the FPGA counts the quadrature position between the indexes.': 'Старт: FPGA рахує квадратурне положення між індексами.',
-    '1 index: turn on (a full turn)': '1 індекс: крутіть далі (повний оберт)', 'no Z yet: turn the shaft': 'Z ще немає: крутіть вал',
-    'Lines per turn': 'Ліній на оберт', '(not a usual number)': '(незвичне число)', 'x4 not divisible by 4': 'x4 не ділиться на 4',
-    'Turns': 'Обертів', 'the same in a row': 'однакових поспіль', 'most often': 'найчастіше',
-    'Direction': 'Напрямок', 'A leads B': 'A випереджає B', 'B leads A': 'B випереджає A',
-    'Turn': 'Оберт', 'rpm': 'об/хв', 'From the index x4': 'Від індексу x4', 'Position x4 now': 'Положення x4 зараз',
-    'indexes': 'індексів', 'A/B errors': 'помилок A/B', 'Filter': 'Фільтр',
-    'quadrature errors: noise (more filter) or a too slow sample rate': 'помилки квадратури: завади (більший фільтр) або замала частота вибірок',
-    'a step was lost at the index: more filter or a faster rate': 'на індексі втрачено крок: більший фільтр або більша частота',
-    'turn on: a second turn with the same count confirms it': 'крутіть далі: другий оберт з тим самим числом підтвердить',
-    'lines per turn': 'ліній на оберт',
-    'The FPGA (LAFPGA.BIN 9.04) counts the quadrature position at the sample rate and takes it at the index Z: two different index positions are one turn. Also by hand: back and forth over Z or a bouncing Z is no new turn.':
-      'FPGA (LAFPGA.BIN 9.04) рахує квадратурне положення на частоті вибірок і запам\'ятовує його на індексі Z: два різні положення індексу — один оберт. Також рукою: туди-назад через Z або брязкіт Z — не новий оберт.',
-    'Filter: a change of A, B or Z counts when it stays that long (contacts, noise of a slow edge). Shorter than a quarter of a line at the highest speed.':
-      'Фільтр: зміна A, B або Z рахується, якщо тримається стільки часу (контакти, завади повільного фронту). Коротше за чверть лінії на найбільшій швидкості.',
+    'Enc.': 'Лічильн.', 'Encoder': 'Енкодер', 'Encoder A': 'Енкодер A', 'Encoder B': 'Енкодер B', 'Index Z': 'Індекс Z',
+    'needs LAFPGA.BIN 9.05': 'потрібен LAFPGA.BIN 9.05', 'waiting for the counters…': 'очікування лічильників…',
+    'Start: the FPGA counts X and Y in the windows of the gate.': 'Старт: FPGA рахує X і Y у вікнах затвора.',
+    'The FPGA (LAFPGA.BIN 9.05) counts the edges of X and Y in a window of the gate: a short pulse on the gate opens it, the next one closes it (continuous: every pulse closes and opens). Every closed window is a row of the list.':
+      'FPGA (LAFPGA.BIN 9.05) рахує фронти X і Y у вікні затвора: короткий імпульс на затворі відкриває його, наступний закриває (безперервно: кожен імпульс закриває і відкриває). Кожне закрите вікно — рядок списку.',
+    'Gate': 'Затвор', 'start / stop': 'старт / стоп', 'continuous': 'безперервно', 'Filter': 'Фільтр',
+    'open': 'відкрито', 'closed': 'закрито', 'windows': 'вікон', 'not in the list': 'не в списку', 'window': 'вікно', 'time': 'час',
     'Clear': 'Скинути', 'Start': 'Старт',
     'Trig.': 'Синхр.',
   },

@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261208b',
+  ver: '20261208c',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -203,67 +203,45 @@ const LA = {
   },
 
 
-  // ------------------------------------------------------------ encoder counters
-  // LAFPGA.BIN 9.04 (fpga_ds203/la/EncCnt.v): the quadrature position of the
-  // encoder, counted in the FPGA at the sample rate, latched at the index
-  // (the chosen edge of Z turning up, the other edge turning down: the same
-  // place of the shaft). Two different index positions are one revolution:
-  // also turned by hand (back and forth over Z, a bouncing Z: no new turn).
-  // Register 0x17: lanes of A, B, Z (0 A, 1 B, 2 C, 3 D), bit 6 Z falling,
-  // bit 7 on; register 0x18: glitch filter (samples). Select 0x60.. RA the
-  // position at the last index, RB at the index before, RQ = RA - RB, RT
-  // samples between them, NZ indexes, NE A/B errors, CQ the position now.
-  EncVersion: 904,
-  encCfg(e) { return 0x80 | (e.zFall ? 0x40 : 0) | ((e.z & 3) << 4) | ((e.b & 3) << 2) | (e.a & 3); },
-  encSel: { ra: 0x60, rb: 0x62, rq: 0x64, rt: 0x66, nz: 0x68, ne: 0x6a, cq: 0x6c },
-  encFilters: [0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255],
-  stdPpr: [1, 2, 4, 5, 8, 10, 12, 16, 20, 24, 25, 30, 32, 36, 40, 48, 50, 60, 64, 72, 80, 90, 96, 100, 120, 125, 128,
-    150, 180, 200, 240, 250, 256, 300, 320, 360, 400, 480, 500, 512, 600, 625, 720, 800, 900, 1000, 1024, 1200, 1250,
-    1500, 1800, 2000, 2048, 2400, 2500, 3000, 3600, 4000, 4096, 5000, 6000, 8192, 10000],
-  // the values of the counters -> the last revolution
-  encInterpret(v, rate) {
-    const x4 = Math.abs(v.rq | 0);
-    const r = { turns: v.nz >= 2 && x4 >= 8, x4, dir: Math.sign(v.rq | 0), ppr: Math.round(x4 / 4) };
-    r.whole = x4 % 4 === 0;
-    r.from = v.nz ? (v.cq | 0) - (v.ra | 0) : v.cq | 0;           // x4 steps from the index
-    if (!r.turns) return r;
-    r.deg = r.from * 360 / x4;
-    r.turnS = v.rt / rate;
-    r.rpm = r.turnS > 0 ? 60 / r.turnS : 0;
-    r.sps = x4 ? v.rt / x4 : 0;              // samples per x4 step
-    r.std = this.stdPpr.indexOf(r.ppr) >= 0;
-    return r;
-  },
-  // the revolutions seen: a new value of NZ with one revolution (>= 2 lines)
-  encAdd(H, v) {
-    if (v.nz === H.lastNz) return false;
-    H.lastNz = v.nz;
-    const x4 = Math.abs(v.rq | 0);
-    if (v.nz < 2 || x4 < 8) return false;
-    const ppr = Math.round(x4 / 4);
-    H.same = H.turns && ppr === H.last ? H.same + 1 : 1;
-    H.min = H.turns ? Math.min(H.min, ppr) : ppr;
-    H.max = H.turns ? Math.max(H.max, ppr) : ppr;
-    H.count[ppr] = (H.count[ppr] || 0) + 1;
-    H.last = ppr;
-    H.turns++;
+  // ------------------------------------------------------------ gated counters
+  // LAFPGA.BIN 9.05 (fpga_ds203/la/GateCnt.v): two pulse counters X, Y and a
+  // gate G, counted in the FPGA at the sample rate. A short pulse on G opens
+  // a window, the next one closes it (continuous: every pulse closes and
+  // opens one); at the close the edges of X and Y, the samples and the
+  // number of the window are latched. Register 0x17: lanes of X, Y, G (0 A,
+  // 1 B, 2 C, 3 D), bit 6 G falling, bit 7 on; 0x18 glitch filter
+  // (samples); 0x19 edges of X (bits 1..0: 0 rising, 1 falling, 2 both), of
+  // Y (bits 3..2), bit 4 continuous. Select 0x60 X, 0x62 Y, 0x64 samples,
+  // 0x66 windows, 0x68 / 0x6A X, Y now, 0x6C bit 31 open, samples now.
+  GcVersion: 905,
+  gcCfg(g) { return 0x80 | (g.gFall ? 0x40 : 0) | ((g.g & 3) << 4) | ((g.y & 3) << 2) | (g.x & 3); },
+  gcEdg(g) { return (g.ex & 3) | ((g.ey & 3) << 2) | (g.cont ? 0x10 : 0); },
+  gcSel: { x: 0x60, y: 0x62, t: 0x64, n: 0x66, xr: 0x68, yr: 0x6a, tr: 0x6c },
+  gcFilters: [0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255],
+  // the list: a new row when the number of windows changed; windows closed
+  // between two readings are counted as missed (only the last one is known)
+  gcList() { return { rows: [], lastN: 0, missed: 0 }; },
+  gcAdd(L, v, max = 100000) {
+    if (v.n === L.lastN) return false;
+    if (v.n < L.lastN) { L.lastN = v.n; return false; }
+    if (v.n > L.lastN + 1) L.missed += v.n - L.lastN - 1;
+    L.lastN = v.n;
+    if (L.rows.length < max) L.rows.push({ n: v.n, x: v.x, y: v.y, t: v.t });
     return true;
   },
-  encHist() { return { turns: 0, same: 0, min: 0, max: 0, last: 0, lastNz: 0, count: {} }; },
-  // the count seen most often
-  encMode(H) {
-    let best = 0, n = 0;
-    for (const k in H.count) if (H.count[k] > n) { n = H.count[k]; best = +k; }
-    return { ppr: best, n };
+  gcCsv(L, rate) {
+    let out = 'window,x,y,samples,time_s\n';
+    for (const r of L.rows) out += r.n + ',' + r.x + ',' + r.y + ',' + r.t + ',' + (r.t / rate).toExponential(6) + '\n';
+    return out;
   },
-  // demo: an encoder of 1024 lines turned by hand: on, back a little, on
-  encDemo(t0, rate) {
-    const el = (Date.now() - t0) / 1000, ppr = 1024, x4 = 4 * ppr;
-    // the angle in turns: 0.7 turn/s with a swing of 0.15 turn back every 2 s
-    const turns = 0.7 * el - 0.15 * Math.max(0, Math.sin(el * Math.PI)) ;
-    const pos = Math.round(turns * x4);
-    const k = Math.floor(pos / x4);
-    return { ra: k * x4, rb: (k - 1) * x4, rq: x4, rt: Math.round(rate / 0.7), nz: k + 1, ne: 0, cq: pos };
+  // demo: X 1024 pulses, Y 256 per turn, a turn by hand in 1 .. 2 s, the
+  // gate the index (continuous)
+  gcDemo(t0, rate) {
+    const el = (Date.now() - t0) / 1000;
+    const turns = el / 1.5 + 0.1 * Math.sin(el * 2.1);
+    const k = Math.floor(turns), f = turns - k;
+    const tt = Math.round(rate * (1.5 + 0.3 * Math.sin(k)));
+    return { x: 1024, y: 256, t: tt, n: k, xr: Math.round(1024 * f), yr: Math.round(256 * f), tr: (0x80000000 | Math.round(f * tt)) >>> 0 };
   },
 
   // ------------------------------------------------------------ demo

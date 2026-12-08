@@ -3,7 +3,7 @@
 // the generator (runs uploaded, played by DMA on Wave Out).
 
 const Dev = {
-  ver: '20261208b',
+  ver: '20261208c',
   link: null,
   version: 0,              // LAFPGA.BIN in the FPGA: 901 / 902
   calText: '',
@@ -84,17 +84,18 @@ const Dev = {
     return cap;
   },
 
-  // ------------------------------------------------------------ encoder counters (LAFPGA 9.04)
-  // the sample rate and the thresholds as a capture, then register 0x17
-  async encStart(s, e) {
+  // ------------------------------------------------------------ gated counters (LAFPGA 9.05)
+  // the sample rate and the thresholds as a capture, then registers 0x17..0x19
+  async gcStart(s, g) {
     const l = this.link, plan = LA.plan(s, this.version);
     await l.ret('LA::Setup(' + plan.setup.join(',') + ');');
     for (const [a, v] of plan.regs) if (a >= 0x10 && a <= 0x13) await l.ret('LA::Param(' + a + ',' + v + ');');
     await l.ret('LA::Param(23,0);');
-    await l.ret('LA::Param(24,' + (e.flt | 0) + ');');
-    await l.ret('LA::Param(23,' + LA.encCfg(e) + ');');
+    await l.ret('LA::Param(24,' + (g.flt | 0) + ');');
+    await l.ret('LA::Param(25,' + LA.gcEdg(g) + ');');
+    await l.ret('LA::Param(23,' + LA.gcCfg(g) + ');');
   },
-  async encStop() { if (this.link) await this.link.ret('LA::Param(23,0);'); },
+  async gcStop() { if (this.link) await this.link.ret('LA::Param(23,0);'); },
   // 32 bits of a pair: the high word before and after (running values)
   async enc32(sel) {
     const l = this.link, w = async k => (await l.ret('LA::Ptr(' + k + ');')) & 0xffff;
@@ -104,14 +105,14 @@ const Dev = {
     if (h1 !== h2) lo = await w(sel);
     return ((h2 << 16) | lo) >>> 0;
   },
-  async encRead() {
-    const S = LA.encSel;
+  // all values: N before and after the others (a window closed between)
+  async gcRead() {
+    const S = LA.gcSel;
     for (let k = 0; k < 4; k++) {
-      const nz = await this.enc32(S.nz), v = {};
-      for (const n of ['ra', 'rb', 'rq', 'rt', 'ne', 'cq']) v[n] = await this.enc32(S[n]);
-      v.ra |= 0; v.rb |= 0; v.rq |= 0; v.cq |= 0;
-      v.nz = await this.enc32(S.nz);
-      if (v.nz === nz) return v;
+      const n = await this.enc32(S.n), v = {};
+      for (const m of ['x', 'y', 't', 'xr', 'yr', 'tr']) v[m] = await this.enc32(S[m]);
+      v.n = await this.enc32(S.n);
+      if (v.n === n) return v;
     }
     return null;
   },

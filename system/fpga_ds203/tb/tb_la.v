@@ -342,91 +342,85 @@ module tb_la;
         capture(8'h11, 100, 2000, 16'h7fff);
         verify("mask all again: words = pins", 100, 0);
 
-        // 8. encoder counters (9.04): A = lane C, B = lane D, Z = lane A
-        //    rising; the capture shows only C (mask), the counters see all
+        // 8. gated counters (9.05): X = lane C, Y = lane D (the encoder of the
+        //    stimulus, 37 lines, a step every 3 samples), gate G = lane A
+        //    (its Z, rising); the capture shows only C (mask)
         quiet = 1; encmode = 1; enc_ppr = 37; enc_div = 3; enc_dir = 1;
         set_param(8'h16, 8'h01);
         set_param(8'h17, 8'h00);                            // clear
         set_param(8'h18, 8'h00);                            // no filter
-        set_param(8'h17, 8'h80 | (0 << 4) | (3 << 2) | 2);  // on, Z lane A, B lane D, A lane C
+        set_param(8'h19, 8'h10);                            // rising, rising, continuous
+        set_param(8'h17, 8'h80 | (0 << 4) | (3 << 2) | 2);  // on, G lane A, Y lane D, X lane C
         #(4 * 4 * 37 * 3 * 2 * 6944);                       // 4 turns
-        begin : enc_chk
+        begin : gc_chk
             reg [15:0] l, h;
-            reg [31:0] ra, rb, rq, rt, nz, ne, cq, nz0;
-            read_reg(8'h60, l); read_reg(8'h61, h); ra = { h, l };
-            read_reg(8'h62, l); read_reg(8'h63, h); rb = { h, l };
-            read_reg(8'h64, l); read_reg(8'h65, h); rq = { h, l };
-            read_reg(8'h66, l); read_reg(8'h67, h); rt = { h, l };
-            read_reg(8'h68, l); read_reg(8'h69, h); nz = { h, l };
-            read_reg(8'h6A, l); read_reg(8'h6B, h); ne = { h, l };
-            read_reg(8'h6C, l); read_reg(8'h6D, h); cq = { h, l };
-            $display("  forward: index %0d before %0d Q %0d T %0d Z %0d errors %0d now %0d", ra, rb, $signed(rq), rt, nz, ne, cq);
-            check("encoder: x4 steps per turn = +148", rq == 148 && ra - rb == 148);
-            check("encoder: samples per turn = 148 x 3", rt == 444);
-            check("encoder: indexes counted, no errors", nz >= 3 && ne == 0);
-            // by hand: back and forth over the index 12 times, then on
-            nz0 = nz;
-            enc_swing = 1; swings = 0;
-            wait (swings >= 2);                 // the first crossing was a turn
-            read_reg(8'h68, l); read_reg(8'h69, h); nz0 = { h, l };
-            wait (enc_hold);                    // 12 swings, then the shaft stops
+            reg [31:0] x, y, t, n, xr, yr, tr, n0;
+            read_reg(8'h60, l); read_reg(8'h61, h); x = { h, l };
+            read_reg(8'h62, l); read_reg(8'h63, h); y = { h, l };
+            read_reg(8'h64, l); read_reg(8'h65, h); t = { h, l };
+            read_reg(8'h66, l); read_reg(8'h67, h); n = { h, l };
+            read_reg(8'h6C, l); read_reg(8'h6D, h); tr = { h, l };
+            $display("  continuous: X %0d Y %0d T %0d N %0d open %0d", x, y, t, n, tr[31]);
+            check("gate cont.: X, Y 37 per turn", x == 37 && y == 37);
+            check("gate cont.: 444 samples per window", t == 444);
+            check("gate cont.: windows counted, open", n >= 3 && tr[31]);
+            // toggle: one turn open, one turn closed
+            set_param(8'h19, 8'h0A);                        // both edges of X and Y, toggle
+            read_reg(8'h66, l); read_reg(8'h67, h); n0 = { h, l };
+            #(4 * 4 * 37 * 3 * 2 * 6944);
+            read_reg(8'h60, l); read_reg(8'h61, h); x = { h, l };
+            read_reg(8'h62, l); read_reg(8'h63, h); y = { h, l };
+            read_reg(8'h64, l); read_reg(8'h65, h); t = { h, l };
+            read_reg(8'h66, l); read_reg(8'h67, h); n = { h, l };
+            $display("  toggle, both edges: X %0d Y %0d T %0d N %0d", x, y, t, n);
+            check("gate toggle: X, Y 74 edges per turn", x == 74 && y == 74 && t == 444);
+            check("gate toggle: a window every 2 turns", n - n0 >= 1 && n - n0 <= 3);
+            // short start and stop pulses by hand (the shaft turns on), filter 0
+            enc_hold = 0;
+            set_param(8'h17, 8'h00);
+            set_param(8'h19, 8'h00);                        // rising, toggle
+            set_param(8'h17, 8'h80 | (1 << 4) | (3 << 2) | 2);   // G lane B (no pulses there)
             #(20000);
-            read_reg(8'h68, l); read_reg(8'h69, h); nz = { h, l };
-            read_reg(8'h64, l); read_reg(8'h65, h); rq = { h, l };
-            read_reg(8'h60, l); read_reg(8'h61, h); ra = { h, l };
-            read_reg(8'h6C, l); read_reg(8'h6D, h); cq = { h, l };
-            $display("  back and forth over Z: indexes %0d -> %0d, Q %0d, now %0d from the index", nz0, nz, $signed(rq), $signed(cq - ra));
-            check("enc. by hand over Z: no new revolution", nz == nz0 && rq == 148);
-            check("enc. by hand: the position from the index (-8..8)", $signed(cq - ra) >= -8 && $signed(cq - ra) <= 8);
-            enc_swing = 0; enc_dir = 1; enc_hold = 0;
-            #(2 * 4 * 37 * 3 * 2 * 6944);
-            read_reg(8'h64, l); read_reg(8'h65, h); rq = { h, l };
-            check("enc. after the swings: +148 again", rq == 148);
-            // backwards, one error (A and B in one sample)
-            enc_dir = -1;
-            #(3 * 4 * 37 * 3 * 2 * 6944);
-            enc_glitch = 1;
-            #(3 * 4 * 37 * 3 * 2 * 6944);
-            read_reg(8'h64, l); read_reg(8'h65, h); rq = { h, l };
-            read_reg(8'h6A, l); read_reg(8'h6B, h); ne = { h, l };
-            $display("  backward: Q %0d errors %0d", $signed(rq), ne);
-            check("enc. back: x4 steps per turn = -148", $signed(rq) == -148);
-            check("enc. glitch: 2 errors", ne == 2);
-            // the shaft stopped far from Z: a glitch of A, B and of Z
-            enc_hold = 1;
+            set_param(8'h17, 8'h80 | (0 << 4) | (3 << 2) | 2);   // G lane A again: Z opens / closes
+            enc_ppr = 1000;                                 // Z every 12000 samples: no Z for a while
             #(20000);
-            read_reg(8'h68, l); read_reg(8'h69, h); nz0 = { h, l };
-            enc_zglitch = 1; #(40 * 6944);
-            read_reg(8'h68, l); read_reg(8'h69, h); nz = { h, l };
-            $display("  no filter: Z glitch -> indexes +%0d", nz - nz0);
-            check("enc. no filter: a Z glitch is an index (the test sees it)", nz == nz0 + 1);
-            // the filter (2 samples): not seen
+            read_reg(8'h66, l); read_reg(8'h67, h); n0 = { h, l };
+            wait (enc_pos == 1100);                         // far from Z (0..3 of 4000)
+            enc_zglitch = 1;                                // start
+            wait (enc_pos == 1700);
+            enc_zglitch = 1;                                // stop
+            #(20000);
+            read_reg(8'h60, l); read_reg(8'h61, h); x = { h, l };
+            read_reg(8'h62, l); read_reg(8'h63, h); y = { h, l };
+            read_reg(8'h64, l); read_reg(8'h65, h); t = { h, l };
+            read_reg(8'h66, l); read_reg(8'h67, h); n = { h, l };
+            read_reg(8'h68, l); read_reg(8'h69, h); xr = { h, l };
+            read_reg(8'h6C, l); read_reg(8'h6D, h); tr = { h, l };
+            $display("  start / stop pulses: X %0d Y %0d T %0d N +%0d, open %0d", x, y, t, n - n0, tr[31]);
+            check("gate pulses: one window of 600 steps", n == n0 + 1 && t >= 1797 && t <= 1803 && !tr[31]);
+            check("gate pulses: 150 edges of X and Y", x >= 149 && x <= 151 && y >= 149 && y <= 151 && xr == x);
+            // the filter (2 samples): a 1-sample pulse on G does not open
             set_param(8'h18, 8'h02);
             #(20000);
-            read_reg(8'h68, l); read_reg(8'h69, h); nz0 = { h, l };
-            read_reg(8'h6A, l); read_reg(8'h6B, h); ne = { h, l };
-            enc_glitch = 1; #(40 * 6944); enc_zglitch = 1; #(40 * 6944);
-            read_reg(8'h68, l); read_reg(8'h69, h); nz = { h, l };
-            read_reg(8'h6A, l); read_reg(8'h6B, h); cq = { h, l };
-            $display("  filter 2: errors %0d -> %0d, indexes +%0d", ne, cq, nz - nz0);
-            check("enc. filter: glitches of A, B, Z not counted", cq == ne && nz == nz0);
-            enc_hold = 0;
-            #(2 * 4 * 37 * 3 * 2 * 6944);
-            read_reg(8'h64, l); read_reg(8'h65, h); rq = { h, l };
-            check("enc. filter: -148 per turn", $signed(rq) == -148);
+            wait (enc_pos == 3000); enc_zglitch = 1;
+            #(3000);
+            read_reg(8'h6C, l); read_reg(8'h6D, h); tr = { h, l };
+            $display("  filter 2: a glitch on G, open %0d", tr[31]);
+            check("gate filter: a short glitch does not open", !tr[31]);
             // off: all 0
             set_param(8'h17, 8'h00);
             set_param(8'h18, 8'h00);
+            set_param(8'h19, 8'h00);
             #(100000);
-            read_reg(8'h68, l);
-            check("encoder off: cleared", l == 0);
+            read_reg(8'h66, l);
+            check("gate counters off: cleared", l == 0);
             read_reg(8'h52, l);
             H_L = 0; #GPIO; bus_read(w);
-            check("version 904, ID 1A01", w[15:6] == 904 && l == 16'h1A01);
+            check("version 905, ID 1A01", w[15:6] == 905 && l == 16'h1A01);
         end
         encmode = 0; quiet = 0;
         set_param(8'h16, 8'h0F); vmask = 4'hF;
-        #(5300000);                         // busy lines: words after the mask change
+        #(5000000);                         // busy lines: words after the mask change
         capture(8'h11, 100, 2000, 16'h7fff);
         verify("after the encoder: words = pins", 100, 0);
 

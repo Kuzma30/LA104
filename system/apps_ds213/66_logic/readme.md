@@ -57,31 +57,36 @@ Needs the STM32F103VE (512 KB flash, 64 KB RAM) of the DS203 HW 2.6x / 2.7x:
 code at 0x08068000 (58 KB, then 6 KB for the compiled translation), the
 capture (16 KB) in the RAM at 0x2000C000.
 
-## Encoder: lines per turn (item `Enc`, LAFPGA.BIN 9.04)
+## Gated counters (item `Enc`, LAFPGA.BIN 9.05)
 
-The FPGA (`fpga_ds203/la/EncCnt.v`) counts the quadrature position of the
-encoder at the sample rate, without the capture, and takes it at the index:
-at the chosen edge of Z when the shaft turns up (A leads B), at the other
-edge of Z when it turns down, so the same place of the shaft. Two different
-index positions are one revolution in x4 steps: lines per turn = x4 / 4,
-for any encoder. Turned by hand: going back and forth over Z, stopping on
-it or a bouncing Z gives the same index position again, no new turn (9.03
-counted the edges between two Z edges and was lost by that). F3 / F4 on
-`Enc` opens the page:
+Two pulse counters X and Y and a gate G in the FPGA
+(`fpga_ds203/la/GateCnt.v`), counted at the sample rate without the
+capture. A short pulse on G opens a window, the next pulse closes it
+(mode `start / stop`); in the mode `continuous` every pulse closes the
+window and opens the next one (e.g. G = the index Z of an encoder: one
+window per turn). In the window the edges of X and Y are counted (rising,
+falling or both). At the close the two counts, the samples of the window
+and its number are latched. F3 / F4 on `Enc` opens the page:
 
-- the lanes of A, B and Z (any of A, B with their thresholds, C, D), the
-  edge of Z, the sample rate, the glitch filter (Up / Down: the setting,
-  Left / Right: change); the filter takes a change of A, B or Z when it
-  stayed for that many samples + 1 (contacts, noise on a slow edge; keep it
-  shorter than a quarter of a line at the highest speed)
-- lines per turn of the last turn (min .. max over the turns; green when
-  two turns in a row had the same count), the turns and how many in a row
-  were alike, direction, the time of a turn and rpm, the position from the
-  index in x4 steps and degrees, A/B errors (both in one sample: more
-  filter or a faster rate); `x4 not /4`: a step was lost
-- F1 clears, F2 back
+- settings in two columns (Up / Down: the setting, Left / Right: change):
+  the lanes of X, Y and G (any of A, B with their thresholds, C, D), the
+  edge of G that is the pulse, the mode, the edges of X and of Y, the
+  sample rate, the glitch filter (a change counts when it stayed for that
+  many samples + 1)
+- the list: one row per closed window, the newest at the bottom
+  (number, X, Y, time); up to 1024 rows in the memory of the decoded
+  frames (decoded again at the exit)
+- the window now: open / closed, X, Y and the time so far; the number of
+  windows, and how many closed between two readings of the page (`not in
+  the list`: only the last one of them is known)
+- F1 clears, F3 saves the list as GATEnnn.CSV (window, x, y, samples,
+  time_us), F2 back
 
-Without 9.04 (or for a picture of the signals): a capture with only the
+For the lines per turn of an encoder: X = A, Y = B, G = Z, continuous: X
+per window is the lines per turn (Z rising, rotation in one direction).
+Turned by hand, back and forth, the list shows how the counts change.
+
+Without 9.05 (or for a picture of the signals): a capture with only the
 lanes of A and Z on takes 2 words per line and 2 per turn, so 4095 words
 hold a turn of about 2000 lines; the decoder Encoder shows the steps per
 turn. The oscilloscope (miniosc, Decode Encoder) counts A = C, B = D on

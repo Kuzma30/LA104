@@ -152,7 +152,7 @@ namespace
     return m;
   }
   // 9.01, 9.02 channels on (register 0x16), 9.03 encoder counters (0x17)
-  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 904, LaVersionMax = 999 };
+  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 905, LaVersionMax = 999 };
   int gLaVersion = 0;                   // of the loaded image
   uint8_t gCapMask = 15;                // channels on in the capture shown
 
@@ -2688,21 +2688,28 @@ namespace
   }
 
   // false: exit
-  // ------------------------------------------------------------ encoder counters
-  // LAFPGA.BIN 9.04 (fpga_ds203/la/EncCnt.v): the FPGA counts the quadrature
-  // position of the encoder at the sample rate and latches it at the index
-  // (the chosen edge of Z when turning up, the other edge when turning down:
-  // the same place of the shaft). Two different index positions are one
-  // revolution: lines per turn = |RA - RB| / 4, for any encoder, also turned
-  // by hand (back and forth over Z, stops, bounces of Z are no new turn).
-  // A glitch filter (register 0x18, samples) is in front of A, B, Z.
-  // The lanes of A, B, Z: any of A, B (thresholds), C, D.
-  int8_t encLane[3] = { 2, 3, 0 };      // A: C, B: D, Z: A
-  bool encZFall = false;
-  uint8_t encFlt = 3;                   // glitch filter, samples
-  // index positions, last revolution (signed x4), samples of it, indexes,
-  // A/B errors, the position now
-  struct TEnc { int32_t ra, rb, rq; uint32_t rt, nz, ne; int32_t cq; };
+  // ------------------------------------------------------------ gated counters
+  // LAFPGA.BIN 9.05 (fpga_ds203/la/GateCnt.v): two pulse counters X, Y and a
+  // gate G, counted in the FPGA at the sample rate. A short pulse on G opens
+  // a window, the next one closes it (continuous: every pulse closes and
+  // opens one); at the close the edges of X and Y in the window, its length
+  // and its number are latched. The page writes them as a list, window
+  // after window (the dynamics), and saves the list as GATEnnn.CSV.
+  // The lanes: any of A, B (thresholds), C, D. Item `Enc` of the menu.
+  int8_t gcLane[3] = { 2, 3, 0 };       // X: C, Y: D, G: A
+  bool gcFall = false;                  // G: the falling edge is the pulse
+  bool gcCont = false;                  // every pulse of G closes and opens
+  uint8_t gcEdge[2] = { 0, 0 };         // X, Y: 0 rising, 1 falling, 2 both
+  uint8_t gcFlt = 3;                    // glitch filter, samples
+  // the values: last window X, Y, samples, windows; running X, Y, samples
+  // (bit 31: open)
+  struct TGc { uint32_t x, y, t, n, xr, yr, tr; };
+  // the list in the memory of the decoded frames (the frames of the
+  // screen are decoded again at the exit of the page)
+  struct TGcRow { uint32_t n, x, y, t; };
+  TGcRow* GcLog() { return (TGcRow*)gFrames; }
+  const int GcMax = (int)(sizeof(gFrames) / sizeof(TGcRow));
+  int gcRows = 0;
 
   // 32 bits of a register pair: the high word read before and after (the
   // running values may carry between the two words)
@@ -2712,19 +2719,19 @@ namespace
     if (h1 != h2) l = ReadStable(sel);
     return ((uint32_t)h2 << 16) | l;
   }
-  // all values of one turn: NZ before and after the others (an index between)
-  void EncReadAll(TEnc& e)
+  // all values: N before and after the others (a window closed between)
+  void GcRead(TGc& g)
   {
     for (int k = 0; k < 4; k++)
     {
-      uint32_t nz = EncRead32(0x68);
-      e.ra = (int32_t)EncRead32(0x60); e.rb = (int32_t)EncRead32(0x62); e.rq = (int32_t)EncRead32(0x64);
-      e.rt = EncRead32(0x66); e.ne = EncRead32(0x6A); e.cq = (int32_t)EncRead32(0x6C);
-      e.nz = EncRead32(0x68);
-      if (e.nz == nz) break;
+      uint32_t n = EncRead32(0x66);
+      g.x = EncRead32(0x60); g.y = EncRead32(0x62); g.t = EncRead32(0x64);
+      g.xr = EncRead32(0x68); g.yr = EncRead32(0x6A); g.tr = EncRead32(0x6C);
+      g.n = EncRead32(0x66);
+      if (g.n == n) break;
     }
   }
-  void EncStart()
+  void GcStart()
   {
     TAnalog a = Analog(0), b = Analog(1);
     ADC::Enable(true);
@@ -2734,159 +2741,186 @@ namespace
     Fpga::SetParam(0x10, a.thr); Fpga::SetParam(0x11, a.hys);
     Fpga::SetParam(0x12, b.thr); Fpga::SetParam(0x13, b.hys);
     Fpga::SetParam(0x17, 0);
-    Fpga::SetParam(0x18, encFlt);
-    Fpga::SetParam(0x17, 0x80 | (encZFall ? 0x40 : 0) | (encLane[2] << 4) | (encLane[1] << 2) | encLane[0]);
+    Fpga::SetParam(0x18, gcFlt);
+    Fpga::SetParam(0x19, gcEdge[0] | (gcEdge[1] << 2) | (gcCont ? 0x10 : 0));
+    Fpga::SetParam(0x17, 0x80 | (gcFall ? 0x40 : 0) | (gcLane[2] << 4) | (gcLane[1] << 2) | gcLane[0]);
   }
 
-  const int EncRows = 6;                // settings: A, B, Z, Z edge, rate, filter
-  void EncDrawSettings(int sel)
+  // the settings: two columns
+  const int GcRows = 9;                 // X, Y, G, G edge, mode, X edges, Y edges, rate, filter
+  void GcDrawSettings(int sel)
   {
-    static const char* const label[EncRows] = { "Encoder A", "Encoder B", "Index Z", "Z edge", "Sample rate", "Filter" };
-    Bar(0, 20, W, 20 + EncRows * 15, clrBack);
-    for (int r = 0; r < EncRows; r++)
+    static const char* const label[GcRows] = { "X", "Y", "Gate", "Gate edge", "Mode", "X edges", "Y edges", "Sample rate", "Filter" };
+    static const char* const edges[3] = { "rising", "falling", "both" };
+    Bar(0, 18, W, 18 + 5 * 15, clrBack);
+    for (int r = 0; r < GcRows; r++)
     {
-      int y = 20 + r * 15;
+      int x = r < 5 ? 4 : 200, y = 18 + (r % 5) * 15;
       char s[32];
-      if (r < 3) { s[0] = "ABCD"[(int)encLane[r]]; s[1] = 0; }
-      else if (r == 3) strcpy(s, Lang::T(encZFall ? "falling" : "rising"));
-      else if (r == 4) PutSI(s, 72e6f / arrDiv[nRate], "S/s");
-      else { char* p = PutU(s, encFlt); strcpy(p, " = "); PutSI(p + 3, (encFlt + 1) * arrDiv[nRate] / 72e6f, "s"); }
-      Text(8, y, clrDim, RGBTRANS, label[r]);
-      int x = 150, w = Lang::Width(s);
-      if (r == sel) Bar(x - 3, y, x + w + 3, y + 15, clrSel);
-      uint16_t c = r < 3 ? clrLane[(int)encLane[r]] : clrText;
-      Text(x, y, r == sel ? clrText : c, RGBTRANS, s);
+      if (r < 3) { s[0] = "ABCD"[(int)gcLane[r]]; s[1] = 0; }
+      else if (r == 3) strcpy(s, Lang::T(gcFall ? "falling" : "rising"));
+      else if (r == 4) strcpy(s, Lang::T(gcCont ? "continuous" : "start / stop"));
+      else if (r < 7) strcpy(s, Lang::T(edges[gcEdge[r - 5]]));
+      else if (r == 7) PutSI(s, 72e6f / arrDiv[nRate], "S/s");
+      else { char* p = PutU(s, gcFlt); strcpy(p, " = "); PutSI(p + 3, (gcFlt + 1) * arrDiv[nRate] / 72e6f, "s"); }
+      Text(x, y, clrDim, RGBTRANS, label[r]);
+      int vx = x + 92, w = Lang::Width(s);
+      if (r == sel) Bar(vx - 3, y, vx + w + 3, y + 15, clrSel);
+      uint16_t c = r < 3 ? clrLane[(int)gcLane[r]] : clrText;
+      Text(vx, y, r == sel ? clrText : c, RGBTRANS, s);
     }
   }
 
-  // one line of the results: label, value
-  void EncLine(int row, const char* label, const char* value, uint16_t c)
+  // a row of the list: number, X, Y, the time of the window
+  void GcRowText(char* s, const TGcRow& r)
   {
-    int y = 116 + row * 16;
-    Bar(0, y, W, y + 16, clrBack);
-    Text(8, y, clrDim, RGBTRANS, label);
-    Text(180, y, c, RGBTRANS, value);
+    char* p = s;
+    *p++ = '#'; p = PutU(p, r.n);
+    while (p - s < 7) *p++ = ' ';
+    p = PutU(p, r.x);
+    while (p - s < 18) *p++ = ' ';
+    p = PutU(p, r.y);
+    while (p - s < 29) *p++ = ' ';
+    PutSI(p, r.t * (float)arrDiv[nRate] / 72e6f, "s");
   }
-
-  // the revolutions seen (a new index position): their lines, how many in
-  // a row had the same count
-  struct TEncStat { uint32_t turns, same, minL, maxL, last; };
-
-  void EncDrawValues(const TEnc& e, const TEncStat& st)
+  const int GcListY = 112, GcLines = 6;
+  void GcDrawList()
+  {
+    Bar(0, GcListY - 16, W, GcListY + GcLines * 15, clrBack);
+    Text(4, GcListY - 16, clrDim, RGBTRANS, "window      X          Y          time");
+    int first = gcRows > GcLines ? gcRows - GcLines : 0;
+    for (int i = first; i < gcRows; i++)
+    {
+      char s[48];
+      GcRowText(s, GcLog()[i]);
+      Text(4, GcListY + (i - first) * 15, clrText, RGBTRANS, s);
+    }
+  }
+  // the window now (running) and the totals of the list
+  void GcDrawNow(const TGc& g, uint32_t missed)
   {
     char s[64], *p;
-    float rate = 72e6f / arrDiv[nRate];
-    uint32_t q = (uint32_t)(e.rq < 0 ? -e.rq : e.rq);
-    if (e.nz < 2 || !st.turns)
-    {
-      EncLine(0, "Lines per turn", e.nz ? "1 index, turn on" : "no Z yet: turn the shaft", clrWarn);
-      EncLine(1, "", "", clrText); EncLine(2, "", "", clrText); EncLine(3, "", "", clrText);
-    } else
-    {
-      p = PutU(s, st.last);
-      if (q & 3) strcpy(p, "  x4 not /4");
-      else if (st.minL != st.maxL) { strcpy(p, "  ("); p = PutU(p + 3, st.minL); strcpy(p, ".."); p = PutU(p + 2, st.maxL); strcpy(p, ")"); }
-      EncLine(0, "Lines per turn", s, !(q & 3) && st.same >= 2 ? clrOk : clrWarn);
-      p = PutU(s, st.turns); strcpy(p, ", "); p = PutU(p + 2, st.same); strcpy(p, Lang::T(" alike"));
-      EncLine(1, "Turns", s, clrText);
-      EncLine(2, "Direction", e.rq > 0 ? "A leads B" : e.rq < 0 ? "B leads A" : "-", clrText);
-      float t = e.rt / rate;
-      p = PutSI(s, t, "s"); strcpy(p, "  "); p = PutU(p + 2, (uint32_t)(60.0f / t + 0.5f)); strcpy(p, " rpm");
-      EncLine(3, "Turn", s, clrText);
-    }
-    // the angle from the index: x4 steps (and degrees when a turn is known)
-    int32_t d = e.nz ? e.cq - e.ra : e.cq;
+    int y = GcListY + GcLines * 15 + 1;
+    Bar(0, y, W, H - 16, clrBack);
+    bool open = g.tr >> 31;
     p = s;
-    if (d < 0) *p++ = '-';
-    p = PutU(p, (uint32_t)(d < 0 ? -d : d));
-    if (e.nz && q >= 8)
+    strcpy(p, Lang::T(open ? "open:" : "closed:")); p += strlen(p);
+    strcpy(p, "  X "); p = PutU(p + 4, g.xr);
+    strcpy(p, "  Y "); p = PutU(p + 4, g.yr);
+    strcpy(p, "  "); PutSI(p + 2, (g.tr & 0x7fffffff) * (float)arrDiv[nRate] / 72e6f, "s");
+    Text(4, y, open ? clrOk : clrDim, RGBTRANS, s);
+    p = s;
+    strcpy(p, Lang::T("windows")); p += strlen(p); *p++ = ' ';
+    p = PutU(p, g.n);
+    if (missed) { strcpy(p, Lang::T(", not in the list ")); p += strlen(p); p = PutU(p, missed); }
+    if (gcRows >= GcMax) { strcpy(p, Lang::T(", list full")); }
+    Text(200, y, missed || gcRows >= GcMax ? clrWarn : clrDim, RGBTRANS, s);
+  }
+
+  // GATEnnn.CSV; the name (or the error) on the right of the bottom line
+  bool GcSave()
+  {
+    char name[16];
+    bool ok = OpenNew(name, "GATE", "CSV");
+    if (ok)
     {
-      int32_t deg = (int32_t)((float)d * 360.0f / q);
-      strcpy(p, "  "); p += 2;
-      if (deg < 0) { *p++ = '-'; deg = -deg; }
-      p = PutU(p, (uint32_t)deg); strcpy(p, " deg");
+      TWriter w;
+      w.Str("window,x,y,samples,time_us\n");
+      for (int i = 0; i < gcRows && w.ok; i++)
+      {
+        const TGcRow& r = GcLog()[i];
+        w.U64(r.n); w.Put(','); w.U64(r.x); w.Put(','); w.U64(r.y); w.Put(','); w.U64(r.t); w.Put(',');
+        w.U64((uint64_t)r.t * arrDiv[nRate] / 72); w.Put('\n');
+      }
+      ok = Finish(w);
     }
-    EncLine(4, e.nz ? "From the index x4" : "Position x4 now", s, clrText);
-    p = PutU(s, e.ne);
-    if (e.ne) strcpy(p, Lang::T("  filter, rate"));
-    EncLine(5, "A/B errors", s, e.ne ? clrWarn : clrOk);
+    const char* s = ok ? name : Lang::T("save error");
+    Bar(W - 110, H - 16, W, H, clrBar);
+    Text(W - 4 - Lang::Width(s), H - 16, ok ? clrOk : clrTrig, RGBTRANS, s);
+    return ok;
   }
 
   void EncoderPage()
   {
     if (gLaVersion < LaVersionEnc)
     {
-      Status(clrWarn, "needs LAFPGA.BIN 9.04");
+      Status(clrWarn, "needs LAFPGA.BIN 9.05");
       return;
     }
     if (eRun != Idle) { eRun = Idle; }
+    // the list takes the memory of the decoded frames
+    gVcdWorkOk = false;
+    gFrameN = 0;
+    gcRows = 0;
     int sel = 0;
     LCD::Clear(clrBack);
     Bar(0, 0, W, 16, clrBar);
-    Text(4, 0, clrText, RGBTRANS, "Encoder: x4 steps between indexes (FPGA)");
+    Text(4, 0, clrText, RGBTRANS, "Counters X, Y in a window of the gate (FPGA)");
     Bar(0, H - 16, W, H, clrBar);
-    Text(4, H - 16, clrDim, RGBTRANS, "F1 clear  F2 back  Up/Down/Left/Right: settings");
-    EncDrawSettings(sel);
-    EncStart();
-    uint32_t lastNz = 0, lastDraw = 0;
-    TEncStat st = { 0, 0, 0, 0, 0 };
-    TEnc e;
+    Text(4, H - 16, clrDim, RGBTRANS, "F1 clear  F2 back  F3 CSV  arrows: settings");
+    GcDrawSettings(sel);
+    GcStart();
+    GcDrawList();
+    uint32_t lastN = 0, missed = 0, lastDraw = 0;
+    TGc g;
     while (true)
     {
       KEY::EKey key = Key();
       if (key == KEY::Escape) break;
       bool restart = false;
       if (key == KEY::F1) restart = true;
-      else if (key == KEY::Up) { sel = (sel + EncRows - 1) % EncRows; EncDrawSettings(sel); }
-      else if (key == KEY::Down) { sel = (sel + 1) % EncRows; EncDrawSettings(sel); }
+      else if (key == KEY::F3) GcSave();      // the name in the status of the top line
+      else if (key == KEY::Up) { sel = (sel + GcRows - 1) % GcRows; GcDrawSettings(sel); }
+      else if (key == KEY::Down) { sel = (sel + 1) % GcRows; GcDrawSettings(sel); }
       else if (key == KEY::Left || key == KEY::Right)
       {
         int d = key == KEY::Right ? 1 : -1;
-        if (sel < 3) encLane[sel] = (int8_t)((encLane[sel] + d + 4) % 4);
-        else if (sel == 3) encZFall = !encZFall;
-        else if (sel == 4) nRate = max(1, min(Rates - 1, nRate - d));   // right: faster; not 72 MS/s (A, B)
+        if (sel < 3) gcLane[sel] = (int8_t)((gcLane[sel] + d + 4) % 4);
+        else if (sel == 3) gcFall = !gcFall;
+        else if (sel == 4) gcCont = !gcCont;
+        else if (sel < 7) gcEdge[sel - 5] = (uint8_t)((gcEdge[sel - 5] + d + 3) % 3);
+        else if (sel == 7) nRate = max(1, min(Rates - 1, nRate - d));   // right: faster; not 72 MS/s (A, B)
         else
         {
-          // 0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255
           static const uint8_t steps[] = { 0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255 };
           int i = 0;
-          while (i < 15 && steps[i] < encFlt) i++;
+          while (i < 15 && steps[i] < gcFlt) i++;
           i = max(0, min(15, i + d));
-          encFlt = steps[i];
+          gcFlt = steps[i];
         }
-        EncDrawSettings(sel);
+        GcDrawSettings(sel);
         restart = true;
       }
       if (restart)
       {
-        EncStart();
-        lastNz = 0;
-        st = { 0, 0, 0, 0, 0 };
+        GcStart();
+        lastN = 0; missed = 0; gcRows = 0;
+        GcDrawList();
+      }
+      // the list: often (a window may be short), the screen 5 times a second
+      GcRead(g);
+      if (g.n != lastN)
+      {
+        // windows closed between two readings: only the last one is known
+        if (g.n > lastN + 1) missed += g.n - lastN - 1;
+        if (g.n > lastN && gcRows < GcMax)
+        {
+          TGcRow& r = GcLog()[gcRows++];
+          r.n = g.n; r.x = g.x; r.y = g.y; r.t = g.t;
+          GcDrawList();
+        }
+        lastN = g.n;
+        Sleep::Activity();
       }
       uint32_t now = SYS::GetTick();
       if (now - lastDraw < 200 && !restart) continue;
       lastDraw = now;
-      EncReadAll(e);
-      if (e.nz != lastNz)
-      {
-        uint32_t q = (uint32_t)(e.rq < 0 ? -e.rq : e.rq);
-        // a revolution of at least 2 lines (fewer: a lost step at the index)
-        if (e.nz >= 2 && q >= 8)
-        {
-          uint32_t lines = (q + 2) / 4;
-          st.same = st.turns && lines == st.last ? st.same + 1 : 1;
-          if (!st.turns || lines < st.minL) st.minL = lines;
-          if (!st.turns || lines > st.maxL) st.maxL = lines;
-          st.last = lines;
-          st.turns++;
-        }
-        lastNz = e.nz;
-        Sleep::Activity();
-      }
-      EncDrawValues(e, st);
+      GcDrawNow(g, missed);
     }
     Fpga::SetParam(0x17, 0);
+    gcRows = 0;
     LCD::Clear(clrBack);
+    if (gHave) RunDecoder();
     DrawAll();
   }
 
@@ -3001,7 +3035,7 @@ int _main(void)
     RestoreImage();
     LCD::Clear(clrBack);
     Text(8, 90, clrTrig, RGBTRANS, "LAFPGA.BIN missing or not the logic");
-    Text(8, 106, clrTrig, RGBTRANS, "analyzer image (version 9.01 .. 9.04).");
+    Text(8, 106, clrTrig, RGBTRANS, "analyzer image (version 9.01 .. 9.05).");
     Text(8, 130, clrDim, RGBTRANS, "Copy it to the disk. Any key: exit");
     while (KEY::GetKey() == KEY::None);
     return 0;

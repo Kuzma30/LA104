@@ -155,34 +155,32 @@ CH_C and CH_D are digital.
 
 Version 268 in the status word ("2.68").
 
-## Logic analyzer image: encoder counters (LAFPGA 9.04, `la/EncCnt.v`)
+## Logic analyzer image: gated counters (LAFPGA 9.05, `la/GateCnt.v`)
 
 The run length image of the logic analyzer (`la/`, `ice65/build_la.sh`,
-`tb/run_la.sh`) counts the quadrature position of an encoder at the sample
-rate, independent of the capture (lanes off in register 0x16 are counted
-too), and takes it at the index:
+`tb/run_la.sh`) has two pulse counters X, Y and a gate G, counted at the
+sample rate, independent of the capture (lanes off in register 0x16 are
+counted too):
 
 | what | how |
 |------|-----|
-| control | register `0x17`: bits 1..0 lane of A, 3..2 B, 5..4 Z (0 A, 1 B, 2 C, 3 D), bit 6 the index is the falling edge of Z turning up, bit 7 on (0: all 0); register `0x18`: glitch filter, a change counts after Flt + 1 equal samples |
-| index | the chosen edge of Z turning up, the other edge turning down (the same place of the shaft); the position on the low side of that boundary is latched when it differs from the last one |
-| results | Select `0x60`/`0x61` the position at the last index, `0x62`/`0x63` at the index before, `0x64`/`0x65` their difference (one turn in x4 steps, signed, A leads B: up), `0x66`/`0x67` samples between them, `0x68`/`0x69` indexes, `0x6A`/`0x6B` errors (A and B in one sample), `0x6C`/`0x6D` the position now |
+| control | register `0x17`: bits 1..0 lane of X, 3..2 Y, 5..4 G (0 A, 1 B, 2 C, 3 D), bit 6 the falling edge of G is the pulse, bit 7 on (0: all 0, window closed); `0x18`: glitch filter, a change counts after Flt + 1 equal samples; `0x19`: bits 1..0 edges of X, 3..2 of Y (0 rising, 1 falling, 2 both), bit 4 continuous |
+| window | a pulse of G opens it, the next one closes it; continuous: every pulse closes and opens |
+| results | Select `0x60`/`0x61` X of the last closed window, `0x62`/`0x63` Y, `0x64`/`0x65` its samples, `0x66`/`0x67` windows closed, `0x68`/`0x69` X now, `0x6A`/`0x6B` Y now, `0x6C`/`0x6D` bit 31 open, the samples so far |
 
-32 bit values, low / high word; the index values change only at a new
-index (read NZ before and after). Turned by hand, back and forth over Z or
-a bouncing Z gives the same position: no new turn (9.03 counted the edges
-of A and B between two Z edges and started a new turn at every Z edge).
-The events are registered before the 32 bit adders, the latch two samples
-later from flip-flops (compare and difference). Version 904 in the status
-word ("9.04"). The analyzer uses the trigger logic of 2.67
-(`la/SignalLa.v`, a copy: 2.68 changed the ports of `scope/Signal.v`).
-2411 of 3520 logic cells; the estimate of MCI is 47.9 MHz (9.01: 48 MHz,
-runs at 72 MHz), the longest path is in the capture, not the counters.
-`tb/run_la.sh`: 37 lines per turn on C / D with Z on CH_A (lane C only in
-the capture): +148 steps and 444 samples per turn, 12 swings back and forth
-over Z (no new turn, the position from the index -8..8), -148 backwards,
-an A/B glitch is 2 errors without the filter, a Z glitch far from Z is an
-index without the filter and nothing with 2 samples, clear, version.
+32 bit values, low / high word; the last window changes at a close (read
+the number before and after). The counting starts 4 samples after a change
+of the configuration. 9.03 / 9.04 had encoder counters at these registers
+(edges between Z, then the position at the index); not reliable for an
+encoder turned by hand, replaced. Version 905 in the status word ("9.05").
+The analyzer uses the trigger logic of 2.67 (`la/SignalLa.v`, a copy:
+2.68 changed the ports of `scope/Signal.v`). 2335 of 3520 logic cells; the
+estimate of MCI is 47.3 MHz (9.01: 48 MHz, runs at 72 MHz), the longest
+path is in the capture (AddrCtrlLa), not the counters. `tb/run_la.sh`: an
+encoder of 37 lines on C / D with Z on CH_A: continuous 37 / 37 edges and
+444 samples per window, toggle with both edges 74 / 74 and a window every
+second turn, short start and stop pulses 600 steps apart (1800 samples,
+150 edges), a 1 sample pulse filtered, clear, version.
 
 ## Tests (`tb/run.sh`)
 
