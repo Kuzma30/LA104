@@ -17,7 +17,8 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
 (async () => {
   // ---- versions: every file the same
   const html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
-  const vers = new Set([...html.matchAll(/\?v=(\w+)/g)].map(m => m[1]));
+  // the files of this page (common/ has its own version)
+  const vers = new Set([...html.matchAll(/"(?:js|css)\/[\w.]+\?v=(\w+)/g)].map(m => m[1]));
   for (const o of [LA, WaveGen, LaDec, Dev, I18n]) vers.add(o.ver);
   for (const f of ['view.js', 'main.js']) vers.add(/ver: '(\w+)'/.exec(fs.readFileSync(__dirname + '/../js/' + f, 'utf8'))[1]);
   ok(vers.size === 1, 'one version in all files: ' + [...vers].join(' '));
@@ -180,15 +181,24 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
     Dev.link = null;
   }
 
-  // ---- encoder counters (LAFPGA 9.03)
+  // ---- encoder counters (LAFPGA 9.04): index positions
   {
     ok(LA.encCfg({ a: 2, b: 3, z: 0, zFall: false }) === (0x80 | 0 | (3 << 2) | 2), 'encoder register');
-    const r = LA.encInterpret({ ra: 2500, rb: 2500, rq: -10000, rt: 600000, nz: 5, ne: 0, cq: 3 }, 24e6);
-    ok(r.good && r.dir === -1 && Math.abs(r.rpm - 2400) < 1e-6 && r.std && !r.slow, 'encoder: 2500 lines, B leads A, 2400 rpm');
-    ok(LA.encInterpret({ ra: 1000, rb: 1000, rq: 4000, rt: 12000, nz: 3, ne: 0, cq: 0 }, 24e6).slow, 'encoder: rate too low (3 samples per step)');
-    ok(!LA.encInterpret({ ra: 1000, rb: 999, rq: 3998, rt: 1e6, nz: 3, ne: 2, cq: 0 }, 24e6).good, 'encoder: inconsistent');
+    const r = LA.encInterpret({ ra: -20000, rb: -10000, rq: -10000, rt: 600000, nz: 5, ne: 0, cq: -20003 }, 24e6);
+    ok(r.turns && r.ppr === 2500 && r.whole && r.dir === -1 && Math.abs(r.rpm - 2400) < 1e-6 && r.std && r.from === -3, 'encoder: 2500 lines, B leads A, 2400 rpm');
+    ok(!LA.encInterpret({ ra: 3998, rb: 0, rq: 3998, rt: 1e6, nz: 3, ne: 0, cq: 0 }, 24e6).whole, 'encoder: x4 not /4');
+    ok(!LA.encInterpret({ ra: 5, rb: 0, rq: 5, rt: 1e3, nz: 3, ne: 0, cq: 0 }, 24e6).turns, 'encoder: < 2 lines is no turn');
+    // by hand: the same index again (NZ unchanged), a turn, a turn back
+    const H = LA.encHist();
+    const seq = [{ nz: 1, rq: 0 }, { nz: 2, rq: 4096 }, { nz: 2, rq: 4096 }, { nz: 3, rq: 4096 }, { nz: 4, rq: -4096 }, { nz: 5, rq: 4100 }];
+    for (const x of seq) LA.encAdd(H, Object.assign({ ra: 0, rb: 0, rt: 1, ne: 0, cq: 0 }, x));
+    const m = LA.encMode(H);
+    ok(H.turns === 4 && m.ppr === 1024 && m.n === 3 && H.min === 1024 && H.max === 1025 && H.same === 1 && H.last === 1025,
+       'encoder: turns by hand ' + JSON.stringify(H));
+    const d1 = LA.encDemo(Date.now() - 5000, 24e6);
+    ok(d1.rq === 4096 && d1.nz >= 1, 'encoder demo');
     // Dev.encRead through a fake device: 32 bit pairs, a Z edge between the reads
-    const regs = { 0x60: 2048, 0x62: 2048, 0x64: 8192, 0x66: 1234567, 0x68: 7, 0x6a: 0, 0x6c: (-5 >>> 0) };
+    const regs = { 0x60: 2048, 0x62: (-6144 >>> 0), 0x64: 8192, 0x66: 1234567, 0x68: 7, 0x6a: 0, 0x6c: (-5 >>> 0) };
     let reads = 0;
     Dev.link = { async ret(cmd) {
       const m = /LA::Ptr\((\d+)\)/.exec(cmd);
@@ -199,7 +209,7 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
       return k & 1 ? v >>> 16 : v & 0xffff;
     } };
     const v = await Dev.encRead();
-    ok(v && v.ra === 2048 && v.rq === 8192 && v.rt === 1234567 && v.nz === 8 && v.cq === -5, 'encoder read ' + JSON.stringify(v));
+    ok(v && v.ra === 2048 && v.rb === -6144 && v.rq === 8192 && v.rt === 1234567 && v.nz === 8 && v.cq === -5, 'encoder read ' + JSON.stringify(v));
     Dev.link = null;
   }
 

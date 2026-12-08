@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261208a',
+  ver: '20261208b',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -247,24 +247,23 @@ const I18n = {
     'words': 'слів',
     'Gen.': 'Генер.',
     'Enc.': 'Енкод.', 'Encoder': 'Енкодер', 'Encoder A': 'Енкодер A', 'Encoder B': 'Енкодер B', 'Index Z': 'Індекс Z',
-    'needs LAFPGA.BIN 9.03': 'потрібен LAFPGA.BIN 9.03', 'waiting for the counters…': 'очікування лічильників…',
-    'Start: the FPGA counts the pulses between the Z pulses.': 'Старт: FPGA рахує імпульси між імпульсами Z.',
-    '1 Z pulse: turn on': '1 імпульс Z: крутіть далі', 'no Z pulse yet: turn the shaft': 'імпульсу Z ще немає: крутіть вал',
-    'Lines per turn': 'Ліній на оберт', '(not a usual number)': '(незвичне число)', 'B pulses': 'Імпульсів B',
-    'x4 steps': 'кроків x4', 'Direction': 'Напрямок', 'A leads B': 'A випереджає B', 'B leads A': 'B випереджає A',
-    'Turn': 'Оберт', 'rpm': 'об/хв', 'Turns counted': 'Обертів пораховано', 'Position x4 now': 'Положення x4 зараз',
-    'A/B errors': 'помилок A/B',
-    'the sample rate is too low for this speed: a faster rate': 'замала частота вибірок для цієї швидкості: потрібна більша',
-    'A, B and x4 do not agree: check the lanes, the thresholds and the wiring': 'A, B і x4 не узгоджуються: перевірте лінії, пороги і з\'єднання',
-    'quadrature errors: noise or a too slow sample rate': 'помилки квадратури: завади або замала частота вибірок',
-    'lines per turn': 'ліній на оберт', 'index Z once per turn': 'індекс Z раз на оберт',
-    'The pulses of A and B between two index pulses Z are counted in the FPGA (LAFPGA.BIN 9.03) at the sample rate: no capture, so any number of lines per turn and many turns.':
-      'Імпульси A і B між двома індексними імпульсами Z рахує FPGA (LAFPGA.BIN 9.03) на частоті вибірок: без захоплення, тож будь-яка кількість ліній на оберт і багато обертів.',
-    'At least 4 samples per x4 step: rate > 4 x lines x 4 x turns per second. A and B (analog inputs) use the thresholds of Capture.':
-      'Щонайменше 4 вибірки на крок x4: частота > 4 x ліній x 4 x обертів за секунду. A і B (аналогові входи) беруть пороги з «Захоплення».',
+    'needs LAFPGA.BIN 9.04': 'потрібен LAFPGA.BIN 9.04', 'waiting for the counters…': 'очікування лічильників…',
+    'Start: the FPGA counts the quadrature position between the indexes.': 'Старт: FPGA рахує квадратурне положення між індексами.',
+    '1 index: turn on (a full turn)': '1 індекс: крутіть далі (повний оберт)', 'no Z yet: turn the shaft': 'Z ще немає: крутіть вал',
+    'Lines per turn': 'Ліній на оберт', '(not a usual number)': '(незвичне число)', 'x4 not divisible by 4': 'x4 не ділиться на 4',
+    'Turns': 'Обертів', 'the same in a row': 'однакових поспіль', 'most often': 'найчастіше',
+    'Direction': 'Напрямок', 'A leads B': 'A випереджає B', 'B leads A': 'B випереджає A',
+    'Turn': 'Оберт', 'rpm': 'об/хв', 'From the index x4': 'Від індексу x4', 'Position x4 now': 'Положення x4 зараз',
+    'indexes': 'індексів', 'A/B errors': 'помилок A/B', 'Filter': 'Фільтр',
+    'quadrature errors: noise (more filter) or a too slow sample rate': 'помилки квадратури: завади (більший фільтр) або замала частота вибірок',
+    'a step was lost at the index: more filter or a faster rate': 'на індексі втрачено крок: більший фільтр або більша частота',
+    'turn on: a second turn with the same count confirms it': 'крутіть далі: другий оберт з тим самим числом підтвердить',
+    'lines per turn': 'ліній на оберт',
+    'The FPGA (LAFPGA.BIN 9.04) counts the quadrature position at the sample rate and takes it at the index Z: two different index positions are one turn. Also by hand: back and forth over Z or a bouncing Z is no new turn.':
+      'FPGA (LAFPGA.BIN 9.04) рахує квадратурне положення на частоті вибірок і запам\'ятовує його на індексі Z: два різні положення індексу — один оберт. Також рукою: туди-назад через Z або брязкіт Z — не новий оберт.',
+    'Filter: a change of A, B or Z counts when it stays that long (contacts, noise of a slow edge). Shorter than a quarter of a line at the highest speed.':
+      'Фільтр: зміна A, B або Z рахується, якщо тримається стільки часу (контакти, завади повільного фронту). Коротше за чверть лінії на найбільшій швидкості.',
     'Clear': 'Скинути', 'Start': 'Старт',
-    'Without the counters: a capture with only the lanes A and Z on holds about 2000 lines per turn (2 words per line, 2 per Z); the Encoder decoder shows them too.':
-      'Без лічильників: захоплення лише з лініями A і Z вміщує близько 2000 ліній на оберт (2 слова на лінію, 2 на Z); декодер Encoder теж їх показує.',
     'Trig.': 'Синхр.',
   },
 };

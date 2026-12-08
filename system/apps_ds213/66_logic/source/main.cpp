@@ -152,7 +152,7 @@ namespace
     return m;
   }
   // 9.01, 9.02 channels on (register 0x16), 9.03 encoder counters (0x17)
-  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 903, LaVersionMax = 999 };
+  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 904, LaVersionMax = 999 };
   int gLaVersion = 0;                   // of the loaded image
   uint8_t gCapMask = 15;                // channels on in the capture shown
 
@@ -2689,14 +2689,20 @@ namespace
 
   // false: exit
   // ------------------------------------------------------------ encoder counters
-  // LAFPGA.BIN 9.03 (fpga_ds203/la/EncCnt.v): the FPGA counts the pulses of
-  // the encoder signals A and B between the index pulses Z at the sample
-  // rate, so the lines per turn of any encoder are found without the 4095
-  // words of a capture (with A + Z on, a capture holds about 2000 lines).
+  // LAFPGA.BIN 9.04 (fpga_ds203/la/EncCnt.v): the FPGA counts the quadrature
+  // position of the encoder at the sample rate and latches it at the index
+  // (the chosen edge of Z when turning up, the other edge when turning down:
+  // the same place of the shaft). Two different index positions are one
+  // revolution: lines per turn = |RA - RB| / 4, for any encoder, also turned
+  // by hand (back and forth over Z, stops, bounces of Z are no new turn).
+  // A glitch filter (register 0x18, samples) is in front of A, B, Z.
   // The lanes of A, B, Z: any of A, B (thresholds), C, D.
   int8_t encLane[3] = { 2, 3, 0 };      // A: C, B: D, Z: A
   bool encZFall = false;
-  struct TEnc { uint32_t ra, rb, rt, nz, ne; int32_t rq, cq; };
+  uint8_t encFlt = 3;                   // glitch filter, samples
+  // index positions, last revolution (signed x4), samples of it, indexes,
+  // A/B errors, the position now
+  struct TEnc { int32_t ra, rb, rq; uint32_t rt, nz, ne; int32_t cq; };
 
   // 32 bits of a register pair: the high word read before and after (the
   // running values may carry between the two words)
@@ -2706,13 +2712,13 @@ namespace
     if (h1 != h2) l = ReadStable(sel);
     return ((uint32_t)h2 << 16) | l;
   }
-  // all values of one turn: NZ before and after the others (a Z edge between)
+  // all values of one turn: NZ before and after the others (an index between)
   void EncReadAll(TEnc& e)
   {
     for (int k = 0; k < 4; k++)
     {
       uint32_t nz = EncRead32(0x68);
-      e.ra = EncRead32(0x60); e.rb = EncRead32(0x62); e.rq = (int32_t)EncRead32(0x64);
+      e.ra = (int32_t)EncRead32(0x60); e.rb = (int32_t)EncRead32(0x62); e.rq = (int32_t)EncRead32(0x64);
       e.rt = EncRead32(0x66); e.ne = EncRead32(0x6A); e.cq = (int32_t)EncRead32(0x6C);
       e.nz = EncRead32(0x68);
       if (e.nz == nz) break;
@@ -2728,24 +2734,26 @@ namespace
     Fpga::SetParam(0x10, a.thr); Fpga::SetParam(0x11, a.hys);
     Fpga::SetParam(0x12, b.thr); Fpga::SetParam(0x13, b.hys);
     Fpga::SetParam(0x17, 0);
+    Fpga::SetParam(0x18, encFlt);
     Fpga::SetParam(0x17, 0x80 | (encZFall ? 0x40 : 0) | (encLane[2] << 4) | (encLane[1] << 2) | encLane[0]);
   }
 
-  const int EncRows = 5;                // settings: A, B, Z, Z edge, rate
+  const int EncRows = 6;                // settings: A, B, Z, Z edge, rate, filter
   void EncDrawSettings(int sel)
   {
-    static const char* const label[5] = { "Encoder A", "Encoder B", "Index Z", "Z edge", "Sample rate" };
-    Bar(0, 20, W, 20 + EncRows * 16, clrBack);
+    static const char* const label[EncRows] = { "Encoder A", "Encoder B", "Index Z", "Z edge", "Sample rate", "Filter" };
+    Bar(0, 20, W, 20 + EncRows * 15, clrBack);
     for (int r = 0; r < EncRows; r++)
     {
-      int y = 20 + r * 16;
+      int y = 20 + r * 15;
       char s[32];
       if (r < 3) { s[0] = "ABCD"[(int)encLane[r]]; s[1] = 0; }
       else if (r == 3) strcpy(s, Lang::T(encZFall ? "falling" : "rising"));
-      else PutSI(s, 72e6f / arrDiv[nRate], "S/s");
+      else if (r == 4) PutSI(s, 72e6f / arrDiv[nRate], "S/s");
+      else { char* p = PutU(s, encFlt); strcpy(p, " = "); PutSI(p + 3, (encFlt + 1) * arrDiv[nRate] / 72e6f, "s"); }
       Text(8, y, clrDim, RGBTRANS, label[r]);
       int x = 150, w = Lang::Width(s);
-      if (r == sel) Bar(x - 3, y + 1, x + w + 3, y + 15, clrSel);
+      if (r == sel) Bar(x - 3, y, x + w + 3, y + 15, clrSel);
       uint16_t c = r < 3 ? clrLane[(int)encLane[r]] : clrText;
       Text(x, y, r == sel ? clrText : c, RGBTRANS, s);
     }
@@ -2754,65 +2762,74 @@ namespace
   // one line of the results: label, value
   void EncLine(int row, const char* label, const char* value, uint16_t c)
   {
-    int y = 112 + row * 16;
+    int y = 116 + row * 16;
     Bar(0, y, W, y + 16, clrBack);
     Text(8, y, clrDim, RGBTRANS, label);
     Text(180, y, c, RGBTRANS, value);
   }
 
-  void EncDrawValues(const TEnc& e, uint32_t minA, uint32_t maxA, uint32_t turns)
+  // the revolutions seen (a new index position): their lines, how many in
+  // a row had the same count
+  struct TEncStat { uint32_t turns, same, minL, maxL, last; };
+
+  void EncDrawValues(const TEnc& e, const TEncStat& st)
   {
     char s[64], *p;
     float rate = 72e6f / arrDiv[nRate];
-    if (e.nz < 2)
-    {
-      EncLine(0, "Lines per turn", e.nz ? "1 Z pulse, turn on" : "no Z yet: turn the shaft", clrWarn);
-      for (int r = 1; r < 6; r++) EncLine(r, "", "", clrText);
-      p = s; p = PutU(p, (uint32_t)(e.cq < 0 ? -e.cq : e.cq)); strcpy(p, e.cq < 0 ? " (-)" : "");
-      EncLine(4, "Position x4 now", s, clrText);
-      p = PutU(s, e.ne);
-      EncLine(5, "A/B errors", s, e.ne ? clrWarn : clrText);
-      return;
-    }
     uint32_t q = (uint32_t)(e.rq < 0 ? -e.rq : e.rq);
-    bool good = e.ra == e.rb && q == 4 * e.ra && e.ra > 0;
-    p = PutU(s, e.ra);
-    if (minA != maxA) { strcpy(p, "  ("); p = PutU(p + 3, minA); strcpy(p, ".."); p = PutU(p + 2, maxA); strcpy(p, ")"); }
-    EncLine(0, "Lines per turn (A)", s, good && minA == maxA ? clrOk : clrWarn);
-    p = PutU(s, e.rb); strcpy(p, " B, x4: "); p = PutU(p + 8, q);
-    EncLine(1, "B, quadrature x4", s, good ? clrText : clrWarn);
-    EncLine(2, "Direction", e.rq > 0 ? "A leads B" : e.rq < 0 ? "B leads A" : "-", clrText);
-    float t = e.rt / rate;
-    p = PutSI(s, t, "s"); strcpy(p, "  "); p = PutU(p + 2, (uint32_t)(60.0f / t + 0.5f)); strcpy(p, " rpm");
-    EncLine(3, "Turn", s, clrText);
-    p = PutU(s, (uint32_t)(e.cq < 0 ? -e.cq : e.cq)); strcpy(p, e.cq < 0 ? " (-)" : "");
-    strcpy(p + strlen(p), "  turns "); PutU(s + strlen(s), turns);
-    EncLine(4, "Position x4 now", s, clrText);
-    // samples per quadrature step: the rate is enough from about 4
-    float sps = q ? (float)e.rt / q : 0;
+    if (e.nz < 2 || !st.turns)
+    {
+      EncLine(0, "Lines per turn", e.nz ? "1 index, turn on" : "no Z yet: turn the shaft", clrWarn);
+      EncLine(1, "", "", clrText); EncLine(2, "", "", clrText); EncLine(3, "", "", clrText);
+    } else
+    {
+      p = PutU(s, st.last);
+      if (q & 3) strcpy(p, "  x4 not /4");
+      else if (st.minL != st.maxL) { strcpy(p, "  ("); p = PutU(p + 3, st.minL); strcpy(p, ".."); p = PutU(p + 2, st.maxL); strcpy(p, ")"); }
+      EncLine(0, "Lines per turn", s, !(q & 3) && st.same >= 2 ? clrOk : clrWarn);
+      p = PutU(s, st.turns); strcpy(p, ", "); p = PutU(p + 2, st.same); strcpy(p, Lang::T(" alike"));
+      EncLine(1, "Turns", s, clrText);
+      EncLine(2, "Direction", e.rq > 0 ? "A leads B" : e.rq < 0 ? "B leads A" : "-", clrText);
+      float t = e.rt / rate;
+      p = PutSI(s, t, "s"); strcpy(p, "  "); p = PutU(p + 2, (uint32_t)(60.0f / t + 0.5f)); strcpy(p, " rpm");
+      EncLine(3, "Turn", s, clrText);
+    }
+    // the angle from the index: x4 steps (and degrees when a turn is known)
+    int32_t d = e.nz ? e.cq - e.ra : e.cq;
+    p = s;
+    if (d < 0) *p++ = '-';
+    p = PutU(p, (uint32_t)(d < 0 ? -d : d));
+    if (e.nz && q >= 8)
+    {
+      int32_t deg = (int32_t)((float)d * 360.0f / q);
+      strcpy(p, "  "); p += 2;
+      if (deg < 0) { *p++ = '-'; deg = -deg; }
+      p = PutU(p, (uint32_t)deg); strcpy(p, " deg");
+    }
+    EncLine(4, e.nz ? "From the index x4" : "Position x4 now", s, clrText);
     p = PutU(s, e.ne);
-    if (sps > 0 && sps < 4) strcpy(p, "  rate too low");
-    else if (!good) strcpy(p, "  A, B, Z: check the lanes");
-    EncLine(5, "A/B errors", s, e.ne || (sps > 0 && sps < 4) || !good ? clrWarn : clrOk);
+    if (e.ne) strcpy(p, Lang::T("  filter, rate"));
+    EncLine(5, "A/B errors", s, e.ne ? clrWarn : clrOk);
   }
 
   void EncoderPage()
   {
     if (gLaVersion < LaVersionEnc)
     {
-      Status(clrWarn, "needs LAFPGA.BIN 9.03");
+      Status(clrWarn, "needs LAFPGA.BIN 9.04");
       return;
     }
     if (eRun != Idle) { eRun = Idle; }
     int sel = 0;
     LCD::Clear(clrBack);
     Bar(0, 0, W, 16, clrBar);
-    Text(4, 0, clrText, RGBTRANS, "Encoder: lines between Z (FPGA counters)");
+    Text(4, 0, clrText, RGBTRANS, "Encoder: x4 steps between indexes (FPGA)");
     Bar(0, H - 16, W, H, clrBar);
     Text(4, H - 16, clrDim, RGBTRANS, "F1 clear  F2 back  Up/Down/Left/Right: settings");
     EncDrawSettings(sel);
     EncStart();
-    uint32_t lastNz = 0, minA = 0xffffffff, maxA = 0, turns = 0, lastDraw = 0;
+    uint32_t lastNz = 0, lastDraw = 0;
+    TEncStat st = { 0, 0, 0, 0, 0 };
     TEnc e;
     while (true)
     {
@@ -2827,31 +2844,46 @@ namespace
         int d = key == KEY::Right ? 1 : -1;
         if (sel < 3) encLane[sel] = (int8_t)((encLane[sel] + d + 4) % 4);
         else if (sel == 3) encZFall = !encZFall;
-        else nRate = max(1, min(Rates - 1, nRate - d));   // right: faster; not 72 MS/s (A, B)
+        else if (sel == 4) nRate = max(1, min(Rates - 1, nRate - d));   // right: faster; not 72 MS/s (A, B)
+        else
+        {
+          // 0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255
+          static const uint8_t steps[] = { 0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255 };
+          int i = 0;
+          while (i < 15 && steps[i] < encFlt) i++;
+          i = max(0, min(15, i + d));
+          encFlt = steps[i];
+        }
         EncDrawSettings(sel);
         restart = true;
       }
       if (restart)
       {
         EncStart();
-        lastNz = 0; minA = 0xffffffff; maxA = 0; turns = 0;
+        lastNz = 0;
+        st = { 0, 0, 0, 0, 0 };
       }
       uint32_t now = SYS::GetTick();
-      if (now - lastDraw < 250 && !restart) continue;
+      if (now - lastDraw < 200 && !restart) continue;
       lastDraw = now;
       EncReadAll(e);
       if (e.nz != lastNz)
       {
-        if (e.nz >= 2)
+        uint32_t q = (uint32_t)(e.rq < 0 ? -e.rq : e.rq);
+        // a revolution of at least 2 lines (fewer: a lost step at the index)
+        if (e.nz >= 2 && q >= 8)
         {
-          if (e.ra < minA) minA = e.ra;
-          if (e.ra > maxA) maxA = e.ra;
-          turns += e.nz - (lastNz ? lastNz : 1);
+          uint32_t lines = (q + 2) / 4;
+          st.same = st.turns && lines == st.last ? st.same + 1 : 1;
+          if (!st.turns || lines < st.minL) st.minL = lines;
+          if (!st.turns || lines > st.maxL) st.maxL = lines;
+          st.last = lines;
+          st.turns++;
         }
         lastNz = e.nz;
         Sleep::Activity();
       }
-      EncDrawValues(e, minA == 0xffffffff ? e.ra : minA, maxA ? maxA : e.ra, turns);
+      EncDrawValues(e, st);
     }
     Fpga::SetParam(0x17, 0);
     LCD::Clear(clrBack);
@@ -2969,7 +3001,7 @@ int _main(void)
     RestoreImage();
     LCD::Clear(clrBack);
     Text(8, 90, clrTrig, RGBTRANS, "LAFPGA.BIN missing or not the logic");
-    Text(8, 106, clrTrig, RGBTRANS, "analyzer image (version 9.01 .. 9.03).");
+    Text(8, 106, clrTrig, RGBTRANS, "analyzer image (version 9.01 .. 9.04).");
     Text(8, 130, clrDim, RGBTRANS, "Copy it to the disk. Any key: exit");
     while (KEY::GetKey() == KEY::None);
     return 0;

@@ -3,7 +3,7 @@
  oscilloscope FPGA 2.67 (../scope): same pins, bus, registers, trigger and
  input registers; the FIFO RAM holds run length words of the four channels
  instead of the samples (LaRle.v, AddrCtrlLa.v, IO_CtrlLa.v); encoder
- counters (EncCnt.v, 9.03). Loaded into
+ counters (EncCnt.v, 9.04). Loaded into
  the FPGA by the application 66_logic for the time it runs (not flashed).
 *******************************************************************************/
 
@@ -62,9 +62,9 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
   wire	  [ 7:0]AThr_Link, AHys_Link, BThr_Link, BHys_Link;
   wire    [ 3:0]LaMask_Link;
   wire	  [15:0]ArmTime_Link;
-  // encoder counters (9.03, EncCnt.v)
+  // encoder counters (9.04, EncCnt.v)
   wire	  [ 3:0]Lv_Link;
-  wire	  [ 7:0]EncCfg_Link;
+  wire	  [ 7:0]EncCfg_Link, EncFlt_Link;
   wire	  [31:0]EncRA, EncRB, EncRQ, EncRT, EncNZ, EncNE, EncCQ;
 
   // LA104 (FPGA 2.67): the inputs are registered twice in MCI. Without it
@@ -172,7 +172,7 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
     .AThr( AThr_Link ), .AHys( AHys_Link ), .BThr( BThr_Link ), .BHys( BHys_Link ),
     .Mask( LaMask_Link ), .Word( Word_Link ), .Adv( Adv_Link ), .State( State_Link ), .Lv( Lv_Link ) );
 
-  EncCnt U6( .Mclk( MCI ), .Lv( Lv_Link ), .Cfg( EncCfg_Link ),
+  EncCnt U6( .Mclk( MCI ), .Lv( Lv_Link ), .Cfg( EncCfg_Link ), .Flt( EncFlt_Link ),
     .RA( EncRA ), .RB( EncRB ), .RQ( EncRQ ), .RT( EncRT ), .NZ( EncNZ ), .NE( EncNE ), .CQ( EncCQ ) );
 
   IO_CtrlLa U4( 
@@ -210,7 +210,7 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
     .Bptr( Bptr_Link ), .Wptr( W_Addr_Bus ), .Wrapped( Wrapped_Link ),
     .AThr( AThr_Link ), .AHys( AHys_Link ), .BThr( BThr_Link ), .BHys( BHys_Link ),
     .ArmTime( ArmTime_Link ), .LaMask( LaMask_Link ),
-    .EncCfg( EncCfg_Link ), .EncRA( EncRA ), .EncRB( EncRB ), .EncRQ( EncRQ ), .EncRT( EncRT ),
+    .EncCfg( EncCfg_Link ), .EncFlt( EncFlt_Link ), .EncRA( EncRA ), .EncRB( EncRB ), .EncRQ( EncRQ ), .EncRT( EncRT ),
     .EncNZ( EncNZ ), .EncNE( EncNE ), .EncCQ( EncCQ ),
     .DB( DB ) 
   );

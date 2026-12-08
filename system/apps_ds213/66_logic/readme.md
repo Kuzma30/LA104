@@ -57,23 +57,31 @@ Needs the STM32F103VE (512 KB flash, 64 KB RAM) of the DS203 HW 2.6x / 2.7x:
 code at 0x08068000 (58 KB, then 6 KB for the compiled translation), the
 capture (16 KB) in the RAM at 0x2000C000.
 
-## Encoder: lines per turn (item `Enc`, LAFPGA.BIN 9.03)
+## Encoder: lines per turn (item `Enc`, LAFPGA.BIN 9.04)
 
-The pulses of the encoder signals A and B between two index pulses Z are
-counted in the FPGA (`fpga_ds203/la/EncCnt.v`) at the sample rate, without
-the capture: any number of lines per turn, turn after turn. F3 / F4 on
+The FPGA (`fpga_ds203/la/EncCnt.v`) counts the quadrature position of the
+encoder at the sample rate, without the capture, and takes it at the index:
+at the chosen edge of Z when the shaft turns up (A leads B), at the other
+edge of Z when it turns down, so the same place of the shaft. Two different
+index positions are one revolution in x4 steps: lines per turn = x4 / 4,
+for any encoder. Turned by hand: going back and forth over Z, stopping on
+it or a bouncing Z gives the same index position again, no new turn (9.03
+counted the edges between two Z edges and was lost by that). F3 / F4 on
 `Enc` opens the page:
 
 - the lanes of A, B and Z (any of A, B with their thresholds, C, D), the
-  edge of Z, the sample rate (Up / Down: the setting, Left / Right: change)
-- lines per turn of A (min .. max over the turns), pulses of B, quadrature
-  steps x4, direction (A leads B: up), the time of a turn and rpm, the
-  position x4 now, the turns counted, A/B errors (both in one sample)
-- green when A = B and x4 = 4 x A; `rate too low` below 4 samples per x4
-  step (the rate must be above 16 x lines x turns per second)
+  edge of Z, the sample rate, the glitch filter (Up / Down: the setting,
+  Left / Right: change); the filter takes a change of A, B or Z when it
+  stayed for that many samples + 1 (contacts, noise on a slow edge; keep it
+  shorter than a quarter of a line at the highest speed)
+- lines per turn of the last turn (min .. max over the turns; green when
+  two turns in a row had the same count), the turns and how many in a row
+  were alike, direction, the time of a turn and rpm, the position from the
+  index in x4 steps and degrees, A/B errors (both in one sample: more
+  filter or a faster rate); `x4 not /4`: a step was lost
 - F1 clears, F2 back
 
-Without 9.03 (or for a picture of the signals): a capture with only the
+Without 9.04 (or for a picture of the signals): a capture with only the
 lanes of A and Z on takes 2 words per line and 2 per turn, so 4095 words
 hold a turn of about 2000 lines; the decoder Encoder shows the steps per
 turn. The oscilloscope (miniosc, Decode Encoder) counts A = C, B = D on

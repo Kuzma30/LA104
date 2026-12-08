@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261208a',
+  ver: '20261208b',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -76,7 +76,7 @@ const App = {
       decs: [],
       cur: { x1: 0, x2: 0 },
       gen: { kind: 'uart', p, cycles: 1, gapMs: 0, fire: false },
-      enc: { a: 2, b: 3, z: 0, zFall: false },
+      enc: { a: 2, b: 3, z: 0, zFall: false, flt: 3 },
       panel: 'capture', menuOff: false, listDec: -1,
       lang: (navigator.language || 'en').slice(0, 2) === 'uk' ? 'uk' : 'en',
     };
@@ -88,6 +88,7 @@ const App = {
     if (s && s.ver === 1) {
       for (const k in d) if (s[k] === undefined) s[k] = d[k];
       if (!s.enc) s.enc = d.enc;
+      if (s.enc.flt === undefined) s.enc.flt = 3;
       for (const k in d.gen.p) s.gen.p[k] = Object.assign({}, d.gen.p[k], s.gen.p[k] || {});
       this.S = s;
     } else {
@@ -900,17 +901,17 @@ const App = {
   async encStart() {
     const S = this.S;
     if (!this.demo && !Dev.connected()) { this.setStatus(t('Not connected: press Connect, or Demo for test signals'), 'err'); return; }
-    if (!this.demo && Dev.version < LA.EncVersion) { this.setStatus(t('needs LAFPGA.BIN 9.03'), 'err'); return; }
+    if (!this.demo && Dev.version < LA.EncVersion) { this.setStatus(t('needs LAFPGA.BIN 9.04'), 'err'); return; }
     this.mode = 'stop'; this.stopReq = true;
     while (this.busy) await new Promise(r => setTimeout(r, 30));
-    this.encHist = { minA: Infinity, maxA: 0, turns: 0, lastNz: 0 };
+    this.encHist = LA.encHist();
     this.encLast = null; this.encErr = '';
     try {
       if (!this.demo) await Dev.encStart(S, S.enc);
       this.encT0 = Date.now();
       this.encOn = true;
     } catch (e) { this.setStatus(e.message || String(e), 'err'); }
-    if (!this.encTimer) this.encTimer = setInterval(() => this.encPoll(), 300);
+    if (!this.encTimer) this.encTimer = setInterval(() => this.encPoll(), 200);
     this.renderPanel(); this.updateFront();
   },
   async encStopRun() {
@@ -923,14 +924,7 @@ const App = {
     this.encBusy = true;
     try {
       const v = this.demo ? LA.encDemo(this.encT0, LA.rate(this.S.rate)) : await Dev.encRead();
-      if (v) {
-        const H = this.encHist;
-        if (v.nz !== H.lastNz) {
-          if (v.nz >= 2) { H.minA = Math.min(H.minA, v.ra); H.maxA = Math.max(H.maxA, v.ra); H.turns += v.nz - Math.max(1, H.lastNz); }
-          H.lastNz = v.nz;
-        }
-        this.encLast = v;
-      }
+      if (v) { LA.encAdd(this.encHist, v); this.encLast = v; }
     } catch (e) { this.encErr = e.message || String(e); this.encOn = false; }
     this.encBusy = false;
     this.renderEnc();
@@ -940,46 +934,50 @@ const App = {
     if (!e) return;
     const v = this.encLast, H = this.encHist;
     if (this.encErr) { e.textContent = this.encErr; return; }
-    if (!v) { e.textContent = this.encOn ? t('waiting for the counters…') : t('Start: the FPGA counts the pulses between the Z pulses.'); return; }
+    if (!v) { e.textContent = this.encOn ? t('waiting for the counters…') : t('Start: the FPGA counts the quadrature position between the indexes.'); return; }
     const r = LA.encInterpret(v, LA.rate(this.S.rate));
     const L = [];
-    if (!r.turns) L.push(v.nz ? t('1 Z pulse: turn on') : t('no Z pulse yet: turn the shaft'));
+    if (!H.turns) L.push(v.nz ? t('1 index: turn on (a full turn)') : t('no Z yet: turn the shaft'));
     else {
-      L.push(t('Lines per turn') + ':  ' + v.ra + (H.minA !== H.maxA ? '  (' + H.minA + ' .. ' + H.maxA + ')' : '') + (r.std ? '' : '  ' + t('(not a usual number)')));
-      L.push(t('B pulses') + ': ' + v.rb + '   ' + t('x4 steps') + ': ' + r.x4);
+      const m = LA.encMode(H);
+      L.push(t('Lines per turn') + ':  ' + H.last + (H.min !== H.max ? '  (' + H.min + ' .. ' + H.max + ')' : '') + (r.whole ? '' : '  ' + t('x4 not divisible by 4')));
+      L.push(t('Turns') + ': ' + H.turns + '   ' + t('the same in a row') + ': ' + H.same + '   ' + t('most often') + ': ' + m.ppr + ' (' + m.n + ')');
       L.push(t('Direction') + ': ' + (r.dir > 0 ? t('A leads B') : r.dir < 0 ? t('B leads A') : '—'));
-      L.push(t('Turn') + ': ' + this.fmtT(r.turnS) + '   ' + r.rpm.toFixed(r.rpm < 100 ? 1 : 0) + ' ' + t('rpm') + '   ' + t('x4 steps') + ' ' + this.si(r.maxRate, '/s'));
-      L.push(t('Turns counted') + ': ' + H.turns);
+      if (r.turnS) L.push(t('Turn') + ': ' + this.fmtT(r.turnS) + '   ' + r.rpm.toFixed(r.rpm < 100 ? 1 : 0) + ' ' + t('rpm'));
     }
-    L.push(t('Position x4 now') + ': ' + v.cq + '   Z: ' + v.nz + '   ' + t('A/B errors') + ': ' + v.ne);
-    let verdict = '';
-    if (r.turns) {
-      if (r.slow) verdict = t('the sample rate is too low for this speed: a faster rate');
-      else if (!r.good) verdict = t('A, B and x4 do not agree: check the lanes, the thresholds and the wiring');
-      else if (v.ne) verdict = t('quadrature errors: noise or a too slow sample rate');
-      else verdict = t('Encoder') + ': ' + v.ra + ' ' + t('lines per turn') + ', ' + (r.dir > 0 ? t('A leads B') : t('B leads A')) + ', ' + t('index Z once per turn') + ' ✓';
+    L.push((v.nz ? t('From the index x4') : t('Position x4 now')) + ': ' + r.from + (r.deg !== undefined ? '  (' + r.deg.toFixed(1) + '°)' : '') +
+      '   ' + t('indexes') + ': ' + v.nz + '   ' + t('A/B errors') + ': ' + v.ne);
+    let verdict = '', bad = false;
+    if (H.turns) {
+      const m = LA.encMode(H);
+      if (v.ne) { verdict = t('quadrature errors: noise (more filter) or a too slow sample rate'); bad = true; }
+      else if (!r.whole) { verdict = t('a step was lost at the index: more filter or a faster rate'); bad = true; }
+      else if (H.same >= 2 || m.n >= 3) verdict = t('Encoder') + ': ' + m.ppr + ' ' + t('lines per turn') + (LA.stdPpr.indexOf(m.ppr) >= 0 ? '' : ' ' + t('(not a usual number)')) +
+        ', ' + (r.dir > 0 ? t('A leads B') : t('B leads A')) + ' ✓';
+      else verdict = t('turn on: a second turn with the same count confirms it');
     }
     e.textContent = L.join('\n') + (verdict ? '\n\n' + verdict : '');
-    e.className = 'readout' + (r.turns && (!r.good || r.slow || v.ne) ? ' err' : '');
+    e.className = 'readout' + (bad ? ' err' : '');
   },
   panel_enc() {
     const S = this.S, E = S.enc;
     const lanes = [0, 1, 2, 3].map(k => [k, LA.laneName[k]]);
     const set = fn => v => { fn(v); this.save(); if (this.encOn) this.encStart(); else this.renderPanel(); };
+    const rate = LA.rate(S.rate);
     const out = [
-      h('div', { class: 'hint' }, t('The pulses of A and B between two index pulses Z are counted in the FPGA (LAFPGA.BIN 9.03) at the sample rate: no capture, so any number of lines per turn and many turns.')),
+      h('div', { class: 'hint' }, t('The FPGA (LAFPGA.BIN 9.04) counts the quadrature position at the sample rate and takes it at the index Z: two different index positions are one turn. Also by hand: back and forth over Z or a bouncing Z is no new turn.')),
       this.row(t('Encoder A'), this.select(lanes, E.a, set(v => { E.a = +v; }))),
       this.row(t('Encoder B'), this.select(lanes, E.b, set(v => { E.b = +v; }))),
       this.row(t('Index Z'), this.select(lanes, E.z, set(v => { E.z = +v; })),
         this.seg([[false, '↑'], [true, '↓']], E.zFall, set(v => { E.zFall = v; }))),
       this.row(t('Sample rate'), this.select(LA.divs.map((d, i) => [i, this.rateText(i)]).slice(1), S.rate, set(v => { S.rate = +v; }))),
-      h('div', { class: 'hint' }, t('At least 4 samples per x4 step: rate > 4 x lines x 4 x turns per second. A and B (analog inputs) use the thresholds of Capture.')),
+      this.row(t('Filter'), this.select(LA.encFilters.map(f => [f, f + ' = ' + this.fmtT((f + 1) / rate)]), E.flt, set(v => { E.flt = +v; }))),
+      h('div', { class: 'hint' }, t('Filter: a change of A, B or Z counts when it stays that long (contacts, noise of a slow edge). Shorter than a quarter of a line at the highest speed.')),
       h('div', { class: 'rowbtn' },
         h('button', { class: 'primary', onclick: () => this.encStart() }, this.encOn ? t('Clear') : t('Start')),
         h('button', { onclick: () => this.encStopRun(), disabled: !this.encOn }, t('Stop'))),
       h('pre', { id: 'encout', class: 'readout' }),
-      Dev.connected() && Dev.version < LA.EncVersion ? h('div', { class: 'hint err' }, t('needs LAFPGA.BIN 9.03')) : null,
-      h('div', { class: 'hint' }, t('Without the counters: a capture with only the lanes A and Z on holds about 2000 lines per turn (2 words per line, 2 per Z); the Encoder decoder shows them too.')),
+      Dev.connected() && Dev.version < LA.EncVersion ? h('div', { class: 'hint err' }, t('needs LAFPGA.BIN 9.04')) : null,
     ];
     requestAnimationFrame(() => this.renderEnc());
     return out;

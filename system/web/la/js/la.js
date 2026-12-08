@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261208a',
+  ver: '20261208b',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -204,36 +204,66 @@ const LA = {
 
 
   // ------------------------------------------------------------ encoder counters
-  // LAFPGA.BIN 9.03 (fpga_ds203/la/EncCnt.v): the pulses of the encoder
-  // signals A, B between the index pulses Z, counted in the FPGA at the
-  // sample rate (no capture buffer: any number of lines per turn).
+  // LAFPGA.BIN 9.04 (fpga_ds203/la/EncCnt.v): the quadrature position of the
+  // encoder, counted in the FPGA at the sample rate, latched at the index
+  // (the chosen edge of Z turning up, the other edge turning down: the same
+  // place of the shaft). Two different index positions are one revolution:
+  // also turned by hand (back and forth over Z, a bouncing Z: no new turn).
   // Register 0x17: lanes of A, B, Z (0 A, 1 B, 2 C, 3 D), bit 6 Z falling,
-  // bit 7 on. Select 0x60.. RA, RB, RQ, RT, NZ, NE, CQ (32 bit pairs).
-  EncVersion: 903,
+  // bit 7 on; register 0x18: glitch filter (samples). Select 0x60.. RA the
+  // position at the last index, RB at the index before, RQ = RA - RB, RT
+  // samples between them, NZ indexes, NE A/B errors, CQ the position now.
+  EncVersion: 904,
   encCfg(e) { return 0x80 | (e.zFall ? 0x40 : 0) | ((e.z & 3) << 4) | ((e.b & 3) << 2) | (e.a & 3); },
   encSel: { ra: 0x60, rb: 0x62, rq: 0x64, rt: 0x66, nz: 0x68, ne: 0x6a, cq: 0x6c },
+  encFilters: [0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255],
   stdPpr: [1, 2, 4, 5, 8, 10, 12, 16, 20, 24, 25, 30, 32, 36, 40, 48, 50, 60, 64, 72, 80, 90, 96, 100, 120, 125, 128,
     150, 180, 200, 240, 250, 256, 300, 320, 360, 400, 480, 500, 512, 600, 625, 720, 800, 900, 1000, 1024, 1200, 1250,
     1500, 1800, 2000, 2048, 2400, 2500, 3000, 3600, 4000, 4096, 5000, 6000, 8192, 10000],
-  // the values of the counters -> what the encoder is
+  // the values of the counters -> the last revolution
   encInterpret(v, rate) {
-    const r = { turns: v.nz >= 2, ppr: v.ra, x4: Math.abs(v.rq), dir: Math.sign(v.rq) };
+    const x4 = Math.abs(v.rq | 0);
+    const r = { turns: v.nz >= 2 && x4 >= 8, x4, dir: Math.sign(v.rq | 0), ppr: Math.round(x4 / 4) };
+    r.whole = x4 % 4 === 0;
+    r.from = v.nz ? (v.cq | 0) - (v.ra | 0) : v.cq | 0;           // x4 steps from the index
     if (!r.turns) return r;
-    r.good = v.ra > 0 && v.ra === v.rb && r.x4 === 4 * v.ra;
+    r.deg = r.from * 360 / x4;
     r.turnS = v.rt / rate;
     r.rpm = r.turnS > 0 ? 60 / r.turnS : 0;
-    r.sps = r.x4 ? v.rt / r.x4 : 0;           // samples per x4 step
-    r.slow = r.sps > 0 && r.sps < 4;
-    r.std = this.stdPpr.indexOf(v.ra) >= 0;
-    r.maxRate = r.x4 && r.turnS ? r.x4 / r.turnS : 0;      // x4 steps per second
+    r.sps = x4 ? v.rt / x4 : 0;              // samples per x4 step
+    r.std = this.stdPpr.indexOf(r.ppr) >= 0;
     return r;
   },
-  // demo: an encoder of 1024 lines at about 1500 rpm
+  // the revolutions seen: a new value of NZ with one revolution (>= 2 lines)
+  encAdd(H, v) {
+    if (v.nz === H.lastNz) return false;
+    H.lastNz = v.nz;
+    const x4 = Math.abs(v.rq | 0);
+    if (v.nz < 2 || x4 < 8) return false;
+    const ppr = Math.round(x4 / 4);
+    H.same = H.turns && ppr === H.last ? H.same + 1 : 1;
+    H.min = H.turns ? Math.min(H.min, ppr) : ppr;
+    H.max = H.turns ? Math.max(H.max, ppr) : ppr;
+    H.count[ppr] = (H.count[ppr] || 0) + 1;
+    H.last = ppr;
+    H.turns++;
+    return true;
+  },
+  encHist() { return { turns: 0, same: 0, min: 0, max: 0, last: 0, lastNz: 0, count: {} }; },
+  // the count seen most often
+  encMode(H) {
+    let best = 0, n = 0;
+    for (const k in H.count) if (H.count[k] > n) { n = H.count[k]; best = +k; }
+    return { ppr: best, n };
+  },
+  // demo: an encoder of 1024 lines turned by hand: on, back a little, on
   encDemo(t0, rate) {
-    const turnS = 0.04 + 0.0004 * Math.sin(Date.now() / 700), ppr = 1024;
-    const el = (Date.now() - t0) / 1000, nz = Math.floor(el / turnS);
-    const frac = el / turnS - nz;
-    return { ra: ppr, rb: ppr, rq: 4 * ppr, rt: Math.round(turnS * rate), nz, ne: 0, cq: Math.floor(frac * 4 * ppr) };
+    const el = (Date.now() - t0) / 1000, ppr = 1024, x4 = 4 * ppr;
+    // the angle in turns: 0.7 turn/s with a swing of 0.15 turn back every 2 s
+    const turns = 0.7 * el - 0.15 * Math.max(0, Math.sin(el * Math.PI)) ;
+    const pos = Math.round(turns * x4);
+    const k = Math.floor(pos / x4);
+    return { ra: k * x4, rb: (k - 1) * x4, rq: x4, rt: Math.round(rate / 0.7), nz: k + 1, ne: 0, cq: pos };
   },
 
   // ------------------------------------------------------------ demo

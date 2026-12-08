@@ -155,31 +155,34 @@ CH_C and CH_D are digital.
 
 Version 268 in the status word ("2.68").
 
-## Logic analyzer image: encoder counters (LAFPGA 9.03, `la/EncCnt.v`)
+## Logic analyzer image: encoder counters (LAFPGA 9.04, `la/EncCnt.v`)
 
 The run length image of the logic analyzer (`la/`, `ice65/build_la.sh`,
-`tb/run_la.sh`) counts the pulses of an encoder between the index pulses at
-the sample rate, independent of the capture (lanes off in register 0x16 are
-counted too):
+`tb/run_la.sh`) counts the quadrature position of an encoder at the sample
+rate, independent of the capture (lanes off in register 0x16 are counted
+too), and takes it at the index:
 
 | what | how |
 |------|-----|
-| control | register `0x17`: bits 1..0 lane of A, 3..2 B, 5..4 Z (0 A, 1 B, 2 C, 3 D), bit 6 Z falling, bit 7 on (0: all 0) |
-| per turn | at a Z edge: Select `0x60`/`0x61` rising edges of A, `0x62`/`0x63` of B, `0x64`/`0x65` quadrature steps x4 (signed, A leads B: up), `0x66`/`0x67` samples |
-| totals | `0x68`/`0x69` Z edges, `0x6A`/`0x6B` errors (A and B in one sample), `0x6C`/`0x6D` the position x4 now (since the last Z) |
+| control | register `0x17`: bits 1..0 lane of A, 3..2 B, 5..4 Z (0 A, 1 B, 2 C, 3 D), bit 6 the index is the falling edge of Z turning up, bit 7 on (0: all 0); register `0x18`: glitch filter, a change counts after Flt + 1 equal samples |
+| index | the chosen edge of Z turning up, the other edge turning down (the same place of the shaft); the position on the low side of that boundary is latched when it differs from the last one |
+| results | Select `0x60`/`0x61` the position at the last index, `0x62`/`0x63` at the index before, `0x64`/`0x65` their difference (one turn in x4 steps, signed, A leads B: up), `0x66`/`0x67` samples between them, `0x68`/`0x69` indexes, `0x6A`/`0x6B` errors (A and B in one sample), `0x6C`/`0x6D` the position now |
 
-32 bit values, low / high word; the per turn values change only at a Z
-edge (read Z before and after). The decoded events are registered before
-the 32 bit adders. Version 903 in the status word ("9.03"). The analyzer
-uses the trigger logic of 2.67 (`la/SignalLa.v`, a copy: 2.68 changed the
-ports of `scope/Signal.v`, so the image did not build any more). With
-`la/SignalLa.v` and without the counters the build gives the LAFPGA.BIN of
-the release byte for byte. 2215 of 3520 logic cells; the estimate of MCI is
-46 MHz (57 MHz before), the longest path is the comparator of the trigger
-of CH_A (the analog inputs work up to 36 MS/s anyway), not the counters.
+32 bit values, low / high word; the index values change only at a new
+index (read NZ before and after). Turned by hand, back and forth over Z or
+a bouncing Z gives the same position: no new turn (9.03 counted the edges
+of A and B between two Z edges and started a new turn at every Z edge).
+The events are registered before the 32 bit adders, the latch two samples
+later from flip-flops (compare and difference). Version 904 in the status
+word ("9.04"). The analyzer uses the trigger logic of 2.67
+(`la/SignalLa.v`, a copy: 2.68 changed the ports of `scope/Signal.v`).
+2411 of 3520 logic cells; the estimate of MCI is 47.9 MHz (9.01: 48 MHz,
+runs at 72 MHz), the longest path is in the capture, not the counters.
 `tb/run_la.sh`: 37 lines per turn on C / D with Z on CH_A (lane C only in
-the capture), +148 / -148 steps, 444 samples per turn, errors, clear, and
-the captures before and after as before.
+the capture): +148 steps and 444 samples per turn, 12 swings back and forth
+over Z (no new turn, the position from the index -8..8), -148 backwards,
+an A/B glitch is 2 errors without the filter, a Z glitch far from Z is an
+index without the filter and nothing with 2 samples, clear, version.
 
 ## Tests (`tb/run.sh`)
 
