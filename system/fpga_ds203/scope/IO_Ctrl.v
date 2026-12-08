@@ -8,8 +8,9 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
                 nPD, Trigg_Mode, Vthreshold, Tthreshold, CtrlReg, 
                 C_Rise, C_Fall, D_Rise, D_Fall, CntClr,
                 A_Edges, B_Edges, InitA, InitB,
-                QAR, QAF, QBR, QBF, LAR, LAF, LBR, LBF, ZGray,
-                SGray, EGray, LSync, QCtrl, AThr, AHys, BThr, BHys, DB );
+                QAR, QAF, QBR, QBF, ZGray,
+                SGray, EGray, LSync, QCtrl, AThr, AHys, BThr, BHys,
+                LPrev, LErr, EPrev, ZT, LZT, DB );
 
   input     CE;                 // Databus selece enable -> Active high
   input     nRD;                // Databus read enable   -> Active low
@@ -83,8 +84,9 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   //   Select 0x20: reading latches the four counters of A = C, B = D (pins),
   //          word 0 is returned, 0x21..0x27 the other words of the latch
   //          (AR lo/hi, AF lo/hi, BR lo/hi, BF lo/hi)
-  //   Select 0x28: the same for these counters captured at the last Z, and
-  //          the Z counter, 0x29..0x2F the other words, 0x30 the Z counter
+  //   Select 0x28: latches the Z counter (0x30); FPGA 2.64..2.68: the four
+  //          counters captured at the last Z, 2.69: the samples and errors
+  //          of the window between two Z (see below)
   //   Select 0x38: latches the position of the decoder in MCI (word 0),
   //          its errors and its position at the last Z with the Z counter:
   //          0x39 position hi, 0x3A errors, 0x3B / 0x3C position at Z,
@@ -94,10 +96,6 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   input     [23:0]QAF;
   input     [23:0]QBR;
   input     [23:0]QBF;
-  input     [23:0]LAR;
-  input     [23:0]LAF;
-  input     [23:0]LBR;
-  input     [23:0]LBF;
   input     [15:0]ZGray;
   input     [23:0]SGray;
   input     [ 7:0]EGray;
@@ -107,6 +105,23 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   output    [ 7:0]AHys;
   output    [ 7:0]BThr;
   output    [ 7:0]BHys;
+
+  // LA104 (FPGA 2.69): windows between two pulses of Z (QuadSync), as the
+  //   gated counters of LAFPGA 9.06 (start / stop pulses on Z):
+  //   - Select 0x38 latches also 0x3E / 0x3F: the position at the Z before
+  //     the last one (Gray, 24 bit): steps of the window = 0x3B - 0x3E
+  //   - Select 0x28 latches (instead of the pin counters at Z, removed to
+  //     make room) with the Z counter (0x30):
+  //     0x28 / 0x29 bits 7..0: samples since the last Z (binary, 24 bit,
+  //     2^24 - 1 = more), 0x29 bits 15..8: errors (as 0x3A) at the last Z,
+  //     0x2A / 0x2B bits 7..0: samples from the Z before to the last Z,
+  //     0x2B bits 15..8: errors at the Z before
+  //   Select 0x1C: ID 0xC0DA
+  input     [23:0]LPrev;
+  input     [ 7:0]LErr;
+  input     [ 7:0]EPrev;
+  input     [23:0]ZT;
+  input     [23:0]LZT;
 
   inout     [15:0]DB;           // Data bus to MCU
 
@@ -140,7 +155,7 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   wire      [15:0]HoldW;
   // version in the status word (SYS: FPGAVER = status >> 6): "2.68"
   // (2.65 was a variant with a smaller buffer, not this line)
-  wire      [ 9:0]Version = 10'd268;
+  wire      [ 9:0]Version = 10'd269;
 
   initial begin
     CntCtrl = 0; OsSize = 0; Tthreshold = 0; Delay1 = 0;
@@ -185,17 +200,18 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
    if ( Select == 8'h20 )
      HoldQ <= { 8'h0, QBF, 8'h0, QBR, 8'h0, QAF, 8'h0, QAR };
    else if ( Select == 8'h28 ) begin
-     HoldQ <= { 8'h0, LBF, 8'h0, LBR, 8'h0, LAF, 8'h0, LAR };
+     HoldQ <= { 64'h0, EPrev, LZT, LErr, ZT };
      HoldZ <= ZGray;
-   end else if ( Select == 8'h38 )
-     HoldQ <= { 32'h0, ZGray, 8'h0, LSync, 8'h0, EGray, 8'h0, SGray };
+   end
+   else if ( Select == 8'h38 )
+     HoldQ <= { 8'h0, LPrev, ZGray, 8'h0, LSync, 8'h0, EGray, 8'h0, SGray };
   end
 
   always @( negedge nRD ) begin
    if ( Select[7:4] == 4'h2 || Select[7:3] == 5'b00111 || Select == 8'h30 ) begin
      case( Select )
        8'h20:   Data <= QAR[15:0];
-       8'h28:   Data <= LAR[15:0];
+       8'h28:   Data <= ZT[15:0];
        8'h38:   Data <= SGray[15:0];
        8'h30:   Data <= HoldZ;
        default: Data <= HoldW;
@@ -211,6 +227,7 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
      8'h19:   Data <= 16'hC0D4;
      8'h1A:   Data <= 16'hC0D6;
      8'h1B:   Data <= 16'hC0D8;
+     8'h1C:   Data <= 16'hC0DA;
      default: Data <= 0;
    endcase 
   end

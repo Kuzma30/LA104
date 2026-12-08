@@ -57,6 +57,7 @@ namespace Decoder
         uint8_t cntSource;                   // ECountSource
         uint8_t quadRes;                     // EQuadRes
         uint8_t quadDir;                     // 1 = reverse the direction
+        uint8_t quadZ;                       // QuadCounter::EZMode: index, gate, gate continuous
         // invert[Encoder]: Z is active low
         uint8_t usbSpeed;                    // EUsbSpeed
     };

@@ -81,9 +81,12 @@ endmodule
  known then). A = CH_C and B = CH_D are counted by QuadCnt as well, without
  this limit.
 
- At the active edge of Z both the position of this decoder and the four
- counters of QuadCnt are captured and the Z counter is incremented. The
- total position is never cleared by Z.
+ At the active edge of Z the position of this decoder is captured and the Z
+ counter is incremented. The total position is never cleared by Z. (FPGA
+ 2.64..2.68 captured the four counters of QuadCnt as well; 2.69 keeps
+ instead the capture of the Z before, the errors and the samples between
+ the two: a window between two pulses of Z, e.g. a start and a stop pulse,
+ as the gated counters of LAFPGA 9.06 in the mode quadrature.)
 
  Ctrl: bit 1..0 source of A, bit 3..2 B, bit 5..4 Z (0 CH_A, 1 CH_B,
        2 CH_C, 3 CH_D), bit 6 Z on, bit 7 Z active low
@@ -91,24 +94,32 @@ endmodule
        sample value as in the FIFO)
 *******************************************************************************/
 
-module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys,
-                 QAR, QAF, QBR, QBF, LAR, LAF, LBR, LBF, ZGray,
-                 SGray, EGray, LSync, LevA, LevB );
+module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys, ZGray,
+                 SGray, EGray, LSync, LevA, LevB, LPrev, LErr, EPrev, ZT, LZT );
 
   input         Mclk;
   input  [17:0] Din;            // 0~7 CH_A, 8~15 CH_B (as written to the FIFO), 16 CH_C, 17 CH_D
   input  [17:0] DinP;           // Din one sample before (FPGA 2.67)
   input  [ 7:0] Ctrl;
   input  [ 7:0] AThr, AHys, BThr, BHys;
-  input  [23:0] QAR, QAF, QBR, QBF;
-  output [23:0] LAR, LAF, LBR, LBF;
   output [15:0] ZGray;          // number of Z pulses
   output [23:0] SGray;          // position of this decoder
   output [ 7:0] EGray;          // errors (A and B changed in one sample)
   output [23:0] LSync;          // SGray captured at the last Z
   output        LevA, LevB;     // comparator levels of CH_A / CH_B (EdgeSync)
+  // FPGA 2.69: the Z before the last one, for windows between two pulses of
+  // Z (start / stop of a count, as the gated counters of LAFPGA 9.06): the
+  // steps of the window = LSync - LPrev, its errors LErr - EPrev, read
+  // together (latched at once with 0x38)
+  output [23:0] LPrev;          // SGray captured at the Z before
+  output [ 7:0] LErr;           // EGray captured at the last Z
+  output [ 7:0] EPrev;          // EGray captured at the Z before
+  output [23:0] ZT;             // samples since the last Z (2^24 - 1: more)
+  output [23:0] LZT;            // samples from the Z before to the last Z
 
-  reg    [23:0] LAR, LAF, LBR, LBF, LSync;
+  reg    [23:0] LSync, LPrev;
+  reg    [ 7:0] LErr, EPrev;
+  reg    [23:0] ZT, LZT;
   reg    [15:0] ZBin, ZGray;
   reg    [ 7:0] EBin, EGray;
   reg    [23:0] SBin, SGray;
@@ -140,7 +151,7 @@ module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys,
   wire   [15:0] ZNext = ZBin + 1;
 
   initial begin
-    LAR = 0; LAF = 0; LBR = 0; LBF = 0; LSync = 0;
+    LSync = 0; LPrev = 0; ZT = 0; LZT = 0; LErr = 0; EPrev = 0;
     ZBin = 0; ZGray = 0; EBin = 0; EGray = 0; SBin = 0; SGray = 0;
     LvA = 0; LvB = 0; A = 0; B = 0; Z = 0; C1 = 0; C2 = 0; D1 = 0; D2 = 0; Phase = 0; Active = 0;
   end
@@ -172,13 +183,16 @@ module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys,
     end
 
     // index
+    if ( !( &ZT ) )
+      ZT <= ZT + 24'd1;         // replaced by 0 at a Z below
     Active <= ZOn && Z;
     if ( ZOn && Z && !Active ) begin
-      LAR   <= QAR;
-      LAF   <= QAF;
-      LBR   <= QBR;
-      LBF   <= QBF;
       LSync <= SGray;
+      LPrev <= LSync;
+      LErr  <= EGray;
+      EPrev <= LErr;
+      LZT   <= ZT;
+      ZT    <= 0;
       ZBin  <= ZNext;
       ZGray <= ZNext ^ ( ZNext >> 1 );
     end

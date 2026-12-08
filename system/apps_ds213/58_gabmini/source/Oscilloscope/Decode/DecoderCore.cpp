@@ -90,6 +90,7 @@ namespace Decoder
         cfg.ch[Encoder][2] = Ch1;
         cfg.quadRes = QuadX4;
         cfg.quadDir = 0;
+        cfg.quadZ = 0;
         cfg.usbSpeed = UsbAuto;
     }
 

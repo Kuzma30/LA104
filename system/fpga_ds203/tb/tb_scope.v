@@ -335,6 +335,7 @@ module tb_scope;
     integer zwidth = 2;                 // Z high for this many steps
     integer ppr4 = 400;                 // steps per revolution
     integer qmode = 0;                  // 0: A, B on C, D, Z on CH_A; 1: A, B on CH_A, CH_B, Z on C
+    reg zhand = 0;                      // Z not from the position: start / stop pulses by the test
     // forward: (A,B) 00 -> 10 -> 11 -> 01
     task qstep(input integer dir);
         reg [1:0] st;
@@ -349,7 +350,7 @@ module tb_scope;
             if (qmode == 0) begin
                 Din[16] = za;
                 Din[17] = zb;
-                zval = zz ? 8'd220 : 8'd30;
+                if (!zhand) zval = zz ? 8'd220 : 8'd30;
             end else begin
                 // analog levels with some noise within the hysteresis
                 aval = za ? 8'd200 + ($random & 7) : 8'd40 + ($random & 7);
@@ -411,6 +412,47 @@ module tb_scope;
             s_atz = gray2bin({qw[4], qw[3]});
             s_atz = {{8{s_atz[23]}}, s_atz[23:0]};
             s_z   = gray2bin({16'h0, qw[5]});
+            for (k = 6; k < 8; k = k + 1) begin
+                set_param(5, 8'h38 + k);
+                C_D = 1; H_L = 0; #GPIO;
+                bus_read(w);
+                qw[k] = w;
+                C_D = 0; #GPIO;
+            end
+            s_prev = gray2bin({qw[7], qw[6]});
+            s_prev = {{8{s_prev[23]}}, s_prev[23:0]};
+        end
+    endtask
+    // FPGA 2.69: the window between the last two Z: samples since the last
+    // Z, errors at the last Z, samples between the two, errors at the Z
+    // before, the Z counter (all latched by 0x28)
+    reg [31:0] s_prev, w_now, w_len;
+    time tz0, tz1;
+    reg [7:0]  w_err, w_errp;
+    reg [15:0] w_z;
+    task read_win;
+        begin
+            for (k = 0; k < 4; k = k + 1) begin
+                set_param(5, 8'h28 + k);
+                C_D = 1; H_L = 0; #GPIO;
+                bus_read(w);
+                qw[k] = w;
+                C_D = 0; #GPIO;
+            end
+            set_param(5, 8'h30); C_D = 1; H_L = 0; #GPIO; bus_read(w); C_D = 0; #GPIO;
+            w_z    = gray2bin({16'h0, w});
+            w_now  = {8'h0, qw[1][7:0], qw[0]};
+            w_err  = gray2bin({24'h0, qw[1][15:8]});
+            w_len  = {8'h0, qw[3][7:0], qw[2]};
+            w_errp = gray2bin({24'h0, qw[3][15:8]});
+        end
+    endtask
+    // the position at the last Z in the frame of the pin counters (q0 / sp0)
+    task read_z(output [31:0] pos, output [15:0] zc);
+        begin
+            read_sync;
+            pos = s_atz - sp0 + q0;
+            zc = s_z;
         end
     endtask
     reg [31:0] q0, q1, qz, qz0, sp0;
@@ -459,7 +501,7 @@ module tb_scope;
         set_param(5, 8'h18); C_D = 1; H_L = 0; #GPIO; bus_read(w); C_D = 0;
         check("id 0xC0D2", w == 16'hC0D2);
         H_L = 0; #GPIO; bus_read(w);
-        check("version 2.68 in status", (w >> 6) == 268);
+        check("version 2.69 in status", (w >> 6) == 269);
 
         // counts since power up equal the model
         read_cnt(8'h10, cr); read_cnt(8'h12, cf); read_cnt(8'h14, dr); read_cnt(8'h16, df);
@@ -514,6 +556,7 @@ module tb_scope;
         Din[16] = 0; #1000; Din[17] = 0; #999000;
         qpos = 0;
         read_quad(8'h20, q0, zc);
+        read_sync; sp0 = s_pos;         // the decoder in MCI counts C, D too
         qmove(1000);
         read_quad(8'h20, q1, zc);
         $display("     forward 1000: %0d", $signed(q1 - q0));
@@ -537,45 +580,95 @@ module tb_scope;
         set_param(8'h10, 128);
         set_param(8'h11, 8);
         set_param(8'h0f, 8'h4e);       // A = C, B = D, Z = CH_A on
-        read_quad(8'h28, qz0, zc0);
+        read_z(qz0, zc0);
         // to a revolution boundary, then 3 revolutions forward
         qmove(500 + 10);                // position 10 (model)
-        read_quad(8'h28, qz, zc);
+        read_z(qz, zc);
         // from -500 to 10: Z at -400 and at 0, latched at the first Z step
         $display("     Z from -500 to 10: count %0d, latched %0d", zc - zc0, $signed(qz - q0));
-        check("2 Z, latched at 0", zc - zc0 == 2 && $signed(qz - q0) == 0);
+        // 2.69: the position at Z comes from the decoder in MCI (the pin
+        // counters at Z were removed): Z on CH_A comes one sample before the
+        // C / D of the same step, the step with Z is captured before or after
+        check("2 Z, latched at 0 +-1", zc - zc0 == 2 && $signed(qz - q0) >= -1 && $signed(qz - q0) <= 1);
         zc0 = zc;
         qmove(3 * 400);
-        read_quad(8'h28, qz, zc);
+        read_z(qz, zc);
         read_quad(8'h20, q1, w);
         $display("     3 revolutions: Z count %0d, latched %0d, now %0d", zc - zc0, $signed(qz - q0), $signed(q1 - q0));
-        check("3 revs: 3 Z, at 1200, pos 1210", zc - zc0 == 3 && $signed(qz - q0) == 1200 && $signed(q1 - q0) == 1210);
-        check("in the revolution: 10", $signed(q1 - qz) == 10);
+        check("3 revs: 3 Z, at 1200 +-1, pos 1210", zc - zc0 == 3 && $signed(qz - q0) >= 1199 && $signed(qz - q0) <= 1201 && $signed(q1 - q0) == 1210);
+        check("in the revolution: 10 +-1", $signed(q1 - qz) >= 9 && $signed(q1 - qz) <= 11);
 
         // backward: Z high at 1200 and 1201, going down from 1210 the
         // first position with Z is 1201
         qmove(-20);
-        read_quad(8'h28, qz, zc);
+        read_z(qz, zc);
         $display("     backward over Z: latched %0d", $signed(qz - q0));
-        check("backward: Z at 1201", $signed(qz - q0) == 1201);
+        check("backward: Z at 1201 +-1", $signed(qz - q0) >= 1200 && $signed(qz - q0) <= 1202);
 
         // noise around the threshold (within the hysteresis): no Z
-        read_quad(8'h28, qz0, zc0);
+        read_z(qz0, zc0);
         for (i = 0; i < 40; i = i + 1) begin
             zval = (i & 1) ? 8'd133 : 8'd123; #200000;
         end
         zval = 30; #200000;
-        read_quad(8'h28, qz, zc);
+        read_z(qz, zc);
         check("noise within hysteresis: no Z", zc == zc0);
         // active low: the edge to low counts
         set_param(8'h0f, 8'hce);       // active low
-        read_quad(8'h28, qz0, zc0);
+        read_z(qz0, zc0);
         zval = 220; #500000; zval = 30; #500000;
-        read_quad(8'h28, qz, zc);
+        read_z(qz, zc);
         check("active low", zc - zc0 == 1);
         zval = 220; #500000;            // inactive again (no count)
-        read_quad(8'h28, qz, zc);
+        read_z(qz, zc);
         check("active low: high not counted", zc - zc0 == 1);
+
+        // ---- 2.69: a window between two pulses of Z (start / stop)
+        $display("---- window between two Z (start / stop pulses)");
+        set_param(5, 8'h1C); C_D = 1; H_L = 0; #GPIO; bus_read(w); C_D = 0; #GPIO;
+        check("id 0xC0DA", w == 16'hC0DA);
+        zhand = 1; zval = 30;
+        set_param(8'h0f, 8'h4e);        // active high again
+        #500000;
+        read_win; zc0 = w_z; qbase = qpos;
+        // start: a short pulse (0.5 us), the shaft forward, back, forward
+        tz0 = $time;
+        zval = 220; #500000; zval = 30; #500000;
+        tz1 = $time;
+        read_win;                       // latched while selecting 0x28
+        $display("     start: Z %0d, samples since %0d (%0d..%0d)", w_z - zc0, w_now, (tz1 - tz0) / 13888, ($time - tz0) / 13888);
+        check("start: Z counted, samples since it", w_z - zc0 == 1 && w_now >= (tz1 - tz0) / 13888 && w_now <= ($time - tz0) / 13888);
+        qmove(300); qmove(-100); qmove(200);
+        tz1 = $time;
+        zval = 220; #500000; zval = 30; #500000;
+        read_sync; read_win;
+        $display("     window: steps %0d, samples %0d (%0d), errors %0d, Z %0d",
+            $signed(s_atz - s_prev), w_len, (tz1 - tz0) / 13888, w_err - w_errp, w_z - zc0);
+        check("window: +300 -100 +200 = +400", $signed(s_atz - s_prev) == 400);
+        check("window: Z 2, no errors", w_z - zc0 == 2 && w_err == w_errp);
+        check("window: its samples", w_len + 3 >= (tz1 - tz0) / 13888 && w_len <= (tz1 - tz0) / 13888 + 3);
+        // the next window backwards; the previous one stays until a Z
+        qmove(-250);
+        read_sync;
+        check("open: steps since the last Z", $signed(s_pos - s_atz) == -250 && $signed(s_atz - s_prev) == 400);
+        zval = 220; #500000; zval = 30; #500000;
+        read_sync; read_win;
+        check("window backwards: -250", $signed(s_atz - s_prev) == -250 && w_z - zc0 == 3);
+        // steps faster than the sampling in a window: its errors
+        mci_half = 833333;              // 600 kHz
+        qstep_t = 300000;
+        zval = 220; #3000000; zval = 30; #3000000;
+        qmove(300);
+        #3000000;
+        zval = 220; #3000000; zval = 30; #3000000;
+        read_win;
+        $display("     too fast: errors in the window %0d", (w_err - w_errp) & 8'hff);
+        check("window: errors of the window", ((w_err - w_errp) & 8'hff) > 10);
+        mci_half = 6944; qstep_t = 200000;
+        // back to the position before (the tests below depend on it)
+        qmove(qbase - qpos);
+        #1000000;
+        zhand = 0;
 
         // fast encoder: 10 MHz steps (each edge 100 ns apart), slow MCI,
         // reading while it runs, then exact
@@ -716,12 +809,24 @@ module tb_scope;
         while (!(w & 16'h0008) && guard < 2000) begin #(1000000); bus_read(w); guard = guard + 1; end
         check("peak: full", (w & 16'h0008) != 0);
         ok = 1; npair = 0; nstep = 0; prevmin = -1;
-        // the first read is the old read pointer (as in the original)
+        // the first read is the old read pointer (as in the original); the
+        // pairs start where a min word (mark 00) is followed by a max word
+        // (01): the program resynchronises them by the marks, so does the
+        // test (the first words depend on the phase of the write pointer)
         H_L = 0; #GPIO; bus_read(hi); H_L = 1; #GPIO; bus_read(lo);
-        for (i = 0; i < 60; i = i + 1) begin
-            H_L = 0; #GPIO; bus_read(hi); H_L = 1; #GPIO; bus_read(lo);
+        H_L = 0; #GPIO; bus_read(hi); H_L = 1; #GPIO; bus_read(lo);
+        for (i = 0; i < 4; i = i + 1) begin
             H_L = 0; #GPIO; bus_read(w);  H_L = 1; #GPIO; bus_read(w2);
-
+            if (!((hi & 3) == 0 && (w & 3) == 1)) begin
+                hi = w; lo = w2;
+            end else
+                i = 4;
+        end
+        for (i = 0; i < 60; i = i + 1) begin
+            if (i > 0) begin
+                H_L = 0; #GPIO; bus_read(hi); H_L = 1; #GPIO; bus_read(lo);
+                H_L = 0; #GPIO; bus_read(w);  H_L = 1; #GPIO; bus_read(w2);
+            end
             if ((hi & 3) != 0 || (w & 3) != 1) ok = 0;        // pair: min, max
             if (lo[7:0] > w2[7:0] || lo[15:8] > w2[15:8]) ok = 0;
             if (w2[7:0] - lo[7:0] == 21 && w2[15:8] - lo[15:8] == 35) begin

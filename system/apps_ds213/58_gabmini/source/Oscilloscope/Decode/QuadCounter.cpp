@@ -16,10 +16,14 @@ namespace QuadCounter
         RegCtrl = 0x0F,         // bit1..0 A, 3..2 B, 5..4 Z, 6 Z on, 7 Z active low
         RegThr1 = 0x10, RegHys1 = 0x11, RegThr2 = 0x12, RegHys2 = 0x13,
         SelId = 0x19, Id = 0xC0D4,
+        SelId269 = 0x1C, Id269 = 0xC0DA,   // windows between two Z (FPGA 2.69)
         // A = C, B = D counted by the pins: four counters, word 0 latches them
         SelPins = 0x20, SelPinsAtZ = 0x28, SelPinsZ = 0x30,
         // decoder in the sampling clock: position, errors, position at Z, Z
         SelSync = 0x38,
+        // 2.69: latches the samples since the last Z, the samples between the
+        // last two Z and the errors at them (instead of the pins at Z)
+        SelWin = 0x28,
         Mask = 0xffffff         // the counters have 24 bits
     };
 
@@ -47,6 +51,22 @@ namespace QuadCounter
     static uint32_t s_nGateTick = 0;
     static float s_fRate = 0;
     static bool s_bRate = false;
+
+    // FPGA 2.69: the windows between two pulses of Z
+    static bool s_b269 = false;
+    static int s_nZMode = ZIndex;
+    static float s_fFs = 1;             // sample rate of the decoder (MCI)
+    static uint16_t s_nGateZ0 = 0;      // Z counter at the start: pulse 1 is the next one
+    static uint16_t s_nGateLastZ = 0;   // Z counter at the last read
+    static TWindow s_arrWin[MaxWindows];
+    static int s_nWinFirst = 0, s_nWinCount = 0;
+    static uint32_t s_nWinClosed = 0, s_nWinMissed = 0;
+    // the open window, from the last read
+    static bool s_bWinOpen = false;
+    static int32_t s_nOpenSteps = 0;
+    static float s_fOpenSeconds = 0;
+    static uint32_t s_nOpenErrors = 0;
+    static uint32_t s_nLastGateTick = 0;
 
     static uint32_t _Gray2Bin(uint32_t g)
     {
@@ -89,6 +109,104 @@ namespace QuadCounter
         uint8_t nErr;
     };
 
+    // 2.69: one latched set of the decoder in MCI with the window between
+    // the last two Z (two latches, the same Z counter in both)
+    struct TWin
+    {
+        uint32_t nPos, nAtZ, nPrev;     // positions (24 bit)
+        uint16_t nZ;
+        uint8_t nErr, nErrZ, nErrPrev;  // errors now, at the last Z, at the Z before
+        uint32_t nSince, nBetween;      // samples since the last Z, between the two
+    };
+
+    static bool _ReadWin(TWin& w)
+    {
+        for ( int nTry = 0; nTry < 4; nTry++ )
+        {
+            w.nPos = _Word32( SelSync ) & Mask;            // latches the set
+            w.nErr = (uint8_t)_Gray2Bin( FpgaBus::ReadSelected( SelSync + 2 ) );
+            w.nAtZ = _Word32( SelSync + 3 ) & Mask;
+            w.nZ = (uint16_t)_Gray2Bin( FpgaBus::ReadSelected( SelSync + 5 ) );
+            w.nPrev = _Word32( SelSync + 6 ) & Mask;
+            uint16_t w0 = FpgaBus::ReadSelected( SelWin );  // latches the window
+            uint16_t w1 = FpgaBus::ReadSelected( SelWin + 1 );
+            uint16_t w2 = FpgaBus::ReadSelected( SelWin + 2 );
+            uint16_t w3 = FpgaBus::ReadSelected( SelWin + 3 );
+            uint16_t nZ = (uint16_t)_Gray2Bin( FpgaBus::ReadSelected( SelPinsZ ) );
+            w.nSince = w0 | ((uint32_t)(w1 & 0xff) << 16);
+            w.nErrZ = (uint8_t)_Gray2Bin( w1 >> 8 );
+            w.nBetween = w2 | ((uint32_t)(w3 & 0xff) << 16);
+            w.nErrPrev = (uint8_t)_Gray2Bin( w3 >> 8 );
+            if ( nZ == w.nZ )
+                return true;                            // no Z between the two latches
+        }
+        return false;
+    }
+
+    static float _Seconds(uint32_t nSamples)
+    {
+        if ( nSamples >= 0xffffff )
+            return -1.0f;                               // the counter stopped
+        return (float)nSamples / s_fFs;
+    }
+
+    // pulse n (1, 2, ... since the start) closes a window
+    static bool _Closes(uint16_t n)
+    {
+        if ( s_nZMode == ZGateCont )
+            return n >= 2;
+        return n >= 2 && (n & 1) == 0;
+    }
+
+    static void _GateStart(uint16_t nZ)
+    {
+        s_nGateZ0 = s_nGateLastZ = nZ;
+        s_nWinFirst = s_nWinCount = 0;
+        s_nWinClosed = s_nWinMissed = 0;
+        s_bWinOpen = false;
+        s_nOpenSteps = 0;
+        s_fOpenSeconds = 0;
+        s_nOpenErrors = 0;
+    }
+
+    static void _GateUpdate()
+    {
+        TWin w;
+        if ( !_ReadWin( w ) )
+            return;
+        uint16_t nLast = (uint16_t)(s_nGateLastZ - s_nGateZ0);
+        uint16_t nNow = (uint16_t)(w.nZ - s_nGateZ0);
+        if ( nNow != nLast )
+        {
+            // pulses since the last read: the window of the last one is in
+            // the FPGA, the windows closed by the others are lost
+            for ( uint16_t n = (uint16_t)(nLast + 1); n != nNow; n++ )
+                if ( _Closes( n ) )
+                {
+                    s_nWinClosed++;
+                    s_nWinMissed++;
+                }
+            if ( _Closes( nNow ) )
+            {
+                TWindow& win = s_arrWin[(s_nWinFirst + s_nWinCount) % MaxWindows];
+                if ( s_nWinCount < MaxWindows )
+                    s_nWinCount++;
+                else
+                    s_nWinFirst = (s_nWinFirst + 1) % MaxWindows;
+                s_nWinClosed++;
+                win.nSteps = _Signed24( w.nAtZ - w.nPrev );
+                win.fSeconds = _Seconds( w.nBetween );
+                win.nErrors = (uint8_t)(w.nErrZ - w.nErrPrev);
+                win.nNumber = (uint16_t)s_nWinClosed;
+            }
+            s_nGateLastZ = w.nZ;
+        }
+        s_bWinOpen = s_nZMode == ZGateCont ? nNow >= 1 : (nNow & 1) != 0;
+        s_nOpenSteps = s_bWinOpen ? _Signed24( w.nPos - w.nAtZ ) : 0;
+        s_fOpenSeconds = s_bWinOpen ? _Seconds( w.nSince ) : 0;
+        s_nOpenErrors = s_bWinOpen ? (uint8_t)(w.nErr - w.nErrZ) : 0;
+    }
+
     static void _ReadZOnly(TSet& s)
     {
         if ( s_bPins )
@@ -107,6 +225,17 @@ namespace QuadCounter
 
     static void _ReadAtZ(TSet& s)
     {
+        if ( s_bPins && s_b269 )
+        {
+            // 2.69 does not capture the pins at Z: the position at Z = the
+            // pins now - the steps of the decoder in MCI since Z (one latch)
+            uint32_t nPins = _ReadPins( SelPins );
+            uint32_t nPos = _Word32( SelSync ) & Mask;
+            uint32_t nAtZ = _Word32( SelSync + 3 ) & Mask;
+            s.nZ = (uint16_t)_Gray2Bin( FpgaBus::ReadSelected( SelSync + 5 ) );
+            s.nAtZ = (nPins - (uint32_t)_Signed24( nPos - nAtZ )) & Mask;
+            return;
+        }
         if ( s_bPins )
         {
             s.nAtZ = _ReadPins( SelPinsAtZ );
@@ -158,6 +287,7 @@ namespace QuadCounter
         s_nErrTick = 0;
         s_rev.Reset();
         _StartGate();
+        _GateStart( s.nZ );
     }
 
     static void _Update()
@@ -175,6 +305,13 @@ namespace QuadCounter
         }
         if ( s.nZ == s_nLastZRaw )
             return;
+        if ( s_nZMode != ZIndex )
+        {
+            // Z is the gate: no revolutions (the windows: _GateUpdate)
+            s_nZ += (uint16_t)(s.nZ - s_nLastZRaw);
+            s_nLastZRaw = s.nZ;
+            return;
+        }
 
         // a new Z: the captured position, read twice for a consistent set
         TSet z1, z2;
@@ -182,6 +319,8 @@ namespace QuadCounter
         for ( nTry = 0; nTry < 4; nTry++ )
         {
             _ReadAtZ( z1 );
+            if ( s_bPins && s_b269 )
+                break;          // one latch, the pins move between two reads
             _ReadAtZ( z2 );
             if ( z1.nAtZ == z2.nAtZ && z1.nZ == z2.nZ )
                 break;
@@ -231,6 +370,7 @@ namespace QuadCounter
         s_nInputs = 0xff;
         s_bPins = true;
         s_nPinSign = 1;
+        s_b269 = FpgaBus::ReadSelected( SelId269 ) == Id269;
         s_bActive = true;
         s_eStatus = Running;
         s_nLastTick = BIOS::SYS::GetTick();
@@ -298,6 +438,7 @@ namespace QuadCounter
         s_nErrTick = 0;
         s_rev.missed = s_rev.odd = 0;   // the revolution stays known
         _StartGate();
+        ClearWindows();
     }
 
     int64_t Position()
@@ -353,11 +494,78 @@ namespace QuadCounter
         return s_bActive && s_bRate;
     }
 
+    bool Windows()
+    {
+        return s_bActive && s_b269;
+    }
+
+    void SetZMode(int nMode, float fSampleRate)
+    {
+        if ( fSampleRate > 0 )
+            s_fFs = fSampleRate;
+        if ( nMode == s_nZMode )
+            return;
+        s_nZMode = nMode;
+        if ( s_bActive )
+        {
+            ClearWindows();
+            s_rev.Reset();
+        }
+    }
+
+    int WindowCount()
+    {
+        return s_nWinCount;
+    }
+
+    const TWindow& WindowAt(int i)
+    {
+        return s_arrWin[(s_nWinFirst + i) % MaxWindows];
+    }
+
+    uint32_t WindowsClosed()
+    {
+        return s_nWinClosed;
+    }
+
+    uint32_t WindowsMissed()
+    {
+        return s_nWinMissed;
+    }
+
+    bool WindowOpen(int32_t& nSteps, float& fSeconds, uint32_t& nErrors)
+    {
+        nSteps = s_nOpenSteps;
+        fSeconds = s_fOpenSeconds;
+        nErrors = s_nOpenErrors;
+        return s_bActive && s_b269 && s_nZMode != ZIndex && s_bWinOpen;
+    }
+
+    void ClearWindows()
+    {
+        // pulse 1 is the next one (it opens a window)
+        uint16_t nZ = 0;
+        if ( s_bActive && s_b269 )
+        {
+            TWin w;
+            if ( _ReadWin( w ) )
+                nZ = w.nZ;
+        }
+        _GateStart( nZ );
+    }
+
     void Tick()
     {
         if ( !s_bActive )
             return;
         uint32_t nNow = BIOS::SYS::GetTick();
+        if ( s_nZMode != ZIndex && s_b269 && nNow - s_nLastGateTick >= 20 )
+        {
+            // the windows: read often, a window is lost when two pulses
+            // come between two reads
+            s_nLastGateTick = nNow;
+            _GateUpdate();
+        }
         if ( nNow - s_nLastTick < 100 )
             return;
         s_nLastTick = nNow;
@@ -397,5 +605,13 @@ namespace QuadCounter
     bool InRev(int64_t& n) { n = 0; return false; }
     bool PerRev(int32_t& n) { n = 0; return false; }
     bool Rate(float& f) { f = 0; return false; }
+    bool Windows() { return false; }
+    void SetZMode(int, float) {}
+    int WindowCount() { return 0; }
+    const TWindow& WindowAt(int) { static TWindow w; return w; }
+    uint32_t WindowsClosed() { return 0; }
+    uint32_t WindowsMissed() { return 0; }
+    bool WindowOpen(int32_t& n, float& f, uint32_t& e) { n = 0; f = 0; e = 0; return false; }
+    void ClearWindows() {}
 #endif
 }

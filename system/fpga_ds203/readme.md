@@ -1,4 +1,4 @@
-# DS203 FPGA (HW 2.6x, iCE65L04) with edge counters, a quadrature decoder and peak detection (FPGA 2.68)
+# DS203 FPGA (HW 2.6x, iCE65L04) with edge counters, a quadrature decoder with gate windows and peak detection (FPGA 2.69)
 
 - `stock_v25/` original FPGA source of e-Design (FPGA CFG Ver 2.5, MIT
   license, from [matthiasbock/dso203](https://github.com/matthiasbock/dso203),
@@ -29,8 +29,8 @@ Reading the low word latches the whole 32 bit value, the high word comes
 from the latch. The values are in Gray code (converted by the MCU), so a
 value read while the input toggles is always the old or the new one.
 
-The status word (H_L = 0, C_D = 0) has the version 268 in bits 15..6,
-SYS `__Get(FPGAVER)` shows "2.68". The other bits are as in the original.
+The status word (H_L = 0, C_D = 0) has the version 269 in bits 15..6,
+SYS `__Get(FPGAVER)` shows "2.69". The other bits are as in the original.
 (2.64: without the counters of CH_A / CH_B; 2.65 was a variant with a
 smaller buffer, not part of this line; 2.66: the trigger fails at 36 / 72
 MHz sampling, see below.)
@@ -138,8 +138,9 @@ CH_C and CH_D are digital.
 - x4, forward when A leads B. Counters 24 bits (the MCU reads them every
   100 ms and extends them), Gray code, no clear (the MCU keeps the start).
 - Z: sampled in MCI, the pulse must be longer than one sample period. At its
-  active edge both positions are captured and a 16 bit Z counter is
-  incremented. The total position is never cleared by Z; position in the
+  active edge the position of the decoder in MCI is captured and a 16 bit Z
+  counter is incremented (2.64..2.68: the four pin counters were captured
+  as well, see the windows of 2.69 below). The total position is never cleared by Z; position in the
   revolution = position - captured position (MCU). The analog inputs come
   later than the digital ones (ADC latency), with analog A / B and digital Z
   a step at the same moment as Z may be captured before or after it.
@@ -149,11 +150,38 @@ CH_C and CH_D are digital.
 | control | register `0x0F`: bit 1..0 A, 3..2 B, 5..4 Z (0 CH_A, 1 CH_B, 2 CH_C, 3 CH_D), bit 6 Z on, bit 7 Z active low; power up `0x0E` (A = C, B = D, Z off) |
 | thresholds | `0x10` / `0x11` CH_A threshold / hysteresis, `0x12` / `0x13` CH_B (raw sample values, default 128 / 8) |
 | pins: position | Select `0x20` latches the four counters and returns word 0, `0x21`..`0x27` the other words (AR lo/hi, AF, BR, BF) |
-| pins: position at Z | Select `0x28`: the same for the captured set (latches the Z counter too), `0x29`..`0x2F`, `0x30` Z counter |
-| MCI decoder | Select `0x38` latches: `0x38` / `0x39` position, `0x3A` errors (8 bit), `0x3B` / `0x3C` position at Z, `0x3D` Z counter |
+| pins: position at Z | 2.64..2.68 only: Select `0x28`: the same for the captured set (latches the Z counter too), `0x29`..`0x2F`, `0x30` Z counter |
+| MCI decoder | Select `0x38` latches: `0x38` / `0x39` position, `0x3A` errors (8 bit), `0x3B` / `0x3C` position at Z, `0x3D` Z counter, 2.69: `0x3E` / `0x3F` position at the Z before |
 | ID | Select `0x19` returns `0xC0D4` |
 
-Version 268 in the status word ("2.68").
+## Gate windows of the quadrature decoder (FPGA 2.69)
+
+The gated counters of the logic analyzer image (LAFPGA 9.06, mode
+quadrature) for the oscilloscope: a pulse on Z starts a window, the next one
+stops it (or every pulse stops one and starts the next one: the program
+decides which pulses close a window). The FPGA keeps the window between the
+last two pulses of Z: the steps of the decoder in MCI (signed, the net
+movement also when the shaft turned back in the window), its errors and its
+length in samples. The program reads it after every pulse; a window is lost
+only when two pulses come between two reads (it sees that from the Z
+counter). A, B and Z on any of the four inputs, counted at the sample rate
+of the time base (the steps must be slower than it: the errors show it).
+
+| what | how |
+|------|-----|
+| steps of the window | Select `0x38` latch: position at the last Z (`0x3B` / `0x3C`) - position at the Z before (`0x3E` / `0x3F`, Gray, 24 bit) |
+| open window | position (`0x38` / `0x39`) - position at the last Z |
+| samples, errors | Select `0x28` latches (with the Z counter `0x30`): `0x28` / `0x29` bits 7..0 samples since the last Z, `0x29` bits 15..8 errors at the last Z, `0x2A` / `0x2B` bits 7..0 samples between the last two Z, `0x2B` bits 15..8 errors at the Z before (binary samples, 24 bit, 2^24 - 1: longer; Gray errors, 8 bit) |
+| consistency | the Z counter of `0x38` (`0x3D`) equal to the one of `0x28` (`0x30`): no Z between the two latches |
+| ID | Select `0x1C` returns `0xC0DA` |
+
+To make room (3378 of 3520 logic cells in 2.68) the capture of the four pin
+counters at Z is removed (Select `0x28`..`0x2F` of 2.64..2.68). The program
+takes the position at Z with A and B on CH_C / CH_D now from the pins minus
+the steps of the decoder in MCI since Z. The Z pulse is sampled in MCI in
+both cases, so a revolution was never counted faster than the sampling.
+
+Version 269 in the status word ("2.69").
 
 ## Logic analyzer image: gated counters (LAFPGA 9.06, `la/GateCnt.v`)
 
@@ -195,7 +223,10 @@ backwards -300, no errors; a 1 sample pulse filtered, clear, version.
 2. Counters: ID, version, counts equal to the edges of the stimulus, clear,
    reading while the inputs toggle (20 MHz / 7 MHz) with a slow sampling
    clock, wrap of 32 bits.
-3. Quadrature decoders (pins and MCI, Z, hysteresis, errors).
+3. Quadrature decoders (pins and MCI, Z, hysteresis, errors); 2.69: the
+   window between two Z (start and stop pulses 0.5 us long, forward, back,
+   forward = +400, backwards -250, its length in samples, the errors of
+   steps faster than the sampling, the steps of the open window).
 4. Counters of CH_A / CH_B: ID, square waves at half the sampling rate
    (exact), an odd number of edges (rising / falling from the level),
    noise within the hysteresis (no edges), reading while counting, clear.
@@ -258,8 +289,10 @@ files replace or wrap them:
 - `FIFO_L04.v`: top level, MCI enters its global network from the pad of
   pin 15 (`SB_GB_IO`).
 
-`./build_l04.sh` writes `build/V268L04.BIN` (`SEED=3` for the image in
-`tools/fpga/ds203_hw26x_V268FPGA`; 2.67 was seed 4).
+`./build_l04.sh` writes `build/V269L04.BIN` (`SEED=7` for the image in
+`tools/fpga/ds203_hw26x_V269FPGA`; 2.68 was seed 3, 2.67 seed 4).
+2.69: 3386 logic cells, MCI estimate 48.4 MHz (seed 7; seeds 2, 4, 6, 9:
+43..48 MHz, seeds 1, 3, 5, 8: no legal placement).
 Result: 3450 of 3520 logic cells (2.64: 3122), 18 of 20 RAM blocks, 45 pins.
 
 `./test_l04.sh` runs the testbench of `tb/` on three levels: the sources

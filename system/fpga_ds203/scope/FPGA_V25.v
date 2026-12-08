@@ -61,11 +61,13 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
   wire	  [31:0]DF_Link;
   // LA104: quadrature decoder, A = CH_C, B = CH_D by the pins, any inputs in MCI
   wire	  [23:0]QAR_Link, QAF_Link, QBR_Link, QBF_Link;
-  wire	  [23:0]LAR_Link, LAF_Link, LBR_Link, LBF_Link;
   wire	  [15:0]ZGray_Link;
   wire	  [ 7:0]QCtrl_Link, AThr_Link, AHys_Link, BThr_Link, BHys_Link;
   wire	  [23:0]SGray_Link, LSync_Link;
   wire	  [ 7:0]EGray_Link;
+  wire	  [23:0]LPrev_Link;           // FPGA 2.69: the Z before the last one
+  wire	  [ 7:0]LErr_Link, EPrev_Link;
+  wire	  [23:0]ZT_Link, LZT_Link;
   // LA104: edge counters of CH_A and CH_B (comparators, in MCI), FPGA 2.66
   wire	  LevA_Link, LevB_Link;
   wire	  [31:0]EA_Link, EB_Link;
@@ -172,10 +174,10 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
   QuadSync U8( .Mclk( MCI ), .Din( Din_Bus ), .DinP( Din_Pre ),
     .Ctrl( QCtrl_Link ), .AThr( AThr_Link ), .AHys( AHys_Link ),
     .BThr( BThr_Link ), .BHys( BHys_Link ),
-    .QAR( QAR_Link ), .QAF( QAF_Link ), .QBR( QBR_Link ), .QBF( QBF_Link ),
-    .LAR( LAR_Link ), .LAF( LAF_Link ), .LBR( LBR_Link ), .LBF( LBF_Link ),
     .ZGray( ZGray_Link ), .SGray( SGray_Link ), .EGray( EGray_Link ),
-    .LSync( LSync_Link ), .LevA( LevA_Link ), .LevB( LevB_Link ) );
+    .LSync( LSync_Link ), .LevA( LevA_Link ), .LevB( LevB_Link ),
+    .LPrev( LPrev_Link ), .LErr( LErr_Link ), .EPrev( EPrev_Link ),
+    .ZT( ZT_Link ), .LZT( LZT_Link ) );
 
   EdgeSync U9( .Mclk( MCI ), .LvA( LevA_Link ), .LvB( LevB_Link ), .Clr( CntClr_Link ),
     .GrayA( EA_Link ), .GrayB( EB_Link ), .InitA( InitA_Link ), .InitB( InitB_Link ) );
@@ -208,10 +210,11 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
     .CntClr( CntClr_Link ),
     .A_Edges( EA_Link ), .B_Edges( EB_Link ), .InitA( InitA_Link ), .InitB( InitB_Link ),
     .QAR( QAR_Link ), .QAF( QAF_Link ), .QBR( QBR_Link ), .QBF( QBF_Link ),
-    .LAR( LAR_Link ), .LAF( LAF_Link ), .LBR( LBR_Link ), .LBF( LBF_Link ),
     .ZGray( ZGray_Link ), .SGray( SGray_Link ), .EGray( EGray_Link ), .LSync( LSync_Link ),
     .QCtrl( QCtrl_Link ), .AThr( AThr_Link ), .AHys( AHys_Link ),
     .BThr( BThr_Link ), .BHys( BHys_Link ),
+    .LPrev( LPrev_Link ), .LErr( LErr_Link ), .EPrev( EPrev_Link ),
+    .ZT( ZT_Link ), .LZT( LZT_Link ),
     .DB( DB ) 
   );
   

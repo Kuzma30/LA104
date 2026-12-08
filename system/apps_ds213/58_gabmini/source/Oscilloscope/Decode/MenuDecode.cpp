@@ -21,6 +21,7 @@ static const char* const g_textSource[] = {"Input", "Wave Out", "FPGA C/D"};
 static const char* const g_textQuadRes[] = {"x4", "x2", "x1"};
 static const char* const g_textDirection[] = {"Normal", "Reverse"};
 static const char* const g_textActive[] = {"High", "Low"};
+static const char* const g_textZMode[] = {"Index", "Gate", "Gate cont."};
 
 // ---------------------------------------------------------------------------
 
@@ -280,7 +281,10 @@ namespace DecodeUi
             QuadCounter::Stop();
         if ( QuadCounter::Active() )
             _QuadConfigure();
+        QuadCounter::SetZMode( Settings.Decode.protocol == Encoder ? Settings.Decode.quadZ : 0, SampleRate() );
         QuadCounter::Tick();
+        if ( MainWnd.m_wndMenuDecode.m_wndGate.IsVisible() )
+            MainWnd.m_wndMenuDecode.m_wndGate.Refresh();
 
         if ( (Settings.Decode.protocol != Counter && Settings.Decode.protocol != Encoder) ||
              !MainWnd.m_wndMenuDecode.IsVisible() )
@@ -309,6 +313,12 @@ namespace DecodeUi
     int QuadSign()
     {
         return _QuadSign();
+    }
+
+    bool GateMode()
+    {
+        return Settings.Decode.protocol == Encoder && Settings.Decode.quadZ != QuadCounter::ZIndex &&
+            QuadCounter::Active();
     }
 }
 
@@ -597,6 +607,93 @@ static void PerRevMark(char* text, bool bConfirmed, uint32_t nMissed)
         strcpy( text + n, "*" );
 }
 
+// seconds in 7 characters at most: "1.234s", "12.34s", "123.4s", "1234s"
+static void FormatSeconds(float f, char* buf)
+{
+    if ( f < 0 )
+    {
+        strcpy( buf, ">" );     // longer than the counter of the FPGA
+        return;
+    }
+    int nDec = f < 9.9995f ? 3 : f < 99.995f ? 2 : f < 999.95f ? 1 : 0;
+    int nMul = nDec == 3 ? 1000 : nDec == 2 ? 100 : nDec == 1 ? 10 : 1;
+    int n = (int)(f * nMul + 0.5f);
+    strcpy( buf, CUtils::itoa( n / nMul ) );
+    if ( nDec )
+    {
+        strcat( buf, "." );
+        char* p = buf + strlen( buf );
+        int r = n % nMul;
+        for ( int m = nMul / 10; m >= 1; m /= 10 )
+        {
+            *p++ = (char)('0' + r / m % 10);
+        }
+        *p = 0;
+    }
+    strcat( buf, "s" );
+}
+
+// Z as the gate: the last window (steps, time), the number of windows, the
+// open window, the errors of the last window
+static void GateText(int nLine, int nSign, char* text)
+{
+    if ( !QuadCounter::Windows() )
+    {
+        // the FPGA image without the windows
+        strcpy( text, nLine == 1 ? "FPGA" : "" );
+        if ( nLine == 1 )
+            strcat( text, "2.69" );
+        return;
+    }
+    int nCount = QuadCounter::WindowCount();
+    const QuadCounter::TWindow* pLast = nCount ? &QuadCounter::WindowAt( nCount - 1 ) : nullptr;
+    switch ( nLine )
+    {
+    case 1:
+        strcpy( text, "W" );
+        if ( pLast )
+            FormatSigned( QuadScale64( nSign * (int64_t)pLast->nSteps ), text + 1, 7 );
+        else
+            strcat( text, " -" );
+        break;
+    case 2:
+        strcpy( text, "t" );
+        if ( pLast )
+            FormatSeconds( pLast->fSeconds, text + 1 );
+        else
+            strcat( text, " -" );
+        break;
+    case 3:
+        strcpy( text, "N" );
+        FormatSigned( QuadCounter::WindowsClosed(), text + 1, 6 );
+        if ( QuadCounter::WindowsMissed() )
+            strcat( text, "*" );
+        break;
+    case 4:
+    {
+        int32_t nSteps;
+        float f;
+        uint32_t nErr;
+        strcpy( text, "o" );
+        if ( QuadCounter::WindowOpen( nSteps, f, nErr ) )
+            FormatSigned( QuadScale64( nSign * (int64_t)nSteps ), text + 1, 7 );
+        else
+            strcat( text, " -" );
+        break;
+    }
+    case 5:
+        if ( pLast && pLast->nErrors )
+        {
+            // steps faster than the sampling: a faster timebase is needed
+            strcpy( text, "AB! " );
+            FormatSigned( pLast->nErrors, text + 4, 4 );
+        }
+        else
+            strcpy( text, pLast ? "AB ok" : "" );
+        break;
+    }
+}
+
 static void EncoderText(int nLine, char* text)
 {
     text[0] = 0;
@@ -606,6 +703,11 @@ static void EncoderText(int nLine, char* text)
         return;
     }
     int nSign = DecodeUi::QuadSign();
+    if ( nLine >= 1 && DecodeUi::GateMode() )
+    {
+        GateText( nLine, nSign, text );
+        return;
+    }
     if ( QuadCounter::Active() )
     {
         // FPGA: counted all the time
@@ -874,7 +976,7 @@ void CWndListDecode::Create(CWnd* pParent)
     for ( int r = 0; r < MaxRoles; r++ )
         if ( RoleName(p, r) )
             nItems++;
-    static const uint8_t arrParams[ProtocolCount] = {0, 5, 2, 0, 3, 0, 2, 1, 1, 0, 1, 2, 3, 1};
+    static const uint8_t arrParams[ProtocolCount] = {0, 5, 2, 0, 3, 0, 2, 1, 1, 0, 1, 2, 4, 1};
     nItems += arrParams[p];
 
     CListBox::Create( ProtocolText[p], WsVisible | WsModal,
@@ -927,6 +1029,7 @@ void CWndListDecode::Create(CWnd* pParent)
         _Add( "Count", g_textQuadRes, &c.quadRes, QuadResMax );
         _Add( "Direction", g_textDirection, &c.quadDir, 1 );
         _Add( "Z active", g_textActive, &c.invert[p], 1 );
+        _Add( "Z mode", g_textZMode, &c.quadZ, QuadCounter::ZModeMax );
         break;
     case Usb:
         _Add( "Speed", UsbSpeedText, &c.usbSpeed, UsbSpeedMax );
@@ -1127,7 +1230,7 @@ void CWndMenuDecode::Refresh()
     }
     // the List button resets the counter
     bool bReset = Settings.Decode.protocol == Counter ||
-        (Settings.Decode.protocol == Encoder && QuadCounter::Active());
+        (Settings.Decode.protocol == Encoder && QuadCounter::Active() && !DecodeUi::GateMode());
     const char* pszList = bReset ? "Reset" : "List";
     if ( m_itmList.m_pszId != pszList )
     {
@@ -1203,6 +1306,13 @@ void CWndMenuDecode::Refresh()
         return;
     }
 
+    // Z as the gate: the list of the windows (clear and CSV there)
+    if ( code == ToWord('d', 'l') && DecodeUi::GateMode() )
+    {
+        m_wndGate.Create( this );
+        m_wndGate.StartModal();
+        return;
+    }
     if ( code == ToWord('d', 'l') && (Settings.Decode.protocol == Counter ||
          (Settings.Decode.protocol == Encoder && QuadCounter::Active())) )
     {
@@ -1219,4 +1329,225 @@ void CWndMenuDecode::Refresh()
         m_wndList.StartModal();
         return;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Z as the gate: the list of the windows
+
+namespace
+{
+    // GATEnnn.CSV: one line per window, written through the scratch buffer
+    // of the graph (one sector)
+    struct TGateWriter
+    {
+        uint8_t* pBuf;
+        int nPos, nTotal;
+        bool bOk;
+
+        void Put(char c)
+        {
+            pBuf[nPos++] = (uint8_t)c;
+            nTotal++;
+            if ( nPos == BIOS::FAT::SectorSize )
+            {
+                if ( BIOS::FAT::Write( pBuf ) != BIOS::FAT::EOk )
+                    bOk = false;
+                nPos = 0;
+            }
+        }
+        void Str(const char* p)
+        {
+            while ( *p )
+                Put( *p++ );
+        }
+    };
+
+    bool SaveGateCsv(char* pName)
+    {
+        bool bOpen = false;
+        strcpy( pName, "GATE000.CSV" );
+        for ( int i = 0; i < 1000 && !bOpen; i++ )
+        {
+            pName[4] = (char)('0' + i / 100);
+            pName[5] = (char)('0' + i / 10 % 10);
+            pName[6] = (char)('0' + i % 10);
+            if ( BIOS::FAT::Open( pName, BIOS::FAT::IoRead ) == BIOS::FAT::EOk )
+            {
+                BIOS::FAT::Close();
+                continue;
+            }
+            if ( BIOS::FAT::Open( pName, BIOS::FAT::IoWrite ) != BIOS::FAT::EOk )
+                return false;
+            bOpen = true;
+        }
+        if ( !bOpen )
+            return false;
+        TGateWriter w = { MainWnd.m_wndGraph.GetScratch(), 0, 0, true };
+        char tmp[24];
+        w.Str( "# DS203 LA104 gabmini, encoder windows between two pulses of Z, missed " );
+        w.Str( CUtils::itoa( (int)QuadCounter::WindowsMissed() ) );
+        w.Str( "\r\nwindow,steps_x4,seconds,errors\r\n" );
+        int nSign = DecodeUi::QuadSign();
+        for ( int i = 0; i < QuadCounter::WindowCount() && w.bOk; i++ )
+        {
+            const QuadCounter::TWindow& win = QuadCounter::WindowAt( i );
+            w.Str( CUtils::itoa( (int)win.nNumber ) );
+            w.Put( ',' );
+            w.Str( CUtils::itoa( nSign * win.nSteps ) );
+            w.Put( ',' );
+            FormatSeconds( win.fSeconds, tmp );
+            tmp[strlen(tmp) - 1] = 0;           // without the unit
+            w.Str( win.fSeconds < 0 ? "" : tmp );
+            w.Put( ',' );
+            w.Str( CUtils::itoa( win.nErrors ) );
+            w.Str( "\r\n" );
+        }
+        if ( w.nPos > 0 )
+        {
+            memset( w.pBuf + w.nPos, 0, BIOS::FAT::SectorSize - w.nPos );
+            if ( BIOS::FAT::Write( w.pBuf ) != BIOS::FAT::EOk )
+                w.bOk = false;
+        }
+        if ( BIOS::FAT::Close( w.nTotal ) != BIOS::FAT::EOk )
+            w.bOk = false;
+        MainWnd.m_wndGraph.ClearAverage();
+        return w.bOk;
+    }
+}
+
+void CWndGateList::Create(CWnd* pParent)
+{
+    CWnd::Create( "Windows", WsVisible | WsModal, CRect(4, 18, 316, 236), pParent );
+    m_bEnd = true;
+    m_nFirst = 0;
+    m_nShown = -1;
+    m_szStatus[0] = 0;
+}
+
+void CWndGateList::Refresh()
+{
+    int32_t nSteps;
+    float f;
+    uint32_t nErr;
+    // the list and the open window
+    int nShown = (int)QuadCounter::WindowsClosed() * 2 + (QuadCounter::WindowOpen( nSteps, f, nErr ) ? 1 : 0);
+    if ( nShown != m_nShown )
+        Invalidate();
+}
+
+/*virtual*/ void CWndGateList::OnPaint()
+{
+    CDesign::Window( m_rcClient, RGB565(ffffff) );
+    int32_t nOpen;
+    float fOpen;
+    uint32_t nOpenErr;
+    bool bOpen = QuadCounter::WindowOpen( nOpen, fOpen, nOpenErr );
+    m_nShown = (int)QuadCounter::WindowsClosed() * 2 + (bOpen ? 1 : 0);
+
+    char line[48];
+    strcpy( line, UI::T("Windows") );
+    strcat( line, ": " );
+    strcat( line, CUtils::itoa( (int)QuadCounter::WindowsClosed() ) );
+    if ( QuadCounter::WindowsMissed() )
+    {
+        strcat( line, UI::T(", missed ") );
+        strcat( line, CUtils::itoa( (int)QuadCounter::WindowsMissed() ) );
+    }
+    UI::Print( m_rcClient.CenterX() - UI::Width(line)/2, m_rcClient.top+2, RGB565(000000), RGBTRANS, line );
+
+    int x = m_rcClient.left + 6;
+    int nCount = QuadCounter::WindowCount();
+    if ( m_bEnd )
+        m_nFirst = max( 0, nCount - Lines );
+    int nSign = DecodeUi::QuadSign();
+    // columns: number, steps (in the unit of Count), time, errors
+    UI::Print( x, m_rcClient.top + 18, RGB565(606060), RGBTRANS,
+        UI::T(Settings.Decode.quadRes == QuadX4 ? "  #   steps x4    time  err" :
+              Settings.Decode.quadRes == QuadX2 ? "  #   steps x2    time  err" : "  #   lines       time  err") );
+    for ( int i = 0; i < Lines; i++ )
+    {
+        int k = m_nFirst + i;
+        int y = m_rcClient.top + 34 + i*14;
+        char num[16];
+        if ( k >= nCount )
+            break;
+        const QuadCounter::TWindow& w = QuadCounter::WindowAt( k );
+        // "  123  -12345678  1.234s  0"
+        line[0] = 0;
+        strcpy( num, CUtils::itoa( (int)w.nNumber ) );
+        for ( int n = strlen(num); n < 4; n++ )
+            strcat( line, " " );
+        strcat( line, num );
+        FormatSigned( QuadScale64( nSign * (int64_t)w.nSteps ), num, 9 );
+        for ( int n = strlen(num); n < 11; n++ )
+            strcat( line, " " );
+        strcat( line, num );
+        FormatSeconds( w.fSeconds, num );
+        for ( int n = strlen(num); n < 9; n++ )
+            strcat( line, " " );
+        strcat( line, num );
+        strcat( line, "  " );
+        strcat( line, CUtils::itoa( w.nErrors ) );
+        UI::Print( x, y, w.nErrors ? RGB565(a00000) : RGB565(000000), RGBTRANS, line );
+    }
+    int y = m_rcClient.top + 34 + Lines*14;
+    if ( nCount == 0 )
+        UI::Print( x, m_rcClient.top + 34, RGB565(000000), RGBTRANS, "No data" );
+    // the open window
+    strcpy( line, UI::T(bOpen ? "open: " : "closed") );
+    if ( bOpen )
+    {
+        char num[16];
+        FormatSigned( QuadScale64( nSign * (int64_t)nOpen ), num, 9 );
+        strcat( line, num );
+        strcat( line, "  " );
+        FormatSeconds( fOpen, num );
+        strcat( line, num );
+        if ( nOpenErr )
+        {
+            strcat( line, "  AB! " );
+            strcat( line, CUtils::itoa( (int)nOpenErr ) );
+        }
+    }
+    UI::Print( x, y, RGB565(0000a0), RGBTRANS, line );
+    UI::Print( x, y + 16, RGB565(606060), RGBTRANS, m_szStatus[0] ? m_szStatus : UI::T("< clear  > CSV  OK close") );
+}
+
+/*virtual*/ void CWndGateList::OnKey(int nKey)
+{
+    int nCount = QuadCounter::WindowCount();
+    switch ( nKey )
+    {
+    case BIOS::KEY::Up:
+        m_bEnd = false;
+        if ( m_nFirst > 0 )
+            m_nFirst--;
+        break;
+    case BIOS::KEY::Down:
+        if ( m_nFirst + Lines < nCount )
+            m_nFirst++;
+        m_bEnd = m_nFirst + Lines >= nCount;
+        break;
+    case BIOS::KEY::Left:
+        // clear: the windows and the total position (as Reset)
+        DecodeUi::CounterReset();
+        m_bEnd = true;
+        m_szStatus[0] = 0;
+        break;
+    case BIOS::KEY::Right:
+    {
+        char name[16];
+        bool bOk = SaveGateCsv( name );
+        strcpy( m_szStatus, bOk ? name : UI::T("CSV: error") );
+        break;
+    }
+    case BIOS::KEY::Enter:
+    case BIOS::KEY::Escape:
+        StopModal();
+        MainWnd.m_wndMenuDecode.m_itmInfo.Invalidate();
+        return;
+    default:
+        return;
+    }
+    Invalidate();
 }

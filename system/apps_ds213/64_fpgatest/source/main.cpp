@@ -1,4 +1,4 @@
-// FPGA 2.67 / 2.68 tester for the DS203: edge counters of CH_A..CH_D and the
+// FPGA 2.67 / 2.68 / 2.69 tester for the DS203: edge counters of CH_A..CH_D and the
 // quadrature decoders, with the signal of Wave Out.
 //
 // Pages (Left / Right):
@@ -55,7 +55,7 @@ namespace
   {
     const char* names[] = {"Tests", "Edges", "Quad"};
     LCD::Bar(0, 0, LCD::Width, 16, clrTitle);
-    int x = 4 + LCD::Print(4, 1, clrText, clrTitle, "FPGA 2.68 test");   // Print returns the width
+    int x = 4 + LCD::Print(4, 1, clrText, clrTitle, "FPGA 2.67-2.69 test");   // Print returns the width
     x += 16;
     for (int i = 0; i < (int)EPage::Total; i++)
     {
@@ -178,11 +178,12 @@ namespace
   {
     uint16_t status = Fpga::Status();
     int ver = status >> 6;
-    Check(ver == 267 || ver == 268, "version %d (status %04x)", ver, status);
+    Check(ver >= 267 && ver <= 269, "version %d (status %04x)", ver, status);
     uint16_t id1 = Fpga::Read(0x18), id2 = Fpga::Read(0x19), id3 = Fpga::Read(0x1A);
     uint16_t id4 = ver >= 268 ? Fpga::Read(0x1B) : 0xC0D8;
-    Check(id1 == 0xC0D2 && id2 == 0xC0D4 && id3 == 0xC0D6 && id4 == 0xC0D8,
-          "ID %04x %04x %04x %04x", id1, id2, id3, id4);
+    uint16_t id5 = ver >= 269 ? Fpga::Read(0x1C) : 0xC0DA;   // 2.69: windows between two Z
+    Check(id1 == 0xC0D2 && id2 == 0xC0D4 && id3 == 0xC0D6 && id4 == 0xC0D8 && id5 == 0xC0DA,
+          "ID %04x %04x %04x %04x %04x", id1, id2, id3, id4, id5);
   }
 
   // groups A-C / A-D: Wave Out -> CH_C or CH_D (one connection)
@@ -867,8 +868,17 @@ namespace
     Line(2, clrDim, "thr A %d/%d B %d/%d", thresholds.thrA, thresholds.hysA, thresholds.thrB, thresholds.hysB);
     Line(4, clrWarn, "pins (A=CH_C, B=CH_D)");
     Line(5, clrText, " position   %9d", Fpga::Sign24(q.pos - zeroPins));
-    Line(6, clrText, " at last Z  %9d   Z count %u", Fpga::Sign24(qz.pos - zeroPins), zc);
-    Line(7, clrText, " in turn    %9d", Fpga::Sign24(q.pos - qz.pos));
+    if ((Fpga::Status() >> 6) >= 269)
+    {
+      // 2.69: no pins at Z; the window between the last two Z (decoder in MCI)
+      Fpga::Win w = Fpga::ReadWin();
+      Line(6, clrText, " window     %9d   Z count %u", w.steps, w.z);
+      Line(7, clrText, " samples %u  since Z %u  err %u", w.between, w.since, w.errors);
+    } else
+    {
+      Line(6, clrText, " at last Z  %9d   Z count %u", Fpga::Sign24(qz.pos - zeroPins), zc);
+      Line(7, clrText, " in turn    %9d", Fpga::Sign24(q.pos - qz.pos));
+    }
     Line(8, clrDim, " AR %u AF %u BR %u BF %u", q.part[0], q.part[1], q.part[2], q.part[3]);
     Line(10, clrWarn, "decoder in MCI (control above)");
     Line(11, clrText, " position   %9d   errors %u", Fpga::Sign24(s.pos - zeroSync), s.err);

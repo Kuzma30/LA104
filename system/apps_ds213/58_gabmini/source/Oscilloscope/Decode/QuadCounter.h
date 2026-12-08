@@ -8,7 +8,8 @@
 // oscilloscope works as usual.
 //
 // - A and B on CH3 and CH4: counted by the input pins, the timebase does
-//   not matter
+//   not matter; FPGA 2.69 has no capture of the pins at Z, the position at
+//   Z is the pins minus the steps of the decoder in MCI since Z
 // - otherwise: counted in the sampling clock, the steps must be slower than
 //   the sample rate of the timebase, faster steps are counted as errors
 //
@@ -46,4 +47,29 @@ namespace QuadCounter
     bool InRev(int64_t& nSteps);    // in the revolution (0 .. PerRev - 1), false before the first Z
     bool PerRev(int32_t& nSteps);   // steps of a revolution (signed: the last direction)
     bool Rate(float& fSteps);       // steps per second over 1 s (signed)
+
+    // Z as a gate (FPGA 2.69, as the gated counters of LAFPGA 9.06 in the
+    // mode quadrature): a pulse on Z opens a window, the next one closes it
+    // (ZGate), or every pulse closes a window and opens the next one
+    // (ZGateCont). The FPGA keeps the window between the last two pulses:
+    // the steps (signed, the net movement also when the shaft turned back),
+    // the errors and the samples. Counted in the sampling clock.
+    enum EZMode { ZIndex, ZGate, ZGateCont, ZModeMax = ZGateCont };
+    struct TWindow
+    {
+        int32_t nSteps;             // x4 steps, signed
+        float fSeconds;             // < 0: longer than the counter of the FPGA
+        uint16_t nErrors;           // steps faster than the sampling
+        uint16_t nNumber;           // 1, 2, ... since the start / clear (16 bit)
+    };
+    enum { MaxWindows = 32 };       // the RAM of miniosc is short
+    bool Windows();                 // the FPGA has the windows (2.69)
+    void SetZMode(int nMode, float fSampleRate);
+    int WindowCount();              // kept, MaxWindows at most
+    const TWindow& WindowAt(int i); // 0 = the oldest kept
+    uint32_t WindowsClosed();       // since the start / clear
+    uint32_t WindowsMissed();       // closed but not read (two pulses between two reads)
+    // the open window: steps, seconds and errors so far
+    bool WindowOpen(int32_t& nSteps, float& fSeconds, uint32_t& nErrors);
+    void ClearWindows();
 }

@@ -216,6 +216,38 @@ namespace Fpga
     return s;
   }
 
+  // FPGA 2.69: the window between the last two Z (start / stop pulses):
+  // the position at the Z before (0x3E / 0x3F of the 0x38 latch), and from
+  // the 0x28 latch the samples since the last Z and between the two Z, the
+  // errors at both (the pins at Z of 2.64..2.68 are gone)
+  struct Win
+  {
+    int32_t steps;      // position at the last Z - at the Z before
+    uint32_t since;     // samples since the last Z (0xffffff: more)
+    uint32_t between;   // samples between the two Z
+    uint32_t errors;    // errors between the two Z
+    uint32_t z;
+  };
+
+  inline Win ReadWin()
+  {
+    uint16_t w[8];
+    for (int i = 0; i < 8; i++)
+      w[i] = Read(0x38 + i);
+    uint16_t v[4];
+    for (int i = 0; i < 4; i++)
+      v[i] = Read(0x28 + i);         // 0x28 latches the window
+    Win r;
+    int32_t atZ = Sign24(Gray2Bin(((uint32_t)w[4] << 16) | w[3]));
+    int32_t prev = Sign24(Gray2Bin(((uint32_t)w[7] << 16) | w[6]));
+    r.steps = Sign24(atZ - prev);
+    r.since = v[0] | ((uint32_t)(v[1] & 0xff) << 16);
+    r.between = v[2] | ((uint32_t)(v[3] & 0xff) << 16);
+    r.errors = (Gray2Bin(v[1] >> 8) - Gray2Bin(v[3] >> 8)) & 0xff;
+    r.z = Gray2Bin(w[5]) & 0xffff;
+    return r;
+  }
+
   // control register 0x0F: bit 1..0 A, 3..2 B, 5..4 Z (0 CH_A, 1 CH_B,
   // 2 CH_C, 3 CH_D), bit 6 Z on, bit 7 Z active low
   inline uint8_t QuadCtrl(int a, int b, int z, bool zOn, bool zLow)

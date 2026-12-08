@@ -5,9 +5,10 @@
 namespace SettingsStore
 {
     static const char* const FileName = "MINIOSC.CFG";
-    enum { Magic = 0x46434d47, Version = 9 };   // "GMCF", 6: without the beam width,
+    enum { Magic = 0x46434d47, Version = 10 };  // "GMCF", 6: without the beam width,
                                                 // 7: without the USB decoder,
-                                                // 8: math X op Y (one byte), no mask
+                                                // 8: math X op Y (one byte), no mask,
+                                                // 9: without the Z mode of the encoder
     static int s_nFileVersion = Version;
     enum { SectorSize = BIOS::FAT::SectorSize };
     typedef TSettingsIo<SectorSize> TIo;
@@ -84,6 +85,8 @@ namespace SettingsStore
         io.Enum(c.quadDir, 1);
         if ( s_nFileVersion >= 8 )
             io.Enum(c.usbSpeed, UsbSpeedMax);
+        if ( s_nFileVersion >= 10 )
+            io.Enum(c.quadZ, 2);
     }
 
     static void Generator(TIo& io, CSettings::Generator& g)

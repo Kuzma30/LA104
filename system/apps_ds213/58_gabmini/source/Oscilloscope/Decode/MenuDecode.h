@@ -27,6 +27,7 @@ namespace DecodeUi
     int CounterChannel();            // FPGA counter: FpgaCounter::C or D
     bool LevelKnown(int nRole);      // Encoder: the levels of the input (A, B, Z) were seen
     int QuadSign();                  // Encoder: direction of the FPGA values
+    bool GateMode();                 // Encoder: Z is the gate of windows (and the decoder runs)
 }
 
 class CItemDecodeButton : public CWndMenuItem
@@ -95,6 +96,23 @@ public:
 	virtual void OnKey(int nKey) override;
 };
 
+// Encoder with Z as the gate (FPGA 2.69): the windows, newest last;
+// < clears, > writes GATEnnn.CSV
+class CWndGateList : public CWnd
+{
+	int m_nFirst;
+	int m_nShown;           // windows closed when painted
+	bool m_bEnd;            // follows the newest
+	char m_szStatus[24];
+	enum { Lines = 11 };
+
+public:
+	void Create(CWnd* pParent);
+	virtual void OnPaint() override;
+	virtual void OnKey(int nKey) override;
+	void Refresh();         // new windows
+};
+
 class CWndMenuDecode : public CWnd
 {
 public:
@@ -110,6 +128,7 @@ public:
 
 	CWndListDecode		m_wndSetup;
 	CWndDecodeList		m_wndList;
+	CWndGateList		m_wndGate;
 
 	virtual void Create(CWnd *pParent, int dwFlags);
 	virtual void OnMessage(CWnd* pSender, int code, uintptr_t data) override;

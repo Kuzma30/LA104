@@ -107,6 +107,19 @@ keeps the previous sweep only when it was taken with the same settings.
   position in the revolution is the position since Z modulo the revolution.
   Duty of A and B and phase of B against A: medians over the periods of the
   buffer (pauses, uneven speed). Format is hidden, the info has 6 lines.
+- **Encoder, Z mode Gate / Gate cont.** (FPGA 2.69, as the gated counters of
+  logic.elf with LAFPGA 9.06): a short pulse on Z starts a window, the next
+  one stops it (Gate cont.: every pulse stops a window and starts the next
+  one). The FPGA keeps the window between the last two pulses: the signed
+  steps (the net movement also when the shaft turned back), the errors and
+  the samples; miniosc reads it every 20 ms. Info: total, `W` steps of the
+  last window, `t` its time, `N` windows (`*`: some lost, two pulses within
+  20 ms), `o` the open window, `AB!` errors of the last window (a faster
+  time base is needed). List: the last 32 windows (number, steps, time,
+  errors) and the open one; < clears (also the total), > writes
+  GATEnnn.CSV (window, steps_x4, seconds, errors). Counted at the sample
+  rate of the time base; the time of a window is right when the time base
+  was not changed in it. FPGA 2.68 or older: `FPGA2.69` in the info.
 - **USB decoder** (low speed 1.5 Mbit/s, full speed 12 Mbit/s, after the
   USB analyzer of Petteri Aimonen for the DSO Quad,
   github.com/PetteriAimonen/dso-quad-usb-analyzer; there the FPGA decoded

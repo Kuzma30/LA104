@@ -1,6 +1,6 @@
-# 64_fpgatest: tester of the DS203 FPGA 2.67 / 2.68
+# 64_fpgatest: tester of the DS203 FPGA 2.67 / 2.68 / 2.69
 
-DS203 only, needs the FPGA image 2.68 (`tools/fpga/ds203_hw26x_V268FPGA`;
+DS203 only, needs the FPGA image 2.68 or 2.69 (`tools/fpga/ds203_hw26x_V269FPGA`;
 2.67 passes all groups except P-A,
 sources in `system/fpga_ds203`). Build: `./build_ds203.sh` (needs
 `system/os_library/build/libbios_ds203.so` and `tools/elfstrip/elfstrip`),
@@ -116,7 +116,9 @@ for a moment, connected to the channels to count).
 ## Page Quad
 
 Both decoders: position, position at the last Z, Z counter, position in
-the turn, errors of the decoder in MCI. Up / Down: control register
+the turn, errors of the decoder in MCI. FPGA 2.69 (no pin counters at Z):
+instead of the pins at Z the window between the last two Z (steps of the
+decoder in MCI, its samples, samples since the last Z, errors). Up / Down: control register
 (sources of A, B, Z), F3 sets the zero of the display, F4 measures the
 thresholds of CH_A / CH_B (needs a signal on them, e.g. group B wiring and
 the generator of the page Edges at 1 kHz). For a real encoder: A on CH_C,
