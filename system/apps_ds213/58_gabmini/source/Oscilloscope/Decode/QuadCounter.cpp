@@ -58,7 +58,9 @@ namespace QuadCounter
     static float s_fFs = 1;             // sample rate of the decoder (MCI)
     static uint16_t s_nGateZ0 = 0;      // Z counter at the start: pulse 1 is the next one
     static uint16_t s_nGateLastZ = 0;   // Z counter at the last read
-    static TWindow s_arrWin[MaxWindows];
+    // above the OS stack (rammid of app_ds203.lds): the .bss is close to the
+    // stack of the app
+    __attribute__((section(".bss_mid"))) static TWindow s_arrWin[MaxWindows];
     static int s_nWinFirst = 0, s_nWinCount = 0;
     static uint32_t s_nWinClosed = 0, s_nWinMissed = 0;
     // the open window, from the last read

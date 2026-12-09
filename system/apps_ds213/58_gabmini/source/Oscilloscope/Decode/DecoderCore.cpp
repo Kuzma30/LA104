@@ -1181,6 +1181,11 @@ namespace Decoder
         int z = lz.valid ? lz.L(s_first) : 0;
         // revolutions robust to missed Z, duty and phase per period
         static Quad::TRevTracker rev;
+        // DS203: above the OS stack (rammid of app_ds203.lds), not in the .bss
+        // next to the stack of the app
+#if defined(DS203)
+        __attribute__((section(".bss_mid")))
+#endif
         static Quad::TQuadShape shape;
         rev.Reset();
         shape.Reset();

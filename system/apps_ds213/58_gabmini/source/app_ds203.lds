@@ -18,6 +18,12 @@ MEMORY
      top 0x2000B700): 0x2000C000..0x2000FFFF is free. The loader zeroes every
      section named .bss* (Execute.cpp), elfstrip keeps them. */
   ramhi (rwx) : ORIGIN = 0x2000C000, LENGTH = 16K
+  /* 0x2000B700..0x2000C000 above the OS stack: the web module of the OS
+     uses 0x2000B800..0x2000BBAC (.webram), 0x2000BC00..0x2000BFFF is free.
+     For data that need not be on the app's stack side (the stack goes down
+     to the .got: FPGA 2.69 build, HARDFAULT with PC 0x12 when the gate
+     windows were in .bss). */
+  rammid (rwx) : ORIGIN = 0x2000BC00, LENGTH = 1K
 }
 
 /*
@@ -48,6 +54,10 @@ SECTIONS
 .bss_hi (NOLOAD) : {
     *(.bss_hi*)
     } >ramhi
+
+.bss_mid (NOLOAD) : {
+    *(.bss_mid*)
+    } >rammid
 
   .bss : {
     *(.bss*)         /* Zero-filled run time allocate data memory */
