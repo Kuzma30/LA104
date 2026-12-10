@@ -72,6 +72,117 @@ namespace Web
     return ok ? 0 : -1;
   }
 
+  // ------------------------------------------------------------ settings
+  // The page takes the settings of the device when it connects and sends
+  // its changes back (the screen of the device shows them, LOGIC.CFG and
+  // LOGICDEC.CFG keep them):
+  //   LA::Get(id) / LA::Set(id, value): 0 a hash of all settings (the page
+  //   reads the others again when it changes: keys of the device), 1 sample
+  //   rate (index of arrTime, as LA::Setup), 2 channels on (mask: 1 C, 2 D,
+  //   4 A, 8 B; one of arrLanes), 3 pretrigger %, 4 / 5 threshold A / B mV,
+  //   6 trigger (0 none, 1 + 2 * lane + falling, 9 the protocol trigger of
+  //   the decoder), 7 repeat, 8 gated counters (bits 1..0 X, 3..2 Y, 5..4 G,
+  //   6 G falling, 7 continuous, 9..8 X edges, 11..10 Y edges, 12
+  //   quadrature, 23..16 filter)
+  //   LA::DecSize() sizeof(Dec::TCfg), LA::DecRead() the decoder as bytes
+  //   (bulk), LA::DecWrite(bytes) then the bytes (as GEN::Upload)
+  bool gRedraw = false;                 // the main loop draws the screen again
+  uint32_t Hash(const uint8_t* p, int n, uint32_t h)
+  {
+    for (int i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+    return h;
+  }
+  int Get(int id)
+  {
+    switch (id)
+    {
+      case 0:
+      {
+        TMainCfg c;
+        GetMain(c);
+        uint32_t h = Hash((const uint8_t*)&c, sizeof(c), 2166136261u);
+        h = Hash((const uint8_t*)&dc, sizeof(dc), h);
+        return (int)(h & 0x7fffffff);
+      }
+      case 1: return nRate;
+      case 2: return arrLanes[nLanes];
+      case 3: return arrPre[nPre];
+      case 4: return thrMv[0];
+      case 5: return thrMv[1];
+      case 6: return nTrig;
+      case 7: return bRepeat ? 1 : 0;
+      case 8: return gcLane[0] | (gcLane[1] << 2) | (gcLane[2] << 4) | (gcFall ? 0x40 : 0) | (gcCont ? 0x80 : 0) |
+        (gcEdge[0] << 8) | (gcEdge[1] << 10) | (gcQuad ? 0x1000 : 0) | (gcFlt << 16);
+    }
+    return -1;
+  }
+  int Set(int id, int v)
+  {
+    TMainCfg c;
+    GetMain(c);
+    switch (id)
+    {
+      case 1: c.rate = (int8_t)v; break;
+      case 2:
+      {
+        for (int i = 0; i < LaneSets; i++)
+          if (arrLanes[i] == v) c.lanes = (int8_t)i;
+        break;
+      }
+      case 3:
+      {
+        // the nearest of arrPre
+        int best = 0;
+        for (int i = 1; i < 5; i++)
+          if (abs(arrPre[i] - v) < abs(arrPre[best] - v)) best = i;
+        c.pre = (int8_t)best;
+        break;
+      }
+      case 4: case 5: c.thr[id - 4] = v < -500 ? -500 : v > 30000 ? 30000 : v; break;
+      case 6: c.trig = (int8_t)v; break;
+      case 7: c.repeat = v != 0; break;
+      case 8:
+        c.gcLane[0] = v & 3; c.gcLane[1] = (v >> 2) & 3; c.gcLane[2] = (v >> 4) & 3;
+        c.gcFall = (v >> 6) & 1; c.gcCont = (v >> 7) & 1;
+        c.gcEdge[0] = (v >> 8) & 3; c.gcEdge[1] = (v >> 10) & 3; c.gcQuad = (v >> 12) & 1;
+        c.gcFlt = (int8_t)((v >> 16) & 255);
+        break;
+      default: return -1;
+    }
+    SetMain(c);
+    gRedraw = true;
+    return Get(id);
+  }
+  int DecSize() { return (int)sizeof(Dec::TCfg); }
+  int DecRead()
+  {
+    WEB::Print("{bulk:%d,bps:8}", (int)sizeof(dc));
+    s_byte = 0;
+    bool ok = WEB::Bulk(sizeof(dc), [](uint8_t* buf, int bytes)
+    {
+      for (int i = 0; i < bytes; i++)
+        buf[i] = ((const uint8_t*)&dc)[s_byte++];
+    });
+    return ok ? 0 : -1;
+  }
+  Dec::TCfg gDecIn;
+  int DecWrite(int bytes)
+  {
+    if (bytes != (int)sizeof(Dec::TCfg)) return -1;
+    WEB::Receive(&gDecIn, bytes);
+    return bytes;
+  }
+  // after the bytes: valid, the decoder of the device
+  int DecApply()
+  {
+    if (gDecIn.magic != Dec::CfgMagic || gDecIn.proto < 0 || gDecIn.proto >= Dec::Protos) return -1;
+    dc = gDecIn;
+    Sanitize();
+    if (nTrig == TrigDec && !DecTrigOn()) nTrig = 0;
+    gRedraw = true;
+    return 0;
+  }
+
   // ------------------------------------------------------------ generator
   // the runs in the memory of the decoded frames (16 KB: 8192 runs; the
   // frames of the screen are decoded again when the device takes over), the
@@ -189,6 +300,9 @@ namespace Web
     { "GEN::Play", (uintptr_t)GenPlay }, { "GEN::Square", (uintptr_t)GenSquareW },
     { "GEN::Level", (uintptr_t)GenLevelW }, { "GEN::Stop", (uintptr_t)GenStopW },
     { "GEN::State", (uintptr_t)GenState },
+    { "LA::Get", (uintptr_t)Get }, { "LA::Set", (uintptr_t)Set },
+    { "LA::DecSize", (uintptr_t)DecSize }, { "LA::DecRead", (uintptr_t)DecRead },
+    { "LA::DecWrite", (uintptr_t)DecWrite }, { "LA::DecApply", (uintptr_t)DecApply },
   };
 
   OS::TInterruptHandler gIsrDma = nullptr;

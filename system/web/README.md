@@ -67,7 +67,14 @@ up to 6 integers (decimal, negative, 0x hex) or "strings".
   `OSC::Key(key)`, `OSC::Auto()` (see `apps_ds213/58_gabmini/source/OscWeb.cpp`).
 - logic.elf: `LA::Load / Restore / Setup / Param / Arm / Status / Ptr / Read`,
   `GEN::Upload / Sum / Play / Square / Level / Stop / State` (see
-  `apps_ds213/66_logic/source/web.h`).
+  `apps_ds213/66_logic/source/web.h`); the settings of the device:
+  `LA::Get(id) / Set(id, v)` (0 a hash of all, 1 rate, 2 channels, 3
+  pretrigger, 4 / 5 thresholds, 6 trigger, 7 repeat, 8 gated counters),
+  `LA::DecSize / DecRead` (the decoder, bytes of `Dec::TCfg`), `LA::DecWrite(n)`,
+  the bytes, `GEN::Sum`, `LA::DecApply`. The page takes the settings of the
+  device when it connects (the first decoder of the page = the decoder of the
+  device), sends its changes and reads the device again when the hash
+  changes (its keys).
 - freq.elf: `FRA::Get(id) / Set(id, v)`, `FRA::Run(cal)`, `FRA::Stop()`,
   `FRA::Read()` (6 floats per point).
 - ftime.elf: `FT::Get(id) / Set(id, v)`, `FT::Run(on)`, `FT::Clear()`,

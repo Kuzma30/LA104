@@ -3,7 +3,7 @@
 // cursors X1 / X2. Drag: move (or a cursor), wheel: zoom, double click: all.
 
 const View = {
-  ver: '20261208d',
+  ver: '20261210a',
   cv: null, ctx: null, W: 0, H: 0, dpr: 1,
   left: 0, spp: 1,            // first sample of the plot, samples per pixel
   X: 34,                      // left margin (names)

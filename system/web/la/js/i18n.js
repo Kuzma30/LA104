@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261208d',
+  ver: '20261210a',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',

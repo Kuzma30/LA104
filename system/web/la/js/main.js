@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261208d',
+  ver: '20261210a',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -96,7 +96,130 @@ const App = {
     }
     if (!this.S.decs.length && LaDec.ready) this.S.decs = this.defaultDecs();
   },
-  save() { try { localStorage.setItem('webla', JSON.stringify(this.S)); } catch (e) {} },
+  save() { try { localStorage.setItem('webla', JSON.stringify(this.S)); } catch (e) {} this.syncSoon(); },
+
+  // ------------------------------------------------------------ the settings of logic.elf
+  // At the connection the page takes the settings of the device (channels,
+  // thresholds, rate, trigger, pretrigger, repeat, gated counters and the
+  // first decoder = the decoder of the device); its changes go back
+  // (LA::Set, LA::DecWrite: the screen of the device shows them, the device
+  // keeps them in LOGIC.CFG / LOGICDEC.CFG), and the keys of the device come
+  // to the page (LA::Get(0): a hash of all, read every second).
+  dev: { hash: null, sent: null, dec: null, decSize: 0, decOk: false, busy: false, again: false, timer: 0 },
+  // the settings of the page as the device has them (LA::Get / LA::Set ids)
+  devVals() {
+    const S = this.S, g = S.gc;
+    return {
+      1: S.rate, 2: S.lanes & 15, 3: S.pre, 4: S.thr[0], 5: S.thr[1],
+      6: S.ptrig.on && S.ptrig.dec === 0 ? 9 : S.trig.lane < 0 ? 0 : 1 + 2 * S.trig.lane + (S.trig.rise ? 0 : 1),
+      7: S.repeat ? 1 : 0,
+      8: (g.x & 3) | ((g.y & 3) << 2) | ((g.g & 3) << 4) | (g.gFall ? 0x40 : 0) | (g.cont ? 0x80 : 0) |
+        ((g.ex & 3) << 8) | ((g.ey & 3) << 10) | (g.quad ? 0x1000 : 0) | ((g.flt & 255) << 16),
+    };
+  },
+  // one value of the device into the page
+  devApply(id, v) {
+    const S = this.S, g = S.gc;
+    switch (+id) {
+      case 1: if (v >= 0 && v < LA.divs.length) S.rate = v; break;
+      case 2: if (v & 15) { S.lanes = v & 15; for (let k = 0; k < 4; k++) S.show[k] = !!(S.lanes & LA.laneBit[k]); } break;
+      case 3: S.pre = v; break;
+      case 4: S.thr[0] = v; break;
+      case 5: S.thr[1] = v; break;
+      case 6:
+        if (v === 9) { S.ptrig.on = true; S.ptrig.dec = 0; }
+        else { S.ptrig.on = false; if (v === 0) S.trig.lane = -1; else if (v <= 8) { S.trig.lane = (v - 1) >> 1; S.trig.rise = !((v - 1) & 1); } }
+        break;
+      case 7: S.repeat = !!v; break;
+      case 8:
+        g.x = v & 3; g.y = (v >> 2) & 3; g.g = (v >> 4) & 3; g.gFall = !!(v & 0x40); g.cont = !!(v & 0x80);
+        g.ex = (v >> 8) & 3; g.ey = (v >> 10) & 3; g.quad = !!(v & 0x1000); g.flt = (v >> 16) & 255;
+        break;
+    }
+  },
+  // the first decoder as the bytes of Dec::TCfg (null: none / not the same layout)
+  decBytes() {
+    const d = this.S.decs[0];
+    if (!this.dev.decOk || !d) return null;
+    LaDec.writeCfg(d.cfg);
+    return new Uint8Array(LaDec.e.memory.buffer, LaDec.e.cfg(), this.dev.decSize).slice();
+  },
+  same(a, b) { return !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]); },
+  // all settings of the device into the page
+  async devPull() {
+    const l = Dev.link, D = this.dev;
+    for (let id = 1; id <= 8; id++) this.devApply(id, await l.ret('LA::Get(' + id + ');'));
+    if (LaDec.ready) {
+      D.decSize = await l.ret('LA::DecSize();');
+      const b = await l.bulk('LA::DecRead();');
+      // the same layout in the wasm (decode.h of logic.elf): the bytes give
+      // the same bytes back through readCfg / writeCfg
+      D.decOk = false;
+      if (b.length === D.decSize && D.decSize > 0 && D.decSize < 1024) {
+        new Uint8Array(LaDec.e.memory.buffer, LaDec.e.cfg(), b.length).set(b);
+        const cfg = LaDec.readCfg();
+        LaDec.writeCfg(cfg);
+        D.decOk = this.same(new Uint8Array(LaDec.e.memory.buffer, LaDec.e.cfg(), b.length), b);
+        if (D.decOk) {
+          if (this.S.decs.length) this.S.decs[0].cfg = cfg;
+          else this.S.decs.push({ cfg, show: true });
+        }
+      }
+    }
+    D.sent = this.devVals();
+    D.dec = this.decBytes();
+    D.hash = await l.ret('LA::Get(0);');
+    try { localStorage.setItem('webla', JSON.stringify(this.S)); } catch (e) {}
+    this.decodeAll();
+    this.renderAll();
+  },
+  // the changes of the page to the device
+  async devPush() {
+    const l = Dev.link, D = this.dev, v = this.devVals();
+    for (const id in v) {
+      if (D.sent && D.sent[id] === v[id]) continue;
+      const r = await l.ret('LA::Set(' + id + ',' + v[id] + ');');
+      // the device keeps the value in its range: the page takes it
+      if (r !== v[id] && r !== -1) { this.devApply(id, r); v[id] = r; this.renderAll(); }
+    }
+    D.sent = v;
+    const b = this.decBytes();
+    if (b && !this.same(b, D.dec)) {
+      // not between the commands of a capture (the bytes after DecWrite
+      // must be the next packets)
+      if (this.busy && this.mode !== 'stop') { D.again = true; return; }
+      if ((await l.ret('LA::DecWrite(' + b.length + ');')) === b.length) {
+        await l.upload(b);
+        const sum = b.reduce((a, x) => a + x, 0);
+        if ((await l.ret('GEN::Sum();')) === sum && (await l.ret('LA::DecApply();')) === 0) D.dec = b;
+      }
+      // the trigger may have changed (the protocol trigger needs a condition)
+      this.devApply(6, await l.ret('LA::Get(6);'));
+      D.sent[6] = this.devVals()[6];
+    }
+    D.hash = await l.ret('LA::Get(0);');
+  },
+  syncSoon() {
+    if (!Dev.connected() || !this.dev.sent) return;
+    clearTimeout(this.dev.timer);
+    this.dev.timer = setTimeout(() => this.devSync(false), 150);
+  },
+  // pull: the keys of the device changed something (the hash)
+  async devSync(pull) {
+    const D = this.dev;
+    if (!Dev.connected() || !D.sent) return;
+    if (D.busy) { D.again = true; return; }
+    D.busy = true;
+    try {
+      if (pull) {
+        const h = await Dev.link.ret('LA::Get(0);');
+        if (h !== D.hash) await this.devPull();
+      } else
+        await this.devPush();
+    } catch (e) { console.error(e); }
+    D.busy = false;
+    if (D.again) { D.again = false; this.syncSoon(); }
+  },
   defaultDecs() {
     const P = LaDec.P;
     const i2c = LaDec.defaults(P.I2c); i2c.lane[P.I2c] = [0, 1, -1, -1];
@@ -113,7 +236,7 @@ const App = {
     I18n.lang = this.S.lang;
     View.onChange = () => this.renderInfo();
     View.init(document.getElementById('plot'));
-    Dev.onClose = () => { this.mode = 'stop'; this.setStatus(t('Disconnected'), 'err'); this.renderAll(); if (!this.leaving) Route.lost(); };
+    Dev.onClose = () => { this.mode = 'stop'; this.dev.sent = null; this.setStatus(t('Disconnected'), 'err'); this.renderAll(); if (!this.leaving) Route.lost(); };
     document.addEventListener('keydown', e => this.key(e));
     this.renderAll();
     this.genBuild();
@@ -249,6 +372,11 @@ const App = {
     this.leaving = false;
     try {
       if (!(await Dev.connect(s => this.setStatus(s, ''), request))) return;
+      // the settings of the device
+      this.dev.sent = null;
+      this.dev.busy = true;
+      try { await this.devPull(); } catch (e) { console.error(e); this.dev.sent = this.devVals(); }
+      this.dev.busy = false;
       this.setStatus(t('Connected') + ': LAFPGA ' + (Dev.version / 100).toFixed(2) + ', ' + Dev.calText, 'ok');
     } catch (e) {
       console.error(e);
@@ -315,6 +443,9 @@ const App = {
     this.poll();
   },
   async poll() {
+    // the keys of the device (every second)
+    if (Dev.connected() && (this.pollN = (this.pollN || 0) + 1) % 2 === 0) this.devSync(true);
+    if (Dev.connected() && this.dev.again && !this.dev.busy) { this.dev.again = false; this.syncSoon(); }
     if (!Dev.connected() || this.busy && this.mode !== 'stop') { this.updateFront(); return; }
     try { this.genState = await Dev.genState(); } catch (e) {}
     this.updateFront();

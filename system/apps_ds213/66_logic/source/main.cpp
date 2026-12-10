@@ -1421,8 +1421,10 @@ namespace
     FAT::Close();
   }
 
+  extern Dec::TCfg gDecDisk;
   void SaveDecoder()
   {
+    gDecDisk = dc;
     memset(gSector, 0, sizeof(gSector));
     memcpy(gSector, &dc, sizeof(dc));
     if (FAT::Open(DecFile, FAT::IoWrite) == FAT::EOk)
@@ -3026,6 +3028,80 @@ namespace
     return true;
   }
 
+  // ------------------------------------------------------------ the settings of the analyzer
+  // LOGIC.CFG: sample rate, trigger, pretrigger, thresholds, channels on,
+  // repeat, the gated counters (LOGICDEC.CFG: the decoder, LOGICGEN.CFG:
+  // the generator). Loaded at the start, saved at the exit when changed
+  // (the keys and the web page change them).
+  const char* const MainFile = "LOGIC.CFG";
+  const uint32_t MainMagic = 0x4c4d4331;    // "LMC1"
+  struct TMainCfg
+  {
+    uint32_t magic;
+    int32_t thr[2];
+    int8_t rate, trig, pre, lanes, repeat;
+    int8_t gcLane[3], gcFall, gcCont, gcEdge[2], gcFlt, gcQuad;
+  };
+  void GetMain(TMainCfg& c)
+  {
+    memset(&c, 0, sizeof(c));
+    c.magic = MainMagic;
+    c.thr[0] = thrMv[0]; c.thr[1] = thrMv[1];
+    c.rate = (int8_t)nRate; c.trig = (int8_t)nTrig; c.pre = (int8_t)nPre; c.lanes = (int8_t)nLanes; c.repeat = bRepeat;
+    for (int i = 0; i < 3; i++) c.gcLane[i] = gcLane[i];
+    c.gcFall = gcFall; c.gcCont = gcCont; c.gcEdge[0] = (int8_t)gcEdge[0]; c.gcEdge[1] = (int8_t)gcEdge[1];
+    c.gcFlt = (int8_t)gcFlt; c.gcQuad = gcQuad;
+  }
+  // every value in its range
+  void SetMain(const TMainCfg& c)
+  {
+    auto in = [](int v, int lo, int hi, int def) { return v < lo || v > hi ? def : v; };
+    thrMv[0] = in(c.thr[0], -500, 30000, 1400); thrMv[1] = in(c.thr[1], -500, 30000, 1400);
+    nRate = in(c.rate, 0, Rates - 1, 2); nTrig = in(c.trig, 0, Trigs - 1, 5); nPre = in(c.pre, 0, 4, 1);
+    nLanes = in(c.lanes, 0, LaneSets - 1, 0); bRepeat = c.repeat != 0;
+    for (int i = 0; i < 3; i++) gcLane[i] = (int8_t)in(c.gcLane[i], 0, 3, i == 2 ? 0 : i + 2);
+    gcFall = c.gcFall != 0; gcCont = c.gcCont != 0;
+    gcEdge[0] = (uint8_t)in(c.gcEdge[0], 0, 2, 0); gcEdge[1] = (uint8_t)in(c.gcEdge[1], 0, 2, 0);
+    gcFlt = (uint8_t)in(c.gcFlt, 0, 255, 3); gcQuad = c.gcQuad != 0;
+  }
+  TMainCfg gMainDisk;                   // as in LOGIC.CFG
+  Dec::TCfg gDecDisk;                   // as in LOGICDEC.CFG (the setup page saves it too)
+  void LoadMain()
+  {
+    GetMain(gMainDisk);
+    if (FAT::Open(MainFile, FAT::IoRead) == FAT::EOk)
+    {
+      if (FAT::Read(gSector) == FAT::EOk)
+      {
+        TMainCfg c;
+        memcpy(&c, gSector, sizeof(c));
+        if (c.magic == MainMagic)
+          SetMain(c);
+      }
+      FAT::Close();
+    }
+    GetMain(gMainDisk);
+    gDecDisk = dc;
+  }
+  // at the exit: what changed since the start (or the setup page saved it)
+  void SaveChanged()
+  {
+    TMainCfg c;
+    GetMain(c);
+    if (memcmp(&c, &gMainDisk, sizeof(c)) != 0)
+    {
+      memset(gSector, 0, sizeof(gSector));
+      memcpy(gSector, &c, sizeof(c));
+      if (FAT::Open(MainFile, FAT::IoWrite) == FAT::EOk)
+      {
+        FAT::Write(gSector);
+        FAT::Close(sizeof(c));
+      }
+    }
+    if (memcmp(&dc, &gDecDisk, sizeof(dc)) != 0)
+      SaveDecoder();
+  }
+
 #include "web.h"
 }
 
@@ -3056,6 +3132,7 @@ int _main(void)
   LoadDecoder();
   LoadGen();
   bool repaired = Sanitize();
+  LoadMain();
   LCD::Clear(clrBack);
   DrawAll();
   Web::Begin();
@@ -3091,6 +3168,12 @@ int _main(void)
     if (key != KEY::None && !OnKey(key))
       break;
     Web::Loop();
+    if (Web::gRedraw)
+    {
+      // the page changed the settings: the screen shows them
+      Web::gRedraw = false;
+      DrawAll();
+    }
     if (eRun != Idle)
       PollCapture();
     if (guard && !guardHit)
@@ -3110,6 +3193,7 @@ int _main(void)
   }
   Web::End();
   GenOff();
+  SaveChanged();
   RestoreImage();
   return 0;
 }

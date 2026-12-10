@@ -150,6 +150,11 @@ F1 the digit of a value, F2 / F3 / F4 back. The setup is kept in
 `LOGICDEC.CFG` (written only when it changes). Every capture is decoded
 right away; a change of the setup decodes the capture again.
 
+The other settings (sample rate, trigger, pretrigger, thresholds A / B,
+channels on, repeat, the gated counters) are kept in `LOGIC.CFG`: read at
+the start, written at the exit when they changed (also the changes made by
+the web page, and the decoder changed by the page goes to `LOGICDEC.CFG`).
+
 Every signal of a protocol is put on any lane: A, B (the analog inputs
 against their thresholds), C, D; optional ones can be "-".
 
