@@ -62,8 +62,8 @@ class FakeDev {
   const c = LaDec.defaults(LaDec.P.Uart);
   c.lane[LaDec.P.Uart] = [2, -1, -1, -1]; c.uartBaud = 3; c.uartBits = 7;
   LaDec.writeCfg(c);
-  // sizeof(Dec::TCfg): to the end of usbSpeed, aligned to 4
-  const size = (LaDec.O.usbSpeed + 1 + 3) & ~3;
+  // sizeof(Dec::TCfg)
+  const size = LaDec.e.cfgSize();
   const dev = new FakeDev(Array.from(new Uint8Array(LaDec.e.memory.buffer, LaDec.e.cfg(), size)));
   App.load();
   for (const k of ['renderAll', 'renderTop', 'updateFront', 'renderInfo', 'renderPanel', 'decodeAll']) App[k] = () => {};

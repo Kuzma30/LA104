@@ -1,5 +1,6 @@
 // The protocol decoders of the logic analyzer (66_logic decode.h: UART, LIN,
-// I2C, SPI, 1-Wire, CAN, WS2812, NEC IR, PS/2, pulse, counter, encoder, USB)
+// I2C, SPI, 1-Wire, CAN, WS2812, NEC IR, PS/2, pulse, counter, encoder, USB,
+// cam switch)
 // for the web page: build.sh makes la_decoder.wasm (clang, no libc). The page
 // writes the configuration (TCfg, field offsets from layout()) and the events
 // (la.h: state << 28 | first sample; state bit 0 C, 1 D, 2 A, 3 B) into this
@@ -54,6 +55,13 @@ EXPORT(layout) void layout(int* o)
     o[30] = (int)__builtin_offsetof(Dec::TStats, steps); o[31] = (int)__builtin_offsetof(Dec::TStats, perRev);
     o[32] = (int)__builtin_offsetof(Dec::TStats, qRate); o[33] = (int)__builtin_offsetof(Dec::TStats, zCount);
     o[34] = (int)__builtin_offsetof(Dec::TStats, qErrors);
+    // the cam switch
+    o[35] = OFF(camOn); o[36] = OFF(camOff); o[37] = OFF(camCal); o[38] = OFF(camTol); o[39] = OFF(camRef);
+    o[40] = OFF(camAuto);
+    o[41] = (int)__builtin_offsetof(Dec::TStats, camRevs); o[42] = (int)__builtin_offsetof(Dec::TStats, camPeriod);
+    o[43] = (int)__builtin_offsetof(Dec::TStats, camUneven); o[44] = (int)__builtin_offsetof(Dec::TStats, camFit);
+    o[45] = (int)__builtin_offsetof(Dec::TStats, camOut); o[46] = (int)__builtin_offsetof(Dec::TStats, camMaxDev);
+    o[47] = (int)__builtin_offsetof(Dec::TStats, camExtra); o[48] = (int)__builtin_offsetof(Dec::TStats, camRefBad);
 }
 
 EXPORT(decode) int decode(int n, uint32_t end, float rate)

@@ -54,7 +54,7 @@ changes, at the sample rate of the time base up to **72 MS/s**:
   used for the thresholds of A and B.
 
 Needs the STM32F103VE (512 KB flash, 64 KB RAM) of the DS203 HW 2.6x / 2.7x:
-code at 0x08068000 (58 KB, then 6 KB for the compiled translation), the
+code at 0x08066000 (80 KB, then 8 KB for the compiled translation), the
 capture (16 KB) in the RAM at 0x2000C000.
 
 ## Gated counters (item `Enc`, LAFPGA.BIN 9.06)
@@ -150,6 +150,24 @@ F1 the digit of a value, F2 / F3 / F4 back. The setup is kept in
 `LOGICDEC.CFG` (written only when it changes). Every capture is decoded
 right away; a change of the setup decodes the capture again.
 
+**Cam switch** (command apparatus of a single crank press, inductive
+sensors with 24 V outputs through 10:1 probes, 1 = metal in front of the
+sensor): the angles of the edges come from the time, the shaft taken at a
+constant speed within a revolution. The reference edge (once per
+revolution, default S2 on 244 deg) cuts the capture into revolutions; a
+revolution counts when its period is within 15 % of the median and no gap
+between two edges is much longer than in the diagram (single strokes with a
+stop are not counted: continuous strokes, 2 revolutions at least, e.g. 1.5
+MS/s gives about 10 s). Each edge is matched to the nearest nominal edge of
+its sensor and direction (30 deg at most). The angle of the reference edge
+is corrected by the calibration (Calibration: Right takes the fit of the
+capture, Left 0) or fitted to all edges every capture (Ref. angle). The
+summary frames: per nominal edge the mean deviation (`ADJUST` beyond the
+tolerance), per interval of metal the shift of the slot and the change of
+its length. The default diagram: S1 244..42, 133..226; S2 244..226; S3
+40..247; S4 251..163 deg (SQ1, SQ2, SQ13, SQ14 of the press). LOGICDEC.CFG
+of an older logic.elf (LDC3) is reset to the defaults (LDC4).
+
 The other settings (sample rate, trigger, pretrigger, thresholds A / B,
 channels on, repeat, the gated counters) are kept in `LOGIC.CFG`: read at
 the start, written at the exit when they changed (also the changes made by
@@ -173,6 +191,7 @@ against their thresholds), C, D; optional ones can be "-".
 | Counter | In (C) | rising, falling or both edges, numbered | number of edges |
 | Encoder | A (C), B (D), Z (optional) | x4 / x2 / x1, direction, Z polarity: runs of steps, Z with the steps per revolution, A / B errors | steps, per revolution (`?` one only, `*` missed Z corrected, common/quadrev.h), duty of A / B, phase of B against A (medians of the periods), speed; the whole note in the title of List |
 | USB | D+ (C), D- (D) | speed auto / full 12 Mbit/s / low 1.5 Mbit/s; PID, address.endpoint of tokens, SOF frame number, data, CRC5 / CRC16, handshakes, the setup request (type, name, value, index, length), reset, keep-alive, errors | bit rate, FS / LS |
+| Cam switch | S1 (A), S2 (B), S3 (C), S4 (D), any optional | the diagram of a cam switch (command apparatus) of a crank press: per sensor up to 3 intervals of metal (on .. off deg), tolerance, reference edge, its correction (calibrated or fit every capture), polarity: the angle of every edge, every revolution, per nominal edge the mean deviation and spread, per interval the shift and the change of length | revolutions, period, edges out of the tolerance, largest deviation |
 
 All protocols with values: hex, decimal or ASCII (Format).
 

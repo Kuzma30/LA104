@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261210a',
+  ver: '20261210b',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -233,6 +233,7 @@ const App = {
       if (o.ver !== this.ver) { document.body.textContent = 'Old files in the browser cache (' + o.ver + '): reload the page (Ctrl+F5).'; return; }
     try { await LaDec.load('la_decoder.wasm?v=' + this.ver); } catch (e) { console.error(e); }
     this.load();
+    if (LaDec.ready) for (const d of this.S.decs) LaDec.fix(d.cfg);
     I18n.lang = this.S.lang;
     View.onChange = () => this.renderInfo();
     View.init(document.getElementById('plot'));
@@ -905,6 +906,7 @@ const App = {
       if (p === P.Encoder) out.push(this.row(t('Resolution'), this.select([[0, 'x4'], [1, 'x2'], [2, 'x1']], c.quadRes, v => { c.quadRes = +v; redo(); }),
         this.check(t('reverse'), c.quadDir, v => { c.quadDir = v ? 1 : 0; redo(); })));
       if (p === P.Usb) out.push(this.row(t('Speed'), this.select([[0, t('auto')], [1, 'full'], [2, 'low']], c.usbSpeed, v => { c.usbSpeed = +v; redo(); })));
+      if (p === P.Cam) { out.push(...this.camPanel(c, this.decs[i], redo)); return; }
       out.push(this.row(t('Values'), this.select([[0, 'hex'], [1, t('decimal')], [2, 'ASCII']], c.fmt, v => { c.fmt = +v; redo(); })));
       const r = this.decs[i];
       if (r && this.cap) {
@@ -923,6 +925,85 @@ const App = {
       h('button', { onclick: () => { S.decs = this.defaultDecs(); redo(); } }, t('Defaults'))));
     out.push(h('div', { class: 'hint' }, t('The decoders of logic.elf (66_logic decode.h): the same results as on the DS203.')));
     return out;
+  },
+
+  // ------------------------------------------------------------ cam switch
+  // the diagram (metal intervals per sensor, degrees), tolerance, reference
+  // edge and its correction; the measured diagram over the nominal one
+  camPanel(c, r, redo) {
+    const out = [], deg = x => (x / 10).toFixed(1);
+    out.push(h('div', { class: 'hint' }, t('Inverted: metal = low level.')));
+    for (let s = 0; s < 4; s++) {
+      if (c.lane[LaDec.P.Cam][s] < 0) continue;
+      for (let i = 0; i < 3; i++) {
+        const used = c.camOn[s][i] !== c.camOff[s][i];
+        const inp = (arr) => h('input', { class: 'text', style: 'width:64px', type: 'number', step: '0.1', min: 0, max: 359.9, value: used ? deg(arr[s][i]) : '',
+          onchange: e => { const x = parseFloat(e.target.value); arr[s][i] = isFinite(x) ? Math.max(0, Math.min(3599, Math.round(((x % 360) + 360) % 360 * 10))) : 0; redo(); } });
+        out.push(this.row('S' + (s + 1) + ' ' + t('metal') + ' ' + (i + 1), inp(c.camOn), '..', inp(c.camOff), h('small', { class: 'dim' }, '°'),
+          used ? h('button', { class: 'small ghost', title: t('Remove'), onclick: () => { c.camOn[s][i] = c.camOff[s][i] = 0; redo(); } }, '✕') : null));
+        if (!used) break;
+      }
+    }
+    out.push(this.row(t('Tolerance'), this.num(c.camTol / 10, v => { c.camTol = Math.max(1, Math.min(99, Math.round(v * 10))); redo(); }, { min: 0.1, max: 9.9, step: 0.1 }), h('small', { class: 'dim' }, '°')));
+    const refs = [];
+    for (let k = 0; k < 24; k++)
+      if (LaDec.camUsed(c, k) && c.lane[LaDec.P.Cam][Math.floor(k / 6)] >= 0)
+        refs.push([k, 'S' + (Math.floor(k / 6) + 1) + ' ' + t(k & 1 ? 'off' : 'on') + ' ' + LaDec.camNominal(c, k).toFixed(1) + '°']);
+    out.push(this.row(t('Reference'), this.select(refs, c.camRef, v => { c.camRef = +v; redo(); })),
+      this.row(t('Ref. angle'), this.select([[0, t('calibrated')], [1, t('fit every capture')]], c.camAuto, v => { c.camAuto = +v; redo(); })));
+    const st = r && r.stats;
+    out.push(this.row(t('Calibration'), h('span', null, (c.camCal >= 0 ? '+' : '') + (c.camCal / 100).toFixed(2) + '°'),
+      h('button', { class: 'small', disabled: !(st && st.camRevs), onclick: () => { c.camCal = st.camFit; c.camAuto = 0; redo(); } },
+        t('Calibrate') + (st && st.camRevs ? ' (' + (st.camFit >= 0 ? '+' : '') + (st.camFit / 100).toFixed(2) + '°)' : '')),
+      h('button', { class: 'small ghost', onclick: () => { c.camCal = 0; redo(); } }, '0')));
+    out.push(h('div', { class: 'hint' }, t('Continuous strokes, 2 revolutions in the capture at least (the sample rate: the capture length). The reference edge once per revolution; Calibrate takes the correction that fits all edges best.')));
+    if (r && this.cap) {
+      if (!st.camRevs) out.push(h('div', { class: 'hint err' }, t('no revolution at a steady speed: continuous strokes needed')));
+      else {
+        const T = st.camPeriod / this.cap.rate;
+        out.push(h('div', { class: 'hint ' + (st.camOut || st.camRefBad ? 'err' : '') },
+          st.camRevs + ' ' + t('revolutions') + ', ' + this.fmtT(T) + ', ' + (60 / T).toFixed(1) + ' /min, ' +
+          t('out of tolerance') + ' ' + st.camOut + (st.camUneven > 50 ? ', ' + t('uneven speed') + ' ' + (st.camUneven / 10).toFixed(1) + '%' : '') +
+          (st.camExtra ? ', ' + st.camExtra + ' ' + t('edges not in the diagram') : '') + (st.camRefBad ? ', ' + t('the reference edge is not once per revolution') : '')));
+        out.push(this.camDiagram(c, r));
+        for (const f of r.frames) if (f.kind === LaDec.K.CamSum || f.kind === LaDec.K.CamAdj)
+          out.push(h('div', { class: 'hint ' + (f.flags & 1 ? 'err' : '') }, f.long));
+      }
+    }
+    return out;
+  },
+  // the diagram: per sensor a bar 0..360 deg, nominal metal grey, measured
+  // (mean edges) green or red, the tolerance as ticks
+  camDiagram(c, r) {
+    const W = 330, H = 22, X0 = 28, S = (W - X0 - 4) / 360, rows = [];
+    const meas = {};
+    for (const f of r.frames) if (f.kind === LaDec.K.CamSum && !(f.aux & 0x100)) {
+      const m = ((f.v & 0xffff) << 16 >> 16) / 100;
+      meas[f.aux & 0xff] = { a: LaDec.camNominal(c, f.aux & 0xff) + m, err: f.flags & 1 };
+    }
+    const ns = 'http://www.w3.org/2000/svg', el = (n, a) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+    const svg = el('svg', { viewBox: '0 0 ' + W + ' ' + (H * 4 + 16), width: '100%', class: 'camdiag' });
+    for (let g = 0; g <= 360; g += 90) {
+      svg.append(el('line', { x1: X0 + g * S, y1: 0, x2: X0 + g * S, y2: H * 4, stroke: '#555', 'stroke-width': 1 }));
+      const tx = el('text', { x: X0 + g * S, y: H * 4 + 12, fill: '#999', 'font-size': 10, 'text-anchor': 'middle' }); tx.textContent = g + '°'; svg.append(tx);
+    }
+    const bar = (y, a, b, color, hh) => {
+      const seg = (x0, x1) => svg.append(el('rect', { x: X0 + x0 * S, y, width: Math.max(1, (x1 - x0) * S), height: hh, fill: color }));
+      a = ((a % 360) + 360) % 360; b = ((b % 360) + 360) % 360;
+      if (a <= b) seg(a, b); else { seg(a, 360); seg(0, b); }
+    };
+    for (let s = 0; s < 4; s++) {
+      const y = s * H;
+      const tx = el('text', { x: 2, y: y + 15, fill: '#ccc', 'font-size': 11 }); tx.textContent = 'S' + (s + 1); svg.append(tx);
+      for (let i = 0; i < 3; i++) {
+        const k = s * 6 + i * 2;
+        if (!LaDec.camUsed(c, k)) continue;
+        bar(y + 3, c.camOn[s][i] / 10, c.camOff[s][i] / 10, '#666', 7);
+        const on = meas[k], off = meas[k + 1];
+        if (on && off) bar(y + 11, on.a, off.a, on.err || off.err ? '#e05050' : '#50c070', 7);
+      }
+    }
+    return h('div', { class: 'camwrap' }, svg);
   },
 
   panel_list() {

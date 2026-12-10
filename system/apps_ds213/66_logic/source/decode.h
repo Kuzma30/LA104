@@ -1,7 +1,8 @@
 #pragma once
 // Protocol decoders of the logic analyzer, the protocols of the oscilloscope
 // (58_gabmini Decode): UART, LIN, I2C, SPI, 1-Wire, CAN, WS2812, NEC IR,
-// PS/2, pulse width, edge counter, quadrature encoder, USB (the core is
+// PS/2, pulse width, edge counter, quadrature encoder, USB, cam switch of a
+// press (the angles of the edges of up to 4 sensors, see Cam()) (the core is
 // shared with the oscilloscope: ../../common/usbdecode.h). Input: the event
 // list of la.h (state << 28 | first sample), so a capture of up to 67 M
 // samples is decoded without a sample buffer. Output: frames (first / end
@@ -18,13 +19,14 @@
 namespace Dec
 {
   enum EProto { POff, PUart, PLin, PI2c, PSpi, POneWire, PCan, PWs2812, PNec, PPs2,
-    PPulse, PCounter, PEncoder, PUsb, Protos };
+    PPulse, PCounter, PEncoder, PUsb, PCam, Protos };
   enum { MaxRoles = 4 };
 
   enum EKind { Data, AddrW, AddrR, Start, Restart, Stop, Break, Sync, Pid, Checksum,
     Reset, Presence, CanId, CanDlc, CanCrc, CanAck, Color, Leader, Repeat, NecAddr,
     NecCmd, Pulse, Count, QuadRun, QuadZ, QuadErr, StuffErr,
-    UsbItem };                // USB: aux = Usb::EKind, v its value (bytes are Data)
+    UsbItem,                  // USB: aux = Usb::EKind, v its value (bytes are Data)
+    CamEdge, CamRev, CamSum, CamAdj, CamNote };   // cam switch, see Cam()
   // flags; Data aux: number of bits | the bits below
   enum { FlErr = 1, FlNack = 2, FlPoint = 4, FlPar = 8, FlFirst = 16 };
   enum { AuxRom = 0x100, AuxFunc = 0x200, AuxBadSlot = 0x400 };
@@ -62,8 +64,17 @@ namespace Dec
     uint8_t tNth;
     uint32_t tValue, tMask, tThenValue;
     int8_t usbSpeed;                                    // Usb::ESpeed: auto, full, low
+    // cam switch: per sensor up to 3 intervals with metal in front of the
+    // sensor (the lines of the diagram), on / off angle in 0.1 deg
+    // (camOn == camOff: unused); reference edge camRef = sensor * 6 +
+    // interval * 2 + (0 on, 1 off), its angle corrected by camCal (0.01 deg,
+    // calibrated) or by the fit to all edges of the capture (camAuto)
+    int16_t camOn[MaxRoles][3], camOff[MaxRoles][3];
+    int16_t camCal;
+    int8_t camTol;                                      // 0.1 deg
+    int8_t camRef, camAuto;
   };
-  const uint32_t CfgMagic = 0x4c444333;   // "LDC3" (LDC2: without USB)
+  const uint32_t CfgMagic = 0x4c444334;   // "LDC4" (LDC3: without the cam switch, LDC2: without USB)
 
   static const uint32_t RateUart[] = { 0, 300, 600, 1200, 2400, 4800, 9600, 14400, 19200,
     28800, 31250, 38400, 57600, 76800, 115200, 230400, 250000, 460800, 500000, 921600,
@@ -76,7 +87,7 @@ namespace Dec
   enum { RateCanN = sizeof(RateCan) / sizeof(RateCan[0]) };
 
   static const char* const ProtoName[Protos] = { "Dec off", "UART", "LIN", "I2C", "SPI",
-    "1-Wire", "CAN", "WS2812", "NEC IR", "PS/2", "Pulse", "Counter", "Encoder", "USB" };
+    "1-Wire", "CAN", "WS2812", "NEC IR", "PS/2", "Pulse", "Counter", "Encoder", "USB", "Cam switch" };
   // role names (nullptr: not used), short names (lane labels)
   static const char* const RoleName[Protos][MaxRoles] = {
     { nullptr, nullptr, nullptr, nullptr }, { "RX", "TX", nullptr, nullptr },
@@ -85,20 +96,20 @@ namespace Dec
     { "RX", nullptr, nullptr, nullptr }, { "DIN", nullptr, nullptr, nullptr },
     { "IR", nullptr, nullptr, nullptr }, { "CLK", "DATA", nullptr, nullptr },
     { "In", nullptr, nullptr, nullptr }, { "In", nullptr, nullptr, nullptr },
-    { "A", "B", "Z", nullptr }, { "D+", "D-", nullptr, nullptr } };
+    { "A", "B", "Z", nullptr }, { "D+", "D-", nullptr, nullptr }, { "S1", "S2", "S3", "S4" } };
   static const char* const RoleShort[Protos][MaxRoles] = {
     { "", "", "", "" }, { "RX", "TX", "", "" }, { "LN", "", "", "" }, { "CL", "DA", "", "" },
     { "CK", "MO", "MI", "CS" }, { "1W", "", "", "" }, { "CN", "", "", "" }, { "WS", "", "", "" },
     { "IR", "", "", "" }, { "CK", "DA", "", "" }, { "PW", "", "", "" }, { "CT", "", "", "" },
-    { "QA", "QB", "QZ", "" }, { "D+", "D-", "", "" } };
+    { "QA", "QB", "QZ", "" }, { "D+", "D-", "", "" }, { "S1", "S2", "S3", "S4" } };
 
   inline bool RoleOptional(int p, int r)
   {
-    return (p == PUart) || (p == PSpi && r >= 1) || (p == PEncoder && r == 2);
+    return (p == PUart) || (p == PSpi && r >= 1) || (p == PEncoder && r == 2) || p == PCam;
   }
   inline bool HasInvert(int p)
   {
-    return p == PUart || p == PLin || p == PCan || p == PNec || p == PPulse || p == PEncoder;
+    return p == PUart || p == PLin || p == PCan || p == PNec || p == PPulse || p == PEncoder || p == PCam;
   }
 
   inline void Defaults(TCfg& c)
@@ -116,6 +127,32 @@ namespace Dec
     c.spiBits = 8;
     c.tNth = 1;
     c.tMask = 0xffffffff;
+    // cam switch: A..D, the diagram of a crank press (SQ1, SQ2, SQ13, SQ14)
+    for (int r = 0; r < MaxRoles; r++) c.lane[PCam][r] = (int8_t)r;
+    static const int16_t on[MaxRoles][3] = { { 2440, 1330, 0 }, { 2440, 0, 0 }, { 400, 0, 0 }, { 2510, 0, 0 } };
+    static const int16_t off[MaxRoles][3] = { { 420, 2260, 0 }, { 2260, 0, 0 }, { 2470, 0, 0 }, { 1630, 0, 0 } };
+    memcpy(c.camOn, on, sizeof(on));
+    memcpy(c.camOff, off, sizeof(off));
+    c.camTol = 20;                        // 2.0 deg
+    c.camRef = 1 * 6 + 0;                 // S2 on (244 deg)
+    c.camAuto = 1;
+  }
+
+  // ------------------------------------------------------------ cam switch
+  // angles in 0.01 deg
+  inline int CamWrap(int a) { a %= 36000; return a < 0 ? a + 36000 : a; }
+  inline int CamDiff(int a, int b) { int d = CamWrap(a - b); return d >= 18000 ? d - 36000 : d; }
+  // nominal edge k = sensor * 6 + interval * 2 + (0 on, 1 off): used?
+  inline bool CamUsed(const TCfg& c, int k)
+  {
+    if (k < 0 || k >= MaxRoles * 6) return false;
+    int r = k / 6, iv = (k % 6) / 2, a = c.camOn[r][iv], b = c.camOff[r][iv];
+    return a != b && a >= 0 && a < 3600 && b >= 0 && b < 3600;
+  }
+  inline int CamNominal(const TCfg& c, int k)
+  {
+    int r = k / 6, iv = (k % 6) / 2;
+    return ((k & 1) ? c.camOff[r][iv] : c.camOn[r][iv]) * 10;
   }
 
   // ------------------------------------------------------------ output
@@ -154,6 +191,13 @@ namespace Dec
     bool revConfirmed, havePhase, resolved;
     uint32_t missedZ;
     int16_t dutyA, dutyB, phase;
+    // Cam: revolutions at a steady speed, median period (samples), largest
+    // deviation of a period from it (0.1 %), correction fitted to all edges
+    // (0.01 deg, the value to calibrate with), nominal edges out of the
+    // tolerance, largest mean deviation (0.01 deg), edges not in the diagram
+    uint32_t camRevs, camPeriod, camUneven;
+    int32_t camFit, camOut, camMaxDev, camExtra;
+    bool camRefBad;           // the reference edge is not once per revolution
   };
 
   // ------------------------------------------------------------ lines
@@ -950,6 +994,217 @@ namespace Dec
       o.overflow = false;
     }
 
+    // ---------------------------------------------------------- cam switch
+    // Up to 4 sensors on the crankshaft of a press (1: metal in front of the
+    // sensor). The reference edge (once per revolution) cuts the capture into
+    // revolutions; a revolution counts when its period is within 15 % of the
+    // median (continuous strokes; single strokes stop between). An edge in
+    // a revolution has the angle reference + 360 deg * (t - t_ref) / period
+    // (the speed taken as constant within the revolution), matched to the
+    // nearest nominal edge of its sensor and direction (30 deg at most).
+    // The correction of the reference angle: calibrated (camCal) or the
+    // median of the mean deviations of all edges (camAuto; always computed:
+    // st.camFit). Frames: every edge (CamEdge), every revolution (CamRev),
+    // per nominal edge the mean deviation and spread (CamSum), per interval
+    // the shift and the change of length of the metal (CamAdj), notes.
+    void Cam()
+    {
+      TLine L[MaxRoles];
+      for (int r = 0; r < MaxRoles; r++) L[r] = Line(r, c.inv[PCam]);
+      const int ref = c.camRef, refRole = ref / 6, refLv = (ref & 1) ? 0 : 1;
+      if (!CamUsed(c, ref) || !L[refRole].valid)
+      {
+        st.noLane = true;
+        o.Add(0, 0, CamNote, 0, 0, FlErr | FlPoint, 1);
+        return;
+      }
+      // the reference edge: the only nominal edge of its sensor and direction
+      for (int k = refRole * 6; k < refRole * 6 + 6; k++)
+        if (k != ref && (k & 1) == (ref & 1) && CamUsed(c, k)) st.camRefBad = true;
+      // the work arrays at the end of the frame buffer (not on the stack:
+      // logic.elf has little), the frames stop before them
+      enum { MaxRefs = 32, NE = MaxRoles * 6 };   // revolutions in a capture
+      struct TWork
+      {
+        uint32_t refT[MaxRefs], per[MaxRefs], gap[MaxRefs];
+        bool valid[MaxRefs];
+        int32_t cnt[NE], dmin[NE], dmax[NE], dsum[NE], means[NE];
+      };
+      const int nWork = (int)((sizeof(TWork) + sizeof(TFrame) - 1) / sizeof(TFrame));
+      if (o.cap - o.n < nWork + 16) { o.overflow = true; return; }
+      o.cap -= nWork;
+      TWork& wk = *(TWork*)(void*)(o.f + o.cap);
+      memset(&wk, 0, sizeof(wk));
+      uint32_t* refT = wk.refT;
+      int nRef = 0;
+      {
+        int lv = L[refRole].Lv(0);
+        for (int i = 1; i < n && nRef < MaxRefs; i++)
+        {
+          int nl = L[refRole].Lv(i);
+          if (nl != lv && nl == refLv) refT[nRef++] = La::Time(ev[i]);
+          lv = nl;
+        }
+      }
+      // periods, their median, the revolutions at a steady speed
+      uint32_t* per = wk.per;
+      int nPer = nRef - 1;
+      for (int k = 0; k < nPer; k++) per[k] = refT[k + 1] - refT[k];
+      // the median: the period with nPer / 2 periods below it
+      uint32_t med = 0;
+      for (int a = 0; a < nPer && !med; a++)
+      {
+        int below = 0, same = 0;
+        for (int b = 0; b < nPer; b++) { below += per[b] < per[a]; same += per[b] == per[a]; }
+        if (below <= nPer / 2 && nPer / 2 < below + same) med = per[a];
+      }
+      // the longest time without an edge in each revolution against the
+      // largest angle between two nominal edges: a stop (single strokes
+      // with the same period every time) makes it much longer
+      int nomGap = 0;
+      {
+        int a[NE], na = 0;
+        for (int k = 0; k < NE; k++)
+          if (CamUsed(c, k) && L[k / 6].valid) a[na++] = CamNominal(c, k);
+        for (int i = 0; i < na; i++)
+        {
+          int next = 36000;
+          for (int j = 0; j < na; j++)
+          {
+            int d = CamWrap(a[j] - a[i]);
+            if (d > 0 && d < next) next = d;
+          }
+          if (next > nomGap) nomGap = next;
+        }
+      }
+      uint32_t* gap = wk.gap;
+      {
+        int lv[MaxRoles], k = 0;
+        for (int r = 0; r < MaxRoles; r++) lv[r] = L[r].valid ? L[r].Lv(0) : 0;
+        uint32_t last = nRef ? refT[0] : 0;
+        for (int i = 1; i < n && nPer > 0; i++)
+        {
+          uint32_t t = La::Time(ev[i]);
+          bool edge = false;
+          for (int r = 0; r < MaxRoles; r++)
+            if (L[r].valid && L[r].Lv(i) != lv[r]) { lv[r] ^= 1; edge = true; }
+          if (!edge || t <= refT[0]) continue;
+          while (k < nPer && t >= refT[k + 1])
+          {
+            // the end of revolution k: up to its last sample
+            if (refT[k + 1] - last > gap[k]) gap[k] = refT[k + 1] - last;
+            k++;
+            last = refT[k];
+          }
+          if (k >= nPer) break;
+          if (t - last > gap[k]) gap[k] = t - last;
+          last = t;
+        }
+      }
+      bool* valid = wk.valid;
+      for (int k = 0; k < nPer; k++)
+      {
+        uint32_t d = per[k] > med ? per[k] - med : med - per[k];
+        valid[k] = med > 0 && (uint64_t)d * 100 <= (uint64_t)med * 15 &&
+          (uint64_t)gap[k] * 36000 <= (uint64_t)per[k] * (uint32_t)(nomGap + 3000);
+        if (valid[k])
+        {
+          st.camRevs++;
+          uint32_t u = (uint32_t)((uint64_t)d * 1000 / med);
+          if (u > st.camUneven) st.camUneven = u;
+          o.Add(refT[k], refT[k + 1] - 1, CamRev, per[k], L[refRole].lane, 0, k + 1);
+        }
+      }
+      st.camPeriod = med;
+      if (!st.camRevs)
+      {
+        o.Add(nRef ? refT[0] : 0, nRef ? refT[0] : 0, CamNote, 0, L[refRole].lane, FlErr | FlPoint, 2);
+        return;
+      }
+      const int refAng = CamNominal(c, ref);
+      // every edge of the sensors in a counted revolution: (sensor, level,
+      // time, angle without the correction)
+      auto visit = [&](auto fn) {
+        int lv[MaxRoles];
+        for (int r = 0; r < MaxRoles; r++) lv[r] = L[r].valid ? L[r].Lv(0) : 0;
+        int k = 0;
+        for (int i = 1; i < n; i++)
+        {
+          uint32_t t = La::Time(ev[i]);
+          for (int r = 0; r < MaxRoles; r++)
+          {
+            if (!L[r].valid) continue;
+            int nl = L[r].Lv(i);
+            if (nl == lv[r]) continue;
+            lv[r] = nl;
+            while (k + 1 < nRef && refT[k + 1] <= t) k++;
+            if (t < refT[0] || k + 1 >= nRef || !valid[k]) continue;
+            int a = refAng + (int)((uint64_t)(t - refT[k]) * 36000 / per[k]);
+            fn(r, nl, t, CamWrap(a));
+          }
+        }
+      };
+      // the nearest nominal edge of the sensor and direction (-1: none)
+      auto match = [&](int r, int lvl, int a, int& dev) {
+        int best = -1, bd = 3001;
+        for (int iv = 0; iv < 3; iv++)
+        {
+          int k = r * 6 + iv * 2 + (lvl ? 0 : 1);
+          if (!CamUsed(c, k)) continue;
+          int d = CamDiff(a, CamNominal(c, k));
+          if ((d < 0 ? -d : d) < bd) { bd = d < 0 ? -d : d; best = k; dev = d; }
+        }
+        return best;
+      };
+      int32_t *cnt = wk.cnt, *dmin = wk.dmin, *dmax = wk.dmax, *dsum = wk.dsum;
+      visit([&](int r, int lvl, uint32_t, int a) {
+        int d = 0, k = match(r, lvl, a, d);
+        if (k < 0) { st.camExtra++; return; }
+        if (!cnt[k] || d < dmin[k]) dmin[k] = d;
+        if (!cnt[k] || d > dmax[k]) dmax[k] = d;
+        cnt[k]++; dsum[k] += d;
+      });
+      // the fit: minus the median of the mean deviations
+      int32_t* means = wk.means;
+      int nm = 0;
+      for (int k = 0; k < NE; k++)
+        if (cnt[k]) means[nm++] = (int)(dsum[k] / cnt[k]);
+      for (int a = 1; a < nm; a++)
+        for (int b = a; b > 0 && means[b - 1] > means[b]; b--) { int x = means[b]; means[b] = means[b - 1]; means[b - 1] = x; }
+      st.camFit = nm ? -(nm & 1 ? means[nm / 2] : (means[nm / 2 - 1] + means[nm / 2]) / 2) : 0;
+      const int corr = c.camAuto ? st.camFit : c.camCal, tol = c.camTol * 10;
+      visit([&](int r, int lvl, uint32_t t, int a) {
+        int d = 0, k = match(r, lvl, a, d);
+        int dd = d + corr;
+        o.Add(t, t, CamEdge, (uint32_t)CamWrap(a + corr), L[r].lane,
+          FlPoint | ((k < 0 || dd > tol || dd < -tol) ? FlErr : 0), k < 0 ? 0xff : k);
+      });
+      uint32_t te = end ? end - 1 : 0;
+      for (int k = 0; k < NE; k++)
+      {
+        int r = k / 6;
+        if (!CamUsed(c, k) || !L[r].valid) continue;
+        if (!cnt[k]) { o.Add(te, te, CamSum, 0, L[r].lane, FlErr | FlPoint, k | 0x100); st.camOut++; continue; }
+        int m = (int)(dsum[k] / cnt[k]) + corr, sp = dmax[k] - dmin[k];
+        bool out = m > tol || m < -tol;
+        if (out) st.camOut++;
+        int am = m < 0 ? -m : m;
+        if (am > st.camMaxDev) st.camMaxDev = am;
+        o.Add(te, te, CamSum, (uint32_t)(uint16_t)(int16_t)m | ((uint32_t)(sp > 65535 ? 65535 : sp) << 16), L[r].lane,
+          FlPoint | (out ? FlErr : 0), k);
+        // the interval: both edges measured
+        if ((k & 1) && cnt[k - 1])
+        {
+          int mOn = (int)(dsum[k - 1] / cnt[k - 1]) + corr, mOff = m;
+          int shift = (mOn + mOff) / 2, dw = mOff - mOn;
+          bool bad = mOn > tol || mOn < -tol || out;
+          o.Add(te, te, CamAdj, (uint32_t)(uint16_t)(int16_t)shift | ((uint32_t)(uint16_t)(int16_t)dw << 16), L[r].lane,
+            FlPoint | (bad ? FlErr : 0), k - 1);
+        }
+      }
+      o.overflow = false;
+    }
+
     void Run()
     {
       switch (c.proto)
@@ -967,6 +1222,7 @@ namespace Dec
         case PCounter: Counter(); break;
         case PEncoder: Encoder(); break;
         case PUsb: UsbDecode(); break;
+        case PCam: Cam(); break;
       }
     }
   };
@@ -1228,6 +1484,64 @@ namespace Dec
       case UsbItem:
         Usb::Text(w, a.aux, a.v, err, lng, a.t1 - a.t0 + 1, [fs](TText& ww, uint32_t n) { ww.Time(n / fs); });
         break;
+      case CamEdge: case CamSum: case CamAdj:
+      {
+        // angles in 0.01 deg: "244.30", deviations "+0.30"
+        auto ang = [&](int v, bool sign, int dec) {
+          if (sign) w.C(v < 0 ? '-' : '+');
+          if (v < 0) v = -v;
+          if (dec == 1) v = (v + 5) / 10;
+          int sc = dec == 1 ? 10 : 100;
+          w.Dec((uint32_t)(v / sc)); w.C('.');
+          if (dec == 2 && v % sc < 10) w.C('0');
+          w.Dec((uint32_t)(v % sc));
+        };
+        int k = a.aux & 0xff, r = k / 6;
+        auto edge = [&]() { w.C('S'); w.Dec((uint32_t)(r + 1)); w.S(k & 1 ? " off " : " on "); };
+        if (a.kind == CamEdge)
+        {
+          if (!lng) { ang((int)a.v, false, 1); if (err) w.C('!'); break; }
+          if (k == 0xff) { w.S("edge "); ang((int)a.v, false, 2); w.S(" deg, not in the diagram"); break; }
+          edge(); ang((int)a.v, false, 2); w.S(" deg (");
+          int nom = CamNominal(c, k);
+          ang(nom, false, 1); w.S(", "); ang(CamDiff((int)a.v, nom), true, 2); w.C(')');
+          if (err) w.S(" out of tolerance");
+          break;
+        }
+        if (a.kind == CamSum)
+        {
+          if (a.aux & 0x100)
+          {
+            if (lng) { edge(); ang(CamNominal(c, k), false, 1); w.S(": not seen"); }
+            else w.S("S?");
+            break;
+          }
+          int m = (int16_t)(a.v & 0xffff);
+          if (!lng) { w.C('S'); w.Dec((uint32_t)(r + 1)); w.C(k & 1 ? 'v' : '^'); ang(m, true, 1); break; }
+          edge(); ang(CamNominal(c, k), false, 1); w.S(": "); ang(m, true, 2);
+          w.S(" deg, spread "); ang((int)(a.v >> 16), false, 2); w.S(err ? " ADJUST" : " ok");
+          break;
+        }
+        int sh = (int16_t)(a.v & 0xffff), dw = (int16_t)(a.v >> 16), iv = (k % 6) / 2;
+        if (!lng) { w.C('S'); w.Dec((uint32_t)(r + 1)); w.C(' '); ang(sh, true, 1); break; }
+        w.C('S'); w.Dec((uint32_t)(r + 1)); w.S(" metal ");
+        ang(c.camOn[r][iv] * 10, false, 1); w.S(".."); ang(c.camOff[r][iv] * 10, false, 1);
+        w.S(": shift "); ang(sh, true, 2); w.S(", length "); ang(dw, true, 2); w.S(" deg");
+        if (err) w.S(" ADJUST");
+        break;
+      }
+      case CamRev:
+        if (lng)
+        {
+          w.S("revolution "); w.Dec(a.aux); w.C(' '); w.Time(a.v / fs);
+          w.C(' '); w.Num3(60.0f * fs / (float)(a.v ? a.v : 1)); w.S(" /min");
+        }
+        else { w.S("T "); w.Time(a.v / fs); }
+        break;
+      case CamNote:
+        if (a.aux == 1) w.S(lng ? "cam: the reference edge is not in the diagram or its lane is off" : "REF?");
+        else w.S(lng ? "cam: no revolution at a steady speed (continuous strokes, 2 revolutions at least)" : "STEADY?");
+        break;
     }
     *w.p = 0;
     return (int)(w.p - buf);
@@ -1400,6 +1714,7 @@ namespace Dec
       case PEncoder: lane = ln[0]; rise = true; break;
       // SYNC: J -> K, D+ falls at full speed, rises at low speed
       case PUsb: lane = ln[0]; rise = c.usbSpeed == Usb::SpeedLow; break;
+      case PCam: lane = ln[c.camRef / 6 & 3]; rise = !(c.camRef & 1) != !!inv; break;
       default: return false;
     }
     return lane >= 0 && lane < 4;

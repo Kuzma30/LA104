@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261210a',
+  ver: '20261210b',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -129,6 +129,25 @@ const I18n = {
     'Repeat codes': 'Коди повтору',
     'Replay': 'Відтворення',
     'Resolution': 'Роздільність',
+    'Inverted: metal = low level.': 'Інвертовано: метал = низький рівень.',
+    'metal = high': 'метал = 1',
+    'metal = low': 'метал = 0',
+    'metal': 'метал',
+    'Tolerance': 'Допуск',
+    'Reference': 'Опора',
+    'Ref. angle': 'Кут опори',
+    'calibrated': 'калібрований',
+    'fit every capture': 'підбір щоразу',
+    'Calibration': 'Калібрування',
+    'Calibrate': 'Калібрувати',
+    'on': 'увімк.',
+    'Continuous strokes, 2 revolutions in the capture at least (the sample rate: the capture length). The reference edge once per revolution; Calibrate takes the correction that fits all edges best.': 'Безперервні ходи, у захопленні щонайменше 2 оберти (частота вибірок задає довжину захоплення). Опорний фронт — один раз за оберт; «Калібрувати» бере поправку, що найкраще узгоджує всі фронти.',
+    'no revolution at a steady speed: continuous strokes needed': 'немає обертів зі сталою швидкістю: потрібні безперервні ходи',
+    'revolutions': 'обертів',
+    'out of tolerance': 'поза допуском',
+    'uneven speed': 'нерівномірна швидкість',
+    'edges not in the diagram': 'фронтів поза діаграмою',
+    'the reference edge is not once per revolution': 'опорний фронт трапляється не раз за оберт',
     'Run length capture: 4095 changes of the lanes that are on; a quiet line costs nothing (up to':
       'Захоплення змін: 4095 змін увімкнених ліній; тиха лінія місця не займає (до',
     'S: single': 'S: одноразово',

@@ -1,9 +1,11 @@
 MEMORY
 {
   null (rwx): ORIGIN = 0x00001000, LENGTH = 4K
-  /* above the oscilloscope (0x08040000..0x08067FFF), below 67_freq: no flashing of the
+  /* above the oscilloscope (0x08040000..0x08065FFF with its translation), below 67_freq: no flashing of the
      other application when switching between them; 512 KB flash (VE) */
-  rom (rx) : ORIGIN = 0x08068000, LENGTH = 72K
+  /* 0x08066000: the cam switch decoder needed more (was 0x08068000, 72 KB;
+     58_gabmini keeps 0x08064000..0x08066000 for its translation) */
+  rom (rx) : ORIGIN = 0x08066000, LENGTH = 80K
   /* the compiled translation (common/lang.h), written by the application
      (LOGIC.TXT takes about 6 KB; a flash page is 2 KB; 0x08076800, 6 KB before the
      VCD view, 67_freq then moved from 0x08078000 to 0x0807C000) */

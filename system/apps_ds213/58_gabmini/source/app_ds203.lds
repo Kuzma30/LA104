@@ -6,8 +6,10 @@ MEMORY
      0x08012C00..0x0802BC00 (100 KB) was too small. Needs the 512 KB flash
      of the STM32F103VE (HW 2.6x / 2.7x). */
   rom (rx) : ORIGIN = 0x08040000, LENGTH = 144K
-  /* the compiled translation (common/lang.h), written by the application */
-  lang (r) : ORIGIN = 0x08064000, LENGTH = 16K
+  /* the compiled translation (common/lang.h), written by the application;
+     8 KB (OSC.TXT compiles to ~5.5 KB), 0x08066000.. is 66_logic since
+     its decoder of the cam switch (was 16 KB) */
+  lang (r) : ORIGIN = 0x08064000, LENGTH = 8K
   /* OS RAM ends at 0x200043CC (no heap), 0x20004400..0x20005000 is free.
      The application runs on the OS stack: main() of the OS keeps 2.8 KB of
      buffers in its frame, so the app starts with SP = 0x2000ABF0 and the

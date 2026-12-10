@@ -4,18 +4,18 @@
 // run() writes it into the wasm memory and decodes the events of a capture.
 
 const LaDec = {
-  ver: '20261210a',
+  ver: '20261210b',
   e: null,
   ready: false,
   P: { Off: 0, Uart: 1, Lin: 2, I2c: 3, Spi: 4, OneWire: 5, Can: 6, Ws2812: 7, Nec: 8, Ps2: 9,
-       Pulse: 10, Counter: 11, Encoder: 12, Usb: 13 },
+       Pulse: 10, Counter: 11, Encoder: 12, Usb: 13, Cam: 14 },
   K: { Data: 0, AddrW: 1, AddrR: 2, Start: 3, Restart: 4, Stop: 5, Break: 6, Sync: 7, Pid: 8, Checksum: 9,
        Reset: 10, Presence: 11, CanId: 12, CanDlc: 13, CanCrc: 14, CanAck: 15, Color: 16, Leader: 17,
        Repeat: 18, NecAddr: 19, NecCmd: 20, Pulse: 21, Count: 22, QuadRun: 23, QuadZ: 24, QuadErr: 25,
-       StuffErr: 26, UsbItem: 27 },
+       StuffErr: 26, UsbItem: 27, CamEdge: 28, CamRev: 29, CamSum: 30, CamAdj: 31, CamNote: 32 },
   F: { Err: 1, Nack: 2, Point: 4, Par: 8, First: 16 },
   O: null,               // offsets of TCfg / TStats
-  Protos: 14, Roles: 4,
+  Protos: 15, Roles: 4,
 
   async load(src) {
     const b = typeof src === 'string' ? await (await fetch(src)).arrayBuffer() : src;
@@ -24,11 +24,12 @@ const LaDec = {
     if (this.e.frameSize() !== 16) throw new Error('la_decoder.wasm: frame ' + this.e.frameSize());
     const p = this.e.scratch();
     this.e.layout(p);
-    const o = new Int32Array(this.e.memory.buffer, p, 40);
+    const o = new Int32Array(this.e.memory.buffer, p, 64);
     const names = ['proto', 'lane', 'inv', 'uartBaud', 'uartBits', 'uartParity', 'uartStop', 'linBaud', 'spiMode', 'spiBits',
       'spiLsb', 'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tCond', 'tThen', 'tNth', 'tValue', 'tMask',
       'tThenValue', 'usbSpeed', 'Protos', 'MaxRoles', 'sBaud', 'sEdges', 'sSlow', 'sNoLane', 'sSteps', 'sPerRev', 'sQRate',
-      'sZ', 'sQErr'];
+      'sZ', 'sQErr', 'camOn', 'camOff', 'camCal', 'camTol', 'camRef', 'camAuto', 'sCamRevs', 'sCamPeriod', 'sCamUneven',
+      'sCamFit', 'sCamOut', 'sCamMaxDev', 'sCamExtra', 'sCamRefBad'];
     this.O = {};
     names.forEach((n, i) => { this.O[n] = o[i]; });
     this.Protos = this.O.Protos; this.Roles = this.O.MaxRoles;
@@ -76,21 +77,55 @@ const LaDec = {
       'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tThen', 'usbSpeed']) cfg[k] = g8(O[k]);
     cfg.tNth = v.getUint8(c + O.tNth);
     for (const k of ['tValue', 'tMask', 'tThenValue']) cfg[k] = v.getUint32(c + O[k], true);
+    // the cam switch: [sensor][interval] on / off in 0.1 deg
+    cfg.camOn = []; cfg.camOff = [];
+    for (let r = 0; r < R; r++) {
+      cfg.camOn.push([0, 1, 2].map(i => v.getInt16(c + O.camOn + (r * 3 + i) * 2, true)));
+      cfg.camOff.push([0, 1, 2].map(i => v.getInt16(c + O.camOff + (r * 3 + i) * 2, true)));
+    }
+    cfg.camCal = v.getInt16(c + O.camCal, true);
+    for (const k of ['camTol', 'camRef', 'camAuto']) cfg[k] = g8(O[k]);
     return cfg;
   },
+  // a decoder of an older page: the protocols and fields added since then
+  // from the defaults
+  fix(cfg) {
+    const b = this.base;
+    for (const k in b) {
+      if (cfg[k] === undefined) cfg[k] = JSON.parse(JSON.stringify(b[k]));
+      else if (Array.isArray(b[k])) for (let i = cfg[k].length; i < b[k].length; i++) cfg[k].push(JSON.parse(JSON.stringify(b[k][i])));
+    }
+    return cfg;
+  },
+  // the cam switch: nominal edge k = sensor * 6 + interval * 2 + (0 on, 1 off)
+  camUsed(c, k) {
+    const r = Math.floor(k / 6), i = Math.floor((k % 6) / 2), a = c.camOn[r][i], b = c.camOff[r][i];
+    return a !== b && a >= 0 && a < 3600 && b >= 0 && b < 3600;
+  },
+  camNominal(c, k) { const r = Math.floor(k / 6), i = Math.floor((k % 6) / 2); return (k & 1 ? c.camOff : c.camOn)[r][i] / 10; },
   // a new decoder: the defaults of decode.h
   defaults(proto) { const c = JSON.parse(JSON.stringify(this.base)); c.proto = proto || 0; return c; },
   writeCfg(cfg) {
     const v = this.view(), c = this.e.cfg(), O = this.O, P = this.Protos, R = this.Roles;
     this.e.defaults();
     const s8 = (off, x) => v.setInt8(c + off, x | 0);
+    // a decoder saved by an older page may lack the newer protocols and
+    // fields: the defaults stay
     for (let p = 0; p < P; p++) {
-      for (let r = 0; r < R; r++) s8(O.lane + p * R + r, cfg.lane[p][r]);
-      s8(O.inv + p, cfg.inv[p]);
-      s8(O.tCond + p, cfg.tCond[p]);
+      if (cfg.lane[p]) for (let r = 0; r < R; r++) s8(O.lane + p * R + r, cfg.lane[p][r]);
+      if (cfg.inv[p] !== undefined) s8(O.inv + p, cfg.inv[p]);
+      if (cfg.tCond[p] !== undefined) s8(O.tCond + p, cfg.tCond[p]);
     }
     for (const k of ['proto', 'uartBaud', 'uartBits', 'uartParity', 'uartStop', 'linBaud', 'spiMode', 'spiBits', 'spiLsb',
-      'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tThen', 'usbSpeed']) s8(O[k], cfg[k]);
+      'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tThen', 'usbSpeed', 'camTol', 'camRef', 'camAuto'])
+      if (cfg[k] !== undefined) s8(O[k], cfg[k]);
+    if (cfg.camOn && cfg.camOff)
+      for (let r = 0; r < R; r++)
+        for (let i = 0; i < 3; i++) {
+          v.setInt16(c + O.camOn + (r * 3 + i) * 2, cfg.camOn[r][i] | 0, true);
+          v.setInt16(c + O.camOff + (r * 3 + i) * 2, cfg.camOff[r][i] | 0, true);
+        }
+    if (cfg.camCal !== undefined) v.setInt16(c + O.camCal, cfg.camCal | 0, true);
     v.setUint8(c + O.tNth, cfg.tNth & 255);
     for (const k of ['tValue', 'tMask', 'tThenValue']) v.setUint32(c + O[k], cfg[k] >>> 0, true);
   },
@@ -118,7 +153,11 @@ const LaDec = {
     const stats = { baud: v.getUint32(s + O.sBaud, true), edges: v.getUint32(s + O.sEdges, true),
                     slow: !!v.getUint8(s + O.sSlow), noLane: !!v.getUint8(s + O.sNoLane),
                     steps: v.getInt32(s + O.sSteps, true), perRev: v.getInt32(s + O.sPerRev, true),
-                    qRate: v.getFloat32(s + O.sQRate, true), z: v.getUint32(s + O.sZ, true), qErr: v.getUint32(s + O.sQErr, true) };
+                    qRate: v.getFloat32(s + O.sQRate, true), z: v.getUint32(s + O.sZ, true), qErr: v.getUint32(s + O.sQErr, true),
+                    camRevs: v.getUint32(s + O.sCamRevs, true), camPeriod: v.getUint32(s + O.sCamPeriod, true),
+                    camUneven: v.getUint32(s + O.sCamUneven, true), camFit: v.getInt32(s + O.sCamFit, true),
+                    camOut: v.getInt32(s + O.sCamOut, true), camMaxDev: v.getInt32(s + O.sCamMaxDev, true),
+                    camExtra: v.getInt32(s + O.sCamExtra, true), camRefBad: !!v.getUint8(s + O.sCamRefBad) };
     const trigger = cfg.tCond[cfg.proto] ? this.e.findTrigger(cap.rate) : -1;
     return { frames, stats, overflow: !!this.e.overflow(), trigger };
   },

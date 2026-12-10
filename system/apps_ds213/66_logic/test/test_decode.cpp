@@ -577,6 +577,102 @@ void TestUsb()
   Check(st.noLane, "usb D+ and D- on one lane");
 }
 
+// ------------------------------------------------------------------ cam switch
+// the shaft: angle(t) = 360 * (t - t0) / period from 0 deg at t0; sensor r
+// has metal on [on, off) of the given intervals (deg, may wrap)
+struct TCamIv { int r; double on, off; };
+void CamWave(TWave& w, const std::vector<TCamIv>& iv, double t0, double period, int revs, double stop = 0)
+{
+  static const int mask[4] = { MA, MB, MC, MD };
+  w.init = 0;
+  // the levels at 0 deg
+  for (auto& x : iv)
+    if (x.on > x.off) w.init |= mask[x.r];          // wraps: metal at 0 deg
+  double t = t0;
+  for (int k = 0; k < revs; k++)
+  {
+    for (auto& x : iv)
+    {
+      w.Set(t + x.on / 360 * period, mask[x.r], 1);
+      w.Set(t + x.off / 360 * period, mask[x.r], 0);
+    }
+    t += period + stop;
+  }
+}
+
+int CamFind(int kind, int k)
+{
+  for (int i = 0; i < nf; i++)
+    if (frames[i].kind == kind && (frames[i].aux & 0xff) == k) return i;
+  return -1;
+}
+
+void TestCam()
+{
+  const double rate = 100e3;
+  Dec::TCfg c = Cfg(Dec::PCam);
+  // the nominal diagram (defaults), S3 on 3 deg late
+  std::vector<TCamIv> iv = { { 0, 244, 42 }, { 0, 133, 226 }, { 1, 244, 226 }, { 2, 43, 247 }, { 3, 251, 163 } };
+  TWave w;
+  CamWave(w, iv, 0.1, 2.0, 5);
+  Run(w, rate, c);
+  char s[96];
+  printf("cam: revs %u period %u fit %d out %d max %d extra %d\n", st.camRevs, st.camPeriod, st.camFit, st.camOut, st.camMaxDev, st.camExtra);
+  Check(st.camRevs == 4 && st.camPeriod >= 199990 && st.camPeriod <= 200010, "cam: 4 revolutions of 2 s");
+  Check(st.camOut == 1 && st.camMaxDev >= 290 && st.camMaxDev <= 310 && st.camExtra == 0, "cam: S3 on 3 deg late, the only one out");
+  int i = CamFind(Dec::CamSum, 2 * 6 + 0);
+  Check(i >= 0 && (frames[i].flags & Dec::FlErr), "cam: S3 on summary out of tolerance");
+  if (i >= 0) { Dec::Format(frames, i, nf, c, rate, s, sizeof(s), true); printf("  %s\n", s); }
+  i = CamFind(Dec::CamAdj, 2 * 6 + 0);
+  Check(i >= 0 && (int16_t)(frames[i].v & 0xffff) >= 140 && (int16_t)(frames[i].v & 0xffff) <= 160 &&
+    (int16_t)(frames[i].v >> 16) >= -310 && (int16_t)(frames[i].v >> 16) <= -290, "cam: S3 metal shift +1.5, length -3");
+  if (i >= 0) { Dec::Format(frames, i, nf, c, rate, s, sizeof(s), true); printf("  %s\n", s); }
+  i = CamFind(Dec::CamSum, 3 * 6 + 1);
+  Check(i >= 0 && !(frames[i].flags & Dec::FlErr), "cam: S4 off ok");
+  if (i >= 0) { Dec::Format(frames, i, nf, c, rate, s, sizeof(s), true); printf("  %s\n", s); }
+  // an edge, a revolution
+  for (int k = 0; k < nf; k++)
+    if (frames[k].kind == Dec::CamEdge && (frames[k].aux & 0xff) == 2 * 6) { Dec::Format(frames, k, nf, c, rate, s, sizeof(s), true); printf("  %s\n", s); break; }
+  for (int k = 0; k < nf; k++)
+    if (frames[k].kind == Dec::CamRev) { Dec::Format(frames, k, nf, c, rate, s, sizeof(s), true); printf("  %s\n", s); break; }
+
+  // the reference disk (S2) 3 deg late: the fit finds it
+  std::vector<TCamIv> iv2 = { { 0, 244, 42 }, { 0, 133, 226 }, { 1, 247, 229 }, { 2, 40, 247 }, { 3, 251, 163 } };
+  TWave w2;
+  CamWave(w2, iv2, 0.1, 2.0, 5);
+  Run(w2, rate, c);
+  i = CamFind(Dec::CamSum, 1 * 6 + 0);
+  int j = CamFind(Dec::CamSum, 0 * 6 + 1);
+  Check(st.camFit >= 290 && st.camFit <= 310 && st.camOut == 2 && i >= 0 && j >= 0 && !(frames[j].flags & Dec::FlErr), "cam: fit +3, S2 on / off out, S1 ok");
+  Check((int16_t)(frames[i].v & 0xffff) >= 290 && (int16_t)(frames[i].v & 0xffff) <= 310, "cam: S2 on +3");
+  // calibrated: the correction as stored
+  c.camAuto = 0; c.camCal = 0;
+  Run(w2, rate, c);
+  i = CamFind(Dec::CamSum, 0 * 6 + 1);
+  Check(i >= 0 && (int16_t)(frames[i].v & 0xffff) >= -310 && (int16_t)(frames[i].v & 0xffff) <= -290 && st.camOut == 8, "cam: calibrated 0: the others -3");
+  c.camCal = (int16_t)st.camFit;
+  Run(w2, rate, c);
+  Check(st.camOut == 2, "cam: calibrated with the fit: S2 out");
+  c = Cfg(Dec::PCam);
+
+  // single strokes: the same period, a stop of 1 s at 0 deg
+  TWave w3;
+  CamWave(w3, iv, 0.1, 1.0, 5, 1.0);
+  Run(w3, rate, c);
+  Check(st.camRevs == 0 && nf == 1 && frames[0].kind == Dec::CamNote, "cam: single strokes: no steady revolution");
+  // uneven: one revolution 30 % slower
+  TWave w4;
+  CamWave(w4, iv, 0.1, 2.0, 3);
+  CamWave(w4, iv, 6.1, 2.6, 1);
+  CamWave(w4, iv, 8.7, 2.0, 2);
+  Run(w4, rate, c);
+  Check(st.camRevs == 4, "cam: the slow revolution not counted");
+  // the reference lane off
+  c.lane[Dec::PCam][1] = -1;
+  Run(w, rate, c);
+  Check(st.noLane && nf == 1, "cam: no reference lane");
+}
+
 int main()
 {
   srand(1);
@@ -592,6 +688,7 @@ int main()
   TestPulseCounter();
   TestEncoder();
   TestUsb();
+  TestCam();
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

@@ -466,7 +466,7 @@ namespace
         if (decoded)
         {
           // the roles with frames
-          static const uint8_t frameRoles[Dec::Protos] = { 0, 3, 1, 2, 6, 1, 1, 1, 1, 2, 1, 1, 7, 1 };
+          static const uint8_t frameRoles[Dec::Protos] = { 0, 3, 1, 2, 6, 1, 1, 1, 1, 2, 1, 1, 7, 1, 15 };
           *decoded = (frameRoles[(int)dc.proto] >> r) & 1;
         }
         return Dec::RoleShort[(int)dc.proto][r];
@@ -487,7 +487,8 @@ namespace
     {
       case Dec::AddrW: case Dec::AddrR: case Dec::Pid: case Dec::CanId: case Dec::NecAddr: return clrX2;
       case Dec::Start: case Dec::Restart: case Dec::Reset: case Dec::Break: case Dec::Leader:
-      case Dec::Sync: case Dec::QuadZ: return clrOk;
+      case Dec::Sync: case Dec::QuadZ: case Dec::CamSum: case Dec::CamAdj: return clrOk;
+      case Dec::CamRev: return clrDim;
       case Dec::Stop: case Dec::Presence: case Dec::Repeat: case Dec::CanDlc: case Dec::CanCrc:
       case Dec::CanAck: case Dec::Checksum: return clrWarn;
       case Dec::UsbItem:
@@ -1342,6 +1343,23 @@ namespace
       case Dec::PCounter:
         p = PutU(p, gStats.edges); Put(p, " edges");
         break;
+      case Dec::PCam:
+      {
+        // revolutions, period, strokes per minute, edges out of the tolerance
+        if (!gStats.camRevs) { gDecWarn = true; Put(p, "continuous strokes, 2 rev"); break; }
+        p = Put(p, "rev "); p = PutU(p, gStats.camRevs); *p++ = ' ';
+        p = PutSI(p, gStats.camPeriod / gRate, "s");
+        p = Put(p, " out "); p = PutU(p, gStats.camOut);
+        if (gStats.camMaxDev)
+        {
+          p = Put(p, " max "); p = PutU(p, gStats.camMaxDev / 100); *p++ = '.'; p = PutU(p, gStats.camMaxDev % 100 / 10);
+        }
+        if (gStats.camUneven > 50) p = Put(p, " uneven");
+        if (gStats.camRefBad) p = Put(p, " ref?");
+        *p = 0;
+        gDecWarn = gStats.camOut != 0 || gStats.camRefBad;
+        break;
+      }
       case Dec::PPulse:
       {
         // mean frequency and duty cycle of the complete periods
@@ -1435,7 +1453,8 @@ namespace
   }
 
   // ------------------------------------------------------------ decoder setup page
-  enum { PkProto, PkLane, PkLaneOpt, PkNum, PkList, PkCond, PkHex, PkDec, PkHead, PkVcdFile, PkVcdChan };
+  enum { PkProto, PkLane, PkLaneOpt, PkNum, PkList, PkCond, PkHex, PkDec, PkHead, PkVcdFile, PkVcdChan,
+    PkCamIv, PkCamTol, PkCamRef, PkCamCal };
   void VcdParamText(int kind, char* s);
   struct TParam
   {
@@ -1446,6 +1465,8 @@ namespace
     int lo, hi;
     const char* const* list;           // PkList: names
   };
+  // PkCamIv: v32 holds &camOn[r][iv] (camOff 12 further)
+  inline int16_t* V16(const TParam& q) { return (int16_t*)(void*)q.v32; }
   int gDigit = 0;                       // PkHex / PkDec: digit edited by Left / Right
 
   const char* const lstParity[] = { "none", "even", "odd" };
@@ -1462,6 +1483,8 @@ namespace
   const char* const lstFmt[] = { "hex", "decimal", "ASCII" };
   const char* const lstUsb[] = { "auto", "full 12 Mbit/s", "low 1.5 Mbit/s" };
   const char* const lstOnOff[] = { "off", "on" };
+  const char* const lstCamAuto[] = { "calibrated", "fit every capture" };
+  const char* const lstCamPol[] = { "metal = high", "metal = low" };
   const char* const lstBaudU[] = { "auto", "300", "600", "1200", "2400", "4800", "9600", "14400",
     "19200", "28800", "31250", "38400", "57600", "76800", "115200", "230400", "250000", "460800",
     "500000", "921600", "1M", "1.5M", "2M", "3M", "4M" };
@@ -1521,6 +1544,29 @@ namespace
         add("Index Z", PkList, &dc.inv[pr], 0, 1, lstZ);
         break;
       case Dec::PUsb: add("Speed", PkList, &dc.usbSpeed, 0, 2, lstUsb); break;
+      case Dec::PCam:
+      {
+        // the diagram: the intervals of metal of each sensor (one empty row
+        // to add one), the tolerance, the reference edge and its correction
+        add("Sensor input", PkList, &dc.inv[pr], 0, 1, lstCamPol);
+        static const char* const ivNames[Dec::MaxRoles][3] = {
+          { "S1 metal 1", "S1 metal 2", "S1 metal 3" }, { "S2 metal 1", "S2 metal 2", "S2 metal 3" },
+          { "S3 metal 1", "S3 metal 2", "S3 metal 3" }, { "S4 metal 1", "S4 metal 2", "S4 metal 3" } };
+        for (int r = 0; r < Dec::MaxRoles; r++)
+        {
+          if (dc.lane[pr][r] < 0) continue;
+          for (int iv = 0; iv < 3; iv++)
+          {
+            p[n++] = { ivNames[r][iv], PkCamIv, nullptr, (uint32_t*)(void*)&dc.camOn[r][iv], 0, 0, nullptr };
+            if (dc.camOn[r][iv] == dc.camOff[r][iv]) break;
+          }
+        }
+        add("Tolerance", PkCamTol, &dc.camTol, 1, 99);
+        add("Reference", PkCamRef, &dc.camRef, 0, Dec::MaxRoles * 6 - 1);
+        add("Ref. angle", PkList, &dc.camAuto, 0, 1, lstCamAuto);
+        add("Calibration", PkCamCal, nullptr, 0, 0);
+        return n;
+      }
     }
     if (pr != Dec::PPulse && pr != Dec::PCounter && pr != Dec::PEncoder && pr != Dec::PWs2812)
       add("Format", PkList, &dc.fmt, 0, 2, lstFmt);
@@ -1551,11 +1597,55 @@ namespace
 
   // digits of a value row
   int Digits(const TParam& q) { return 8; }
+  // PkCamIv "244.0..042.0": the character of digit d (0: last of off)
+  int CamIvChar(int d) { static const uint8_t pos[8] = { 11, 9, 8, 7, 4, 2, 1, 0 }; return pos[d & 7]; }
+  char* PutAngle(char* p, int v10, bool lead)
+  {
+    // 0.1 deg: "244.0" ("042.0" with lead zeros)
+    if (lead) { *p++ = (char)('0' + v10 / 1000 % 10); *p++ = (char)('0' + v10 / 100 % 10); }
+    else if (v10 >= 100) { if (v10 >= 1000) *p++ = (char)('0' + v10 / 1000 % 10); *p++ = (char)('0' + v10 / 100 % 10); }
+    *p++ = (char)('0' + v10 / 10 % 10); *p++ = '.'; *p++ = (char)('0' + v10 % 10); *p = 0;
+    return p;
+  }
+  void CamParamText(const TParam& q, char* s)
+  {
+    char* p = s;
+    switch (q.kind)
+    {
+      case PkCamIv:
+      {
+        const int16_t* a = V16(q);
+        p = PutAngle(p, a[0], true); p = Put(p, ".."); PutAngle(p, a[12], true);
+        if (a[0] == a[12]) Put(s + strlen(s), " (unused)");
+        return;
+      }
+      case PkCamTol: p = PutAngle(p, *q.v, false); Put(p, " deg"); return;
+      case PkCamRef:
+      {
+        int k = *q.v, r = k / 6;
+        if (!Dec::CamUsed(dc, k)) { strcpy(s, "?"); return; }
+        p = Put(p, "S"); p = PutU(p, r + 1); p = Put(p, (k & 1) ? " off " : " on ");
+        PutAngle(p, Dec::CamNominal(dc, k) / 10, false);
+        return;
+      }
+      case PkCamCal:
+      {
+        // the stored correction; the fit of the capture (Right takes it)
+        auto sg = [&](int v) { *p++ = v < 0 ? '-' : '+'; if (v < 0) v = -v; p = PutU(p, v / 100); *p++ = '.';
+          *p++ = (char)('0' + v / 10 % 10); *p++ = (char)('0' + v % 10); *p = 0; };
+        sg(dc.camCal);
+        if (gHave && dc.proto == Dec::PCam && gStats.camRevs) { p = Put(p, " fit "); sg(gStats.camFit); p = Put(p, " >"); }
+        return;
+      }
+    }
+    *s = 0;
+  }
 
   void ParamText(const TParam& q, char* s)
   {
     if (q.kind == PkHead) { s[0] = 0; return; }
     if (q.kind == PkVcdFile || q.kind == PkVcdChan) { VcdParamText(q.kind, s); return; }
+    if (q.kind >= PkCamIv) { CamParamText(q, s); return; }
     if (q.kind == PkHex) { strcpy(s, "0x"); char* p = s + 2; for (int i = 7; i >= 0; i--) *p++ = "0123456789ABCDEF"[(*q.v32 >> (i * 4)) & 15]; *p = 0; return; }
     if (q.kind == PkDec)
     {
@@ -2147,6 +2237,12 @@ namespace
     cl(dc.spiBits, 4, 32, 8); cl(dc.spiLsb, 0, 1, 0); cl(dc.canRate, 0, Dec::RateCanN - 1, 0);
     cl(dc.wsOrder, 0, 1, 0); cl(dc.cntEdge, 0, 2, 0); cl(dc.quadRes, 0, 2, 0); cl(dc.quadDir, 0, 1, 0);
     cl(dc.fmt, 0, 2, 0); cl(dc.tThen, 0, 1, 0); cl(dc.usbSpeed, 0, 2, 0);
+    for (int r = 0; r < Dec::MaxRoles; r++)
+      for (int iv = 0; iv < 3; iv++)
+        if (dc.camOn[r][iv] < 0 || dc.camOn[r][iv] > 3599 || dc.camOff[r][iv] < 0 || dc.camOff[r][iv] > 3599)
+        { dc.camOn[r][iv] = dc.camOff[r][iv] = 0; fixed = true; }
+    cl(dc.camTol, 1, 99, 20); cl(dc.camAuto, 0, 1, 1); cl(dc.camRef, 0, Dec::MaxRoles * 6 - 1, d.camRef);
+    if (dc.camCal < -18000 || dc.camCal > 18000) { dc.camCal = 0; fixed = true; }
     if (dc.tNth < 1 || dc.tNth > 99) { dc.tNth = 1; fixed = true; }
     cl(gc.mode, 0, Gen::GModes - 1, 0); cl(gc.pol, 0, 1, 0); cl(gc.autoFire, 0, 1, 0);
     cl(gc.payload, 0, 1, 0); cl(gc.duty, 1, 99, 50);
@@ -2194,6 +2290,12 @@ namespace
       ParamText(p[i], s);
       int x = 148;
       Text(x, y, clrText, RGBTRANS, s);
+      if (hl && p[i].kind == PkCamIv)
+      {
+        int k = CamIvChar(gDigit);
+        char d[2] = { s[k], 0 };
+        Text(x + k * 8, y, clrBack, clrWarn, d);
+      }
       if (hl && (p[i].kind == PkHex || p[i].kind == PkDec))
       {
         // the edited digit
@@ -2245,7 +2347,7 @@ namespace
         do sel = (sel + d + n) % n; while (p[sel].kind == PkHead);
         gDigit = 0;
       }
-      if (key == KEY::F1 && (p[sel].kind == PkHex || p[sel].kind == PkDec))
+      if (key == KEY::F1 && (p[sel].kind == PkHex || p[sel].kind == PkDec || p[sel].kind == PkCamIv))
         gDigit = (gDigit + 1) % Digits(p[sel]);
       if (key == KEY::Left || key == KEY::Right)
       {
@@ -2259,6 +2361,39 @@ namespace
           digit = (digit + base + d) % base;
           *q.v32 = *q.v32 - ((*q.v32 / step) % base) * step + digit * step;
           if (q.kind == PkDec && *q.v32 > 99999999) *q.v32 = 99999999;
+        }
+        else if (q.kind == PkCamIv)
+        {
+          // digit gDigit: 0..3 the off angle, 4..7 the on angle (0.1 deg)
+          int16_t& a = V16(q)[gDigit < 4 ? 12 : 0];
+          int step = 1;
+          for (int i = 0; i < (gDigit & 3); i++) step *= 10;
+          int dig = a / step % 10, v = a - dig * step + ((dig + d + 10) % 10) * step;
+          a = (int16_t)(v > 3599 ? 3599 : v < 0 ? 0 : v);
+        }
+        else if (q.kind == PkCamTol)
+        {
+          int v = *q.v + d;
+          *q.v = (int8_t)(v < 1 ? 1 : v > 99 ? 99 : v);
+        }
+        else if (q.kind == PkCamRef)
+        {
+          // the next used nominal edge
+          int k = *q.v;
+          for (int i = 0; i < Dec::MaxRoles * 6; i++)
+          {
+            k = (k + d + Dec::MaxRoles * 6) % (Dec::MaxRoles * 6);
+            if (Dec::CamUsed(dc, k) && dc.lane[Dec::PCam][k / 6] >= 0) break;
+          }
+          *q.v = (int8_t)k;
+        }
+        else if (q.kind == PkCamCal)
+        {
+          // Right: the fit of the capture, Left: 0
+          if (d > 0 && gHave && dc.proto == Dec::PCam && gStats.camRevs) dc.camCal = (int16_t)gStats.camFit;
+          if (d < 0) dc.camCal = 0;
+          dc.camAuto = 0;
+          RunDecoder();
         }
         else if (q.kind == PkVcdFile)
           VcdStepFile(d);
