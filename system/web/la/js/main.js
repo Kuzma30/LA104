@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261210b',
+  ver: '20261210c',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -956,6 +956,21 @@ const App = {
       h('button', { class: 'small', disabled: !(st && st.camRevs), onclick: () => { c.camCal = st.camFit; c.camAuto = 0; redo(); } },
         t('Calibrate') + (st && st.camRevs ? ' (' + (st.camFit >= 0 ? '+' : '') + (st.camFit / 100).toFixed(2) + '°)' : '')),
       h('button', { class: 'small ghost', onclick: () => { c.camCal = 0; redo(); } }, '0')));
+    // the measured diagram as the reference of later measurements: into the
+    // diagram, into a file CAMnnn.TXT (the same as logic.elf writes), back
+    const file = h('input', { type: 'file', accept: '.txt', style: 'display:none', onchange: async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      if (LaDec.camParse(c, await f.text())) redo(); else alert(t('not a diagram file'));
+    } });
+    out.push(this.row(t('Diagram'),
+      h('button', { class: 'small', disabled: !(st && st.camRevs), title: t('the measured angles become the diagram'), onclick: () => { if (LaDec.camTake(c, r.frames)) redo(); } }, t('Measured → diagram')),
+      h('button', { class: 'small', onclick: () => {
+        // an 8.3 name for the disk of the DS203: CAM + the minute of the day
+        const d = new Date(), m = (d.getHours() * 60 + d.getMinutes()) % 1000;
+        this.download('CAM' + String(m).padStart(3, '0') + '.TXT', LaDec.camText(c), 'text/plain');
+      } }, t('Save')),
+      h('button', { class: 'small', onclick: () => file.click() }, t('Load')), file));
     out.push(h('div', { class: 'hint' }, t('Continuous strokes, 2 revolutions in the capture at least (the sample rate: the capture length). The reference edge once per revolution; Calibrate takes the correction that fits all edges best.')));
     if (r && this.cap) {
       if (!st.camRevs) out.push(h('div', { class: 'hint err' }, t('no revolution at a steady speed: continuous strokes needed')));

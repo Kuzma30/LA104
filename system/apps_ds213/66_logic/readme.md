@@ -168,6 +168,14 @@ its length. The default diagram: S1 244..42, 133..226; S2 244..226; S3
 40..247; S4 251..163 deg (SQ1, SQ2, SQ13, SQ14 of the press). LOGICDEC.CFG
 of an older logic.elf (LDC3) is reset to the defaults (LDC4).
 
+The measured diagram as the reference of later measurements: `Measured`
+(Right) puts the measured angles of the capture into the diagram; `File`
+Left saves the diagram to `CAMnnn.TXT`, Right loads the file chosen in
+`Diagram file` (Left / Right through the CAM*.TXT of the disk). The file is
+text, one interval of metal per line: `S1 244.0 42.0` (sensor, on, off
+deg), and `tol 2.0`; the page la/ writes and reads the same (Measured →
+diagram, Save, Load).
+
 The other settings (sample rate, trigger, pretrigger, thresholds A / B,
 channels on, repeat, the gated counters) are kept in `LOGIC.CFG`: read at
 the start, written at the exit when they changed (also the changes made by

@@ -4,7 +4,7 @@
 // run() writes it into the wasm memory and decodes the events of a capture.
 
 const LaDec = {
-  ver: '20261210b',
+  ver: '20261210c',
   e: null,
   ready: false,
   P: { Off: 0, Uart: 1, Lin: 2, I2c: 3, Spi: 4, OneWire: 5, Can: 6, Ws2812: 7, Nec: 8, Ps2: 9,
@@ -103,6 +103,48 @@ const LaDec = {
     return a !== b && a >= 0 && a < 3600 && b >= 0 && b < 3600;
   },
   camNominal(c, k) { const r = Math.floor(k / 6), i = Math.floor((k % 6) / 2); return (k & 1 ? c.camOff : c.camOn)[r][i] / 10; },
+  // the diagram as the text of CAMnnn.TXT (as logic.elf): "S1 244.0 42.0"
+  // per interval of metal, "tol 2.0"
+  camText(c) {
+    const out = ['# DS203 logic analyzer, cam switch: sensor, metal on, off (deg)'];
+    for (let r = 0; r < 4; r++)
+      for (let i = 0; i < 3; i++)
+        if (c.camOn[r][i] !== c.camOff[r][i]) out.push('S' + (r + 1) + ' ' + (c.camOn[r][i] / 10).toFixed(1) + ' ' + (c.camOff[r][i] / 10).toFixed(1));
+    out.push('tol ' + (c.camTol / 10).toFixed(1));
+    return out.join('\n') + '\n';
+  },
+  // the text into the diagram of c; false: no interval in it
+  camParse(c, text) {
+    const on = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], off = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], n = [0, 0, 0, 0];
+    let lines = 0, tol = -1;
+    for (const l of text.split('\n')) {
+      let m = /^\s*[Ss]([1-4])[\s,;]+(\d+(?:[.,]\d+)?)[\s,;]+(\d+(?:[.,]\d+)?)/.exec(l);
+      if (m) {
+        const r = +m[1] - 1, a = Math.round(parseFloat(m[2].replace(',', '.')) * 10), b = Math.round(parseFloat(m[3].replace(',', '.')) * 10);
+        if (a < 3600 && b < 3600 && a !== b && n[r] < 3) { on[r][n[r]] = a; off[r][n[r]] = b; n[r]++; lines++; }
+      } else if ((m = /^\s*tol[\s,;]+(\d+(?:[.,]\d+)?)/.exec(l))) tol = Math.round(parseFloat(m[1].replace(',', '.')) * 10);
+    }
+    if (!lines) return false;
+    c.camOn = on; c.camOff = off;
+    if (tol >= 1 && tol <= 99) c.camTol = tol;
+    if (!this.camUsed(c, c.camRef)) for (let k = 0; k < 24; k++) if (this.camUsed(c, k)) { c.camRef = k; break; }
+    return true;
+  },
+  // the measured angles (0.1 deg) into the diagram of c (the summary frames
+  // of a decode); false: none
+  camTake(c, frames) {
+    let any = false;
+    const on = c.camOn.map(x => x.slice()), off = c.camOff.map(x => x.slice());
+    for (const f of frames) {
+      if (f.kind !== this.K.CamSum || (f.aux & 0x100)) continue;
+      const k = f.aux & 0xff, m = (f.v & 0xffff) << 16 >> 16;
+      let a = Math.round(((this.camNominal(c, k) * 100 + m) % 36000 + 36000) % 36000 / 10) % 3600;
+      (k & 1 ? off : on)[Math.floor(k / 6)][Math.floor((k % 6) / 2)] = a;
+      any = true;
+    }
+    if (any) { c.camOn = on; c.camOff = off; }
+    return any;
+  },
   // a new decoder: the defaults of decode.h
   defaults(proto) { const c = JSON.parse(JSON.stringify(this.base)); c.proto = proto || 0; return c; },
   writeCfg(cfg) {

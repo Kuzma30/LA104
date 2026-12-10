@@ -50,6 +50,17 @@ const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console
   ok(old.lane.length === 15 && old.lane[14].join() === '0,1,2,3' && old.camOn[0][0] === 2440 && old.camTol === 20, 'old decoder fixed');
   old.proto = P.Cam;
   ok(LaDec.run(old, cap).stats.camRevs === 4, 'the fixed decoder decodes');
+  // the measured diagram as the reference: into the diagram, the text, back
+  const c2 = LaDec.defaults(P.Cam);
+  const r2 = LaDec.run(c2, cap);
+  ok(LaDec.camTake(c2, r2.frames) && Math.abs(c2.camOn[2][0] - 430) <= 1 && c2.camOff[2][0] === 2470, 'measured -> diagram: S3 on 43.0');
+  const r3 = LaDec.run(c2, cap);
+  ok(r3.stats.camOut === 0 && r3.stats.camMaxDev <= 10, 'the same capture against the measured diagram: all ok');
+  const txt = LaDec.camText(c2);
+  ok(/^S3 43\.0 247\.0$/m.test(txt) && /^tol 2\.0$/m.test(txt), 'CAM.TXT: ' + txt.split('\n')[4]);
+  const c3 = LaDec.defaults(P.Cam);
+  ok(LaDec.camParse(c3, txt.replace(/\n/g, '\r\n')) && c3.camOn[2][0] === c2.camOn[2][0] && c3.camOff[0][1] === 2260, 'CAM.TXT read back (CR LF)');
+  ok(!LaDec.camParse(c3, 'hello\n'), 'not a diagram file');
   console.log(fails ? fails + ' FAILED' : 'all ok');
   process.exit(fails ? 1 : 0);
 })();

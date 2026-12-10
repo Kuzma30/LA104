@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261210b',
+  ver: '20261210c',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -140,6 +140,12 @@ const I18n = {
     'fit every capture': 'підбір щоразу',
     'Calibration': 'Калібрування',
     'Calibrate': 'Калібрувати',
+    'Diagram': 'Діаграма',
+    'Measured → diagram': 'Виміряне → діаграма',
+    'the measured angles become the diagram': 'виміряні кути стають діаграмою (еталоном)',
+    'not a diagram file': 'не файл діаграми',
+    'Save': 'Зберегти',
+    'Load': 'Завантажити',
     'on': 'увімк.',
     'Continuous strokes, 2 revolutions in the capture at least (the sample rate: the capture length). The reference edge once per revolution; Calibrate takes the correction that fits all edges best.': 'Безперервні ходи, у захопленні щонайменше 2 оберти (частота вибірок задає довжину захоплення). Опорний фронт — один раз за оберт; «Калібрувати» бере поправку, що найкраще узгоджує всі фронти.',
     'no revolution at a steady speed: continuous strokes needed': 'немає обертів зі сталою швидкістю: потрібні безперервні ходи',

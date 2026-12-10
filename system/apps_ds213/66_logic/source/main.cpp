@@ -1454,7 +1454,7 @@ namespace
 
   // ------------------------------------------------------------ decoder setup page
   enum { PkProto, PkLane, PkLaneOpt, PkNum, PkList, PkCond, PkHex, PkDec, PkHead, PkVcdFile, PkVcdChan,
-    PkCamIv, PkCamTol, PkCamRef, PkCamCal };
+    PkCamIv, PkCamTol, PkCamRef, PkCamCal, PkCamTake, PkCamFile, PkCamIo };
   void VcdParamText(int kind, char* s);
   struct TParam
   {
@@ -1565,6 +1565,9 @@ namespace
         add("Reference", PkCamRef, &dc.camRef, 0, Dec::MaxRoles * 6 - 1);
         add("Ref. angle", PkList, &dc.camAuto, 0, 1, lstCamAuto);
         add("Calibration", PkCamCal, nullptr, 0, 0);
+        add("Measured", PkCamTake, nullptr, 0, 0);
+        add("Diagram file", PkCamFile, nullptr, 0, 0);
+        add("File", PkCamIo, nullptr, 0, 0);
         return n;
       }
     }
@@ -1607,6 +1610,13 @@ namespace
     *p++ = (char)('0' + v10 / 10 % 10); *p++ = '.'; *p++ = (char)('0' + v10 % 10); *p = 0;
     return p;
   }
+  extern char gCamFile[13];
+  extern char gCamMsg[24];
+  bool CamMeasured(int16_t* on = nullptr, int16_t* off = nullptr);
+  bool CamTake();
+  bool CamSave(char* name);
+  bool CamLoad(const char* name);
+  void CamStepFile(int d);
   void CamParamText(const TParam& q, char* s)
   {
     char* p = s;
@@ -1637,6 +1647,15 @@ namespace
         if (gHave && dc.proto == Dec::PCam && gStats.camRevs) { p = Put(p, " fit "); sg(gStats.camFit); p = Put(p, " >"); }
         return;
       }
+      case PkCamTake:
+        strcpy(s, CamMeasured() ? "> as the diagram" : "no capture");
+        return;
+      case PkCamFile:
+        strcpy(s, gCamFile[0] ? gCamFile : "-");
+        return;
+      case PkCamIo:
+        strcpy(s, gCamMsg[0] ? gCamMsg : "< save  > load");
+        return;
     }
     *s = 0;
   }
@@ -2255,7 +2274,7 @@ namespace
 
   // the rows of the setup page (one array for SetupPage and DrawSetup: 670
   // bytes less stack each)
-  TParam gPar[24];
+  TParam gPar[26];
 
   // the setup page shows the decoder (0) or the generator (1)
   int gPage = 0;
@@ -2319,6 +2338,151 @@ namespace
     Bar(0, H - 34, W, H, clrBar);
     Text(4, H - 33, clrDim, RGBTRANS, "Up/Down item  Left/Right change");
     Text(4, H - 17, clrDim, RGBTRANS, "F1 digit  F2/F3/F4 back (saved)");
+  }
+
+  // ------------------------------------------------------------ cam switch: the diagram in a file
+  // CAMnnn.TXT, text: per interval of metal "S1 244.0 42.0" (sensor, on,
+  // off deg), "tol 2.0", "ref S2 on 244.0" (comment). The measured diagram
+  // of a press (Measured > as the diagram, then save) is the reference of
+  // later measurements (load); the page la/ reads and writes the same files.
+  char gCamFile[13] = "";
+  char gCamMsg[24] = "";
+  // the measured angle (0.1 deg) of every nominal edge seen in the capture
+  bool CamMeasured(int16_t* on, int16_t* off)
+  {
+    if (!gHave || dc.proto != Dec::PCam || !gStats.camRevs) return false;
+    bool any = false;
+    for (int i = 0; i < gFrameN; i++)
+    {
+      const Dec::TFrame& f = gFrames[i];
+      if (f.kind != Dec::CamSum || (f.aux & 0x100)) continue;
+      int k = f.aux & 0xff, m = (int16_t)(f.v & 0xffff);
+      int a = Dec::CamWrap(Dec::CamNominal(dc, k) + m);
+      a = (a + 5) / 10 % 3600;
+      if (on) ((k & 1) ? off : on)[(k / 6) * 3 + (k % 6) / 2] = (int16_t)a;
+      any = true;
+    }
+    return any;
+  }
+  bool CamTake()
+  {
+    int16_t on[Dec::MaxRoles * 3], off[Dec::MaxRoles * 3];
+    memcpy(on, dc.camOn, sizeof(on));
+    memcpy(off, dc.camOff, sizeof(off));
+    if (!CamMeasured(on, off)) return false;
+    memcpy(dc.camOn, on, sizeof(on));
+    memcpy(dc.camOff, off, sizeof(off));
+    return true;
+  }
+  char* CamAngle(char* p, int v10)
+  {
+    p = PutU(p, v10 / 10); *p++ = '.'; *p++ = (char)('0' + v10 % 10); *p = 0;
+    return p;
+  }
+  bool CamSave(char* name)
+  {
+    if (!OpenNew(name, "CAM", "TXT")) return false;
+    TWriter w;
+    char t[40];
+    w.Str("# DS203 logic analyzer, cam switch: sensor, metal on, off (deg)\n");
+    for (int r = 0; r < Dec::MaxRoles; r++)
+      for (int iv = 0; iv < 3; iv++)
+      {
+        if (dc.camOn[r][iv] == dc.camOff[r][iv]) continue;
+        char* p = t;
+        p = Put(p, "S"); p = PutU(p, r + 1); *p++ = ' ';
+        p = CamAngle(p, dc.camOn[r][iv]); *p++ = ' ';
+        p = CamAngle(p, dc.camOff[r][iv]); *p++ = '\n'; *p = 0;
+        w.Str(t);
+      }
+    char* p = Put(t, "tol "); p = CamAngle(p, dc.camTol); *p++ = '\n'; *p = 0;
+    w.Str(t);
+    return Finish(w);
+  }
+  // a number "244.5" in 0.1 (-1: none); *pp after it
+  int CamParse(const char*& q, const char* e)
+  {
+    while (q < e && (*q == ' ' || *q == '\t' || *q == ',' || *q == ';')) q++;
+    if (q >= e || *q < '0' || *q > '9') return -1;
+    int v = 0;
+    while (q < e && *q >= '0' && *q <= '9') v = v * 10 + (*q++ - '0');
+    v *= 10;
+    if (q < e && (*q == '.' || *q == ',') && q + 1 < e && q[1] >= '0' && q[1] <= '9')
+    {
+      v += q[1] - '0';
+      q += 2;
+      while (q < e && *q >= '0' && *q <= '9') q++;
+    }
+    return v;
+  }
+  bool CamLoad(const char* name)
+  {
+    if (FAT::Open(name, FAT::IoRead) != FAT::EOk) return false;
+    uint32_t size = FAT::GetFileSize();
+    bool rd = FAT::Read(gSector) == FAT::EOk;
+    FAT::Close();
+    if (!rd || size == 0) return false;
+    if (size > 512) size = 512;
+    int16_t on[Dec::MaxRoles][3] = {}, off[Dec::MaxRoles][3] = {};
+    int cnt[Dec::MaxRoles] = {}, tol = -1, lines = 0;
+    const char* q = (const char*)gSector;
+    const char* e = q + size;
+    while (q < e)
+    {
+      const char* le = q;
+      while (le < e && *le != '\n') le++;
+      if ((*q == 'S' || *q == 's') && q + 1 < le && q[1] >= '1' && q[1] <= '4')
+      {
+        int r = q[1] - '1';
+        q += 2;
+        int a = CamParse(q, le), b = CamParse(q, le);
+        if (a >= 0 && b >= 0 && a < 3600 && b < 3600 && a != b && cnt[r] < 3)
+        {
+          on[r][cnt[r]] = (int16_t)a; off[r][cnt[r]] = (int16_t)b; cnt[r]++; lines++;
+        }
+      }
+      else if (q + 3 < le && q[0] == 't' && q[1] == 'o' && q[2] == 'l')
+      {
+        q += 3;
+        tol = CamParse(q, le);
+      }
+      q = le + 1;
+    }
+    if (!lines) return false;
+    memcpy(dc.camOn, on, sizeof(on));
+    memcpy(dc.camOff, off, sizeof(off));
+    if (tol >= 1 && tol <= 99) dc.camTol = (int8_t)tol;
+    if (!Dec::CamUsed(dc, dc.camRef))
+      for (int k = 0; k < Dec::MaxRoles * 6; k++)
+        if (Dec::CamUsed(dc, k)) { dc.camRef = (int8_t)k; break; }
+    return true;
+  }
+  // CAM*.TXT of the root: the next / previous one
+  void CamStepFile(int d)
+  {
+    char names[1][13];
+    int n = 0, ci = -1;
+    char path[2] = "";
+    FAT::TFindFile f;
+    auto isCam = [](const char* s) {
+      int l = strlen(s);
+      return l > 7 && (s[0] == 'C' || s[0] == 'c') && (s[1] == 'A' || s[1] == 'a') && (s[2] == 'M' || s[2] == 'm') &&
+        (strcmp(s + l - 4, ".TXT") == 0 || strcmp(s + l - 4, ".txt") == 0);
+    };
+    for (int pass = 0; pass < 2; pass++)
+    {
+      if (FAT::OpenDir(path) != FAT::EOk) return;
+      int i = 0, want = pass ? (ci < 0 ? (d > 0 ? 0 : n - 1) : (ci + d + n) % n) : -1;
+      while (FAT::FindNext(&f) == FAT::EOk)
+      {
+        if ((f.nAtrib & FAT::EDirectory) || !isCam(f.strName)) continue;
+        if (!pass && strcmp(f.strName, gCamFile) == 0) ci = i;
+        if (pass && i == want) { strcpy(names[0], f.strName); strcpy(gCamFile, names[0]); return; }
+        i++;
+      }
+      n = i;
+      if (!n) { gCamFile[0] = 0; return; }
+    }
   }
 
   void SetupPage(int page)
@@ -2386,6 +2550,27 @@ namespace
             if (Dec::CamUsed(dc, k) && dc.lane[Dec::PCam][k / 6] >= 0) break;
           }
           *q.v = (int8_t)k;
+        }
+        else if (q.kind == PkCamTake)
+        {
+          if (d > 0 && CamTake()) { strcpy(gCamMsg, "diagram = measured"); RunDecoder(); }
+        }
+        else if (q.kind == PkCamFile)
+        {
+          CamStepFile(d);
+          gCamMsg[0] = 0;
+        }
+        else if (q.kind == PkCamIo)
+        {
+          if (d < 0)
+          {
+            char name[16];
+            if (CamSave(name)) { strcpy(gCamMsg, "saved "); strcat(gCamMsg, name); strcpy(gCamFile, name); }
+            else strcpy(gCamMsg, "save error");
+          }
+          else if (!gCamFile[0]) strcpy(gCamMsg, "no file: Left/Right");
+          else if (CamLoad(gCamFile)) { strcpy(gCamMsg, "loaded"); RunDecoder(); }
+          else strcpy(gCamMsg, "not a diagram file");
         }
         else if (q.kind == PkCamCal)
         {
