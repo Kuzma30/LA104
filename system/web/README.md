@@ -35,7 +35,13 @@ second) and the other way round.
   device; Chrome needs access to the device file, e.g.
   `/etc/udev/rules.d/70-ds203-webusb.rules`:
   `SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="db42", MODE="0666"`.
-- Windows: a WinUSB driver for 1209:db42 (Zadig, https://zadig.akeo.ie/).
+- Windows 8.1 / 10 / 11: the OS of 2026-12-10 and newer answers the
+  Microsoft OS 2.0 descriptors, Windows binds WinUSB by itself (no driver to
+  install), Chrome / Edge list the device "DS203 (LA104 OS)". Older OS: a
+  WinUSB driver for 1209:db42 with Zadig (https://zadig.akeo.ie/). If the
+  device was plugged in before with the old OS and still has no driver:
+  Device Manager, the device, Uninstall device (with its driver), plug in
+  again.
 - Chrome no longer shows the WebUSB notification of the landing page
   (localhost:8203): open the page by hand.
 
