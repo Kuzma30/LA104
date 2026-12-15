@@ -2148,9 +2148,11 @@ in Chrome or Edge, without a driver.
 
 \begin{enumerate}
 
-\item On the computer run \file{web/serve.sh} (Linux, macOS) or \file{serve.bat} (Windows, Python 3
-needed) and open \file{http://localhost:8203/} (figure~\ref{fig:6.1}). WebUSB works only on \file{https}
-or \file{localhost}.
+\item Open \url{https://kuzma30.github.io/la104/} (figure~\ref{fig:6.1}): the site of the repository on
+GitHub Pages, nothing to install. Without the internet: on the computer run \file{web/serve.sh}
+(Linux, macOS) or \file{serve.bat} (Windows, Python 3 needed) and open \file{http://localhost:8203/};
+for the sigrok decoders run \file{web/la/sigrok/get\_pyodide.sh} once before. WebUSB works only
+on \file{https} or \file{localhost}; the browser asks for the device once per site.
 
 \item Start one of the four programs on the device and connect the USB cable. The first
 time press \ui{Connect} and choose the device 1209:db42; later the page finds it by itself.

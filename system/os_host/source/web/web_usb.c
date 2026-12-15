@@ -229,10 +229,17 @@ static void set_aggregate_callback(
 );
 
 // LA104 fork, OS of the DS203 (BIOS::WEB): one landing page for all the
-// programs, the local server of web/ (serve.sh); the page asks SYS::App.
+// programs, the site of web/ on GitHub Pages (WEBUSB_LOCAL: the local
+// server of web/, serve.py, http://localhost:8203/); the page asks SYS::App.
 // The variables of this file are in the RAM of the web module (no .data:
 // the RAM of the OS ends at 0x20004400, the module RAM is zeroed at start).
+#ifdef WEBUSB_LOCAL
 #define WEBUSB_URL "localhost:8203/"
+#define WEBUSB_SCHEME WEBUSB_URL_SCHEME_HTTP
+#else
+#define WEBUSB_URL "kuzma30.github.io/la104/"
+#define WEBUSB_SCHEME WEBUSB_URL_SCHEME_HTTPS
+#endif
 #define WEBUSB_PRODUCT "DS203 (LA104 OS)"
 static const char* const origin_url = WEBUSB_URL;
 
@@ -727,7 +734,7 @@ static int webusb_control_vendor_request(usbd_device *usbd_dev,
 				size_t url_len = strlen(webusb_https_url);
 				url->bLength = WEBUSB_DT_URL_DESCRIPTOR_SIZE + url_len;
 				url->bDescriptorType = WEBUSB_DT_URL;
-				url->bScheme = WEBUSB_URL_SCHEME_HTTP;
+				url->bScheme = WEBUSB_SCHEME;
 				memcpy(&url->URL, webusb_https_url, url_len);
 				*len = MIN(*len, url->bLength);
 				status = USBD_REQ_HANDLED;

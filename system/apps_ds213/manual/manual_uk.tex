@@ -2209,9 +2209,12 @@ $3\cdot10^{-5}$, з 10 с — $3\cdot10^{-6}$; одне захоплення А�
 
 \begin{enumerate}
 
-\item На комп’ютері запустіть \file{web/serve.sh} (Linux, macOS) або \file{serve.bat} (Windows,
-потрібен Python 3) і відкрийте \file{http://localhost:8203/} (рис.~\ref{fig:6.1}). WebUSB працює
-лише на \file{https} або \file{localhost}.
+\item Відкрийте \url{https://kuzma30.github.io/la104/} (рис.~\ref{fig:6.1}): сайт репозиторію на
+GitHub Pages, нічого встановлювати не треба. Без інтернету: на комп’ютері запустіть
+\file{web/serve.sh} (Linux, macOS) або \file{serve.bat} (Windows, потрібен Python 3) і відкрийте
+\file{http://localhost:8203/}; для декодерів sigrok перед тим один раз запустіть
+\file{web/la/sigrok/get\_pyodide.sh}. WebUSB працює лише на \file{https} або \file{localhost}; браузер
+питає про пристрій один раз для кожного сайту.
 
 \item Запустіть одну з чотирьох програм на пристрої і під’єднайте USB-кабель.
 Першого разу натисніть \ui{Підключити} і виберіть пристрій 1209:db42; далі сторінка

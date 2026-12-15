@@ -1,0 +1,63 @@
+# The web pages of the DS203 programs (system/web) on GitHub Pages:
+# https://<owner>.github.io/<repo>/ (this fork: https://kuzma30.github.io/la104/).
+# Once: Settings, Pages, Source: GitHub Actions. Then every push to master
+# that changes system/web (or Actions, "web pages", Run workflow) tests the
+# pages and publishes them, with Pyodide for the sigrok decoders.
+name: web pages
+on:
+  push:
+    branches: [master]
+    paths: ['system/web/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Pyodide for the test of the sigrok decoders
+        run: mkdir -p /tmp/pyo && cd /tmp/pyo && npm init -y > /dev/null && npm install --no-save pyodide@314.0.8
+      - name: Tests of the pages
+        working-directory: system/web
+        env: { PYODIDE_DIR: /tmp/pyo }
+        run: |
+          node test/test_pages.js
+          (cd osc && for t in test/test_*.js; do node $t; done)
+          (cd la && for t in test/test_*.js; do node $t; done)
+      - name: sigrok decoders with CPython
+        working-directory: system/web/la/sigrok
+        run: |
+          mkdir -p /tmp/srd && unzip -q decoders.zip -d /tmp/srd
+          python3 test/test_srd.py /tmp/srd/decoders decoders.json > /tmp/srd.txt || { cat /tmp/srd.txt; exit 1; }
+          tail -2 /tmp/srd.txt
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Pyodide next to the site (no CDN for the sigrok decoders)
+        run: sh system/web/la/sigrok/get_pyodide.sh
+      - name: The site
+        run: |
+          touch system/web/.nojekyll
+          rm -rf system/web/la/sigrok/test system/web/*/test system/web/test
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: system/web }
+      - id: deploy
+        uses: actions/deploy-pages@v4
