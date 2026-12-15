@@ -434,7 +434,7 @@ namespace
     for (int k = k0; k <= k1; k++)
     {
       float t = k * step;
-      int64_t s = (int64_t)(t * gRate + (t < 0 ? -0.5f : 0.5f)) + gTrig;
+      int64_t s = (int32_t)(t * gRate + (t < 0 ? -0.5f : 0.5f)) + gTrig;
       if (s < 0) continue;
       int x = SampleToX((uint32_t)s);
       if (x < 0 || x >= PlotW) continue;
@@ -466,7 +466,7 @@ namespace
         if (decoded)
         {
           // the roles with frames
-          static const uint8_t frameRoles[Dec::Protos] = { 0, 3, 1, 2, 6, 1, 1, 1, 1, 2, 1, 1, 7, 1, 15 };
+          static const uint8_t frameRoles[Dec::Protos] = { 0, 3, 1, 2, 6, 1, 1, 1, 1, 2, 1, 1, 7, 1, 15, 7 };
           *decoded = (frameRoles[(int)dc.proto] >> r) & 1;
         }
         return Dec::RoleShort[(int)dc.proto][r];
@@ -485,12 +485,12 @@ namespace
     if (f.flags & Dec::FlNack) return clrX1;
     switch (f.kind)
     {
-      case Dec::AddrW: case Dec::AddrR: case Dec::Pid: case Dec::CanId: case Dec::NecAddr: return clrX2;
+      case Dec::AddrW: case Dec::AddrR: case Dec::Pid: case Dec::CanId: case Dec::NecAddr: case Dec::GpsHead: return clrX2;
       case Dec::Start: case Dec::Restart: case Dec::Reset: case Dec::Break: case Dec::Leader:
-      case Dec::Sync: case Dec::QuadZ: case Dec::CamSum: case Dec::CamAdj: return clrOk;
+      case Dec::Sync: case Dec::QuadZ: case Dec::CamSum: case Dec::CamAdj: case Dec::GpsPps: return clrOk;
       case Dec::CamRev: return clrDim;
       case Dec::Stop: case Dec::Presence: case Dec::Repeat: case Dec::CanDlc: case Dec::CanCrc:
-      case Dec::CanAck: case Dec::Checksum: return clrWarn;
+      case Dec::CanAck: case Dec::Checksum: case Dec::GpsCk: return clrWarn;
       case Dec::UsbItem:
         switch (f.aux)
         {
@@ -1343,6 +1343,30 @@ namespace
       case Dec::PCounter:
         p = PutU(p, gStats.edges); Put(p, " edges");
         break;
+      case Dec::PGps:
+      {
+        // rate, UTC of the last time field, fix, satellites, bad sentences,
+        // PPS -> the next sentence
+        if (gStats.baud) { p = PutU(p, gStats.baud); p = Put(p, " Bd"); }
+        if (!gStats.gpsSent && !gStats.gpsUbx) { gDecWarn = true; Put(p, " no NMEA"); break; }
+        if (gStats.gpsTime >= 0)
+        {
+          int32_t s = gStats.gpsTime / 1000;
+          *p++ = ' ';
+          for (int k = 0, d = 3600; k < 3; k++, d /= 60)
+          {
+            int v = s / d % (k ? 60 : 24);
+            *p++ = (char)('0' + v / 10); *p++ = (char)('0' + v % 10);
+            if (k < 2) *p++ = ':';
+          }
+        }
+        if (gStats.gpsFix) { p = Put(p, " fix "); *p++ = gStats.gpsFix; }
+        if (gStats.gpsSats) { p = Put(p, " sat "); p = PutU(p, gStats.gpsSats); }
+        if (gStats.gpsBad) { p = Put(p, " bad "); p = PutU(p, gStats.gpsBad); gDecWarn = true; }
+        if (gStats.gpsPps) { p = Put(p, " PPS "); p = PutSI(p, gStats.gpsPpsDelay / gRate, "s"); }
+        *p = 0;
+        break;
+      }
       case Dec::PCam:
       {
         // revolutions, period, strokes per minute, edges out of the tolerance
@@ -1432,8 +1456,7 @@ namespace
     if (FAT::Read(gSector) == FAT::EOk)
     {
       Dec::TCfg c;
-      memcpy(&c, gSector, sizeof(c));
-      if (c.magic == Dec::CfgMagic && c.proto >= 0 && c.proto < Dec::Protos)
+      if (Dec::Load(gSector, c))
         dc = c;
     }
     FAT::Close();
@@ -1544,6 +1567,10 @@ namespace
         add("Index Z", PkList, &dc.inv[pr], 0, 1, lstZ);
         break;
       case Dec::PUsb: add("Speed", PkList, &dc.usbSpeed, 0, 2, lstUsb); break;
+      case Dec::PGps:
+        add("Baud rate", PkList, &dc.uartBaud, 0, Dec::RateUartN - 1, lstBaudU);
+        add("Polarity", PkList, &dc.inv[pr], 0, 1, lstLevel);
+        break;
       case Dec::PCam:
       {
         // the diagram: the intervals of metal of each sensor (one empty row
@@ -1723,7 +1750,7 @@ namespace
         break;
       case Gen::GTest:
         // the interface: the settings of the decoder (the same values as on
-        // its setup page; auto baud / bit rate: 115200 / 19200 / 125 k)
+        // its setup page; auto baud / bit rate: 115200 / 19200 / 125 k, GPS 9600)
         if (dc.proto == Dec::PUart)
         {
           static const char* const lstPay[] = { "text Hello DS203!", "4 bytes of Value" };
@@ -1749,6 +1776,11 @@ namespace
         }
         if (dc.proto == Dec::PNec)
           add("Polarity", PkList, &dc.inv[Dec::PNec], 0, 1, lstNec);
+        if (dc.proto == Dec::PGps)
+        {
+          add("Baud rate", PkList, &dc.uartBaud, 0, Dec::RateUartN - 1, lstBaudU);
+          add("Polarity", PkList, &dc.inv[Dec::PGps], 0, 1, lstLevel);
+        }
         if (dc.proto == Dec::PWs2812)
         {
           static const char* const lstWsPay[] = { "test colors", "Value 0xRRGGBB" };

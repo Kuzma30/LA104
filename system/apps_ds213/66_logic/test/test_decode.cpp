@@ -673,6 +673,110 @@ void TestCam()
   Check(st.noLane && nf == 1, "cam: no reference lane");
 }
 
+
+// ------------------------------------------------------------------ GPS
+std::string Nmea(const char* body, bool bad = false)
+{
+  int x = 0;
+  for (const char* p = body; *p; p++) x ^= (uint8_t)*p;
+  if (bad) x ^= 1;
+  char t[8];
+  snprintf(t, sizeof t, "*%02X\r\n", x);
+  return std::string("$") + body + t;
+}
+
+const Dec::TFrame* GpsF(int code, int nth = 0)
+{
+  for (int i = 0; i < nf; i++)
+    if (frames[i].kind == Dec::GpsField && frames[i].aux == code && nth-- == 0) return &frames[i];
+  return nullptr;
+}
+
+void TestGps()
+{
+  double rate = 1e6, bit = 1.0 / 9600, t = 1e-3;
+  TWave w;
+  // PPS on A: 1 ms pulse at 2 ms, the sentences after 5 ms
+  w.Set(2e-3, MA, 0); w.Set(2e-3, MA, 1); w.Set(3e-3, MA, 0);
+  w.init = 15 & ~MA;
+  t = 7e-3;
+  std::string s = Nmea("GPRMC,123519.250,A,4807.038,N,01131.000,W,022.4,084.4,230394,003.1,W")
+    + Nmea("GPGGA,123520,4807.038,S,01131.000,E,1,08,0.9,545.4,M,46.9,M,,")
+    + Nmea("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1")
+    + Nmea("GPGSV,2,1,08,01,40,083,46,02,17,308,,12,07,344,39,14,22,228,45")
+    + Nmea("GPGLL,4916.45,N,12311.12,W,225444,V", true)
+    + std::string("\xB5\x62\x01\x07\x04\x00\x01\x02\x03\x04", 10);
+  // UBX checksum
+  uint8_t a = 0, b = 0;
+  for (size_t i = s.size() - 8; i < s.size(); i++) { a += (uint8_t)s[i]; b += a; }
+  s += (char)a; s += (char)b;
+  s += "$GPZDA,20";                              // cut by the end
+  for (unsigned char ch : s) UartByte(w, t, MC, ch, bit, 8, 0, 1);
+  Dec::TCfg c = Cfg(Dec::PGps);
+  c.lane[Dec::PGps][2] = LA_;
+  Run(w, rate, c);
+  Check(st.baud == 9600, "gps baud");
+  Check(st.gpsSent == 5 && st.gpsBad == 1 && st.gpsUbx == 1, "gps sentences");
+  Check(st.gpsTime == 12 * 3600000 + 35 * 60000 + 20000, "gps time (GGA)");
+  Check(st.gpsFix == '3' && st.gpsSats == 5, "gps fix (GSA), sats in use");
+  auto f = GpsF('T');
+  Check(f && f->v == 12 * 3600000 + 35 * 60000 + 19250, "gps RMC time");
+  f = GpsF('Y'); Check(f && (int32_t)f->v == 481173000, "gps RMC lat");
+  f = GpsF('X'); Check(f && (int32_t)f->v == -115166666, "gps RMC lon W");
+  f = GpsF('Y', 1); Check(f && (int32_t)f->v == -481173000, "gps GGA lat S");
+  f = GpsF('K'); Check(f && f->v == 2240, "gps speed");
+  f = GpsF('D'); Check(f && f->v == (23 | 3 << 8 | 94 << 16), "gps date");
+  f = GpsF('A'); Check(f && f->v == 5454, "gps alt");
+  f = GpsF('H'); Check(f && f->v == 90, "gps HDOP (GGA)");
+  f = GpsF('G'); Check(f && f->v == (1 | 2 << 8), "gps GSV message");
+  f = GpsF('Z', 1); Check(f && f->v == (2u | 17 << 8 | 308 << 15 | 127u << 24), "gps GSV satellite without SNR");
+  f = GpsF('Z', 3); Check(f && f->v == (14u | 22 << 8 | 228 << 15 | 45u << 24), "gps GSV satellite 4");
+  f = GpsF('S', 1); Check(f && (f->flags & Dec::FlNack), "gps GLL void: no fix");
+  int heads = 0, bad = 0, pps = 0, ubx = 0;
+  for (int i = 0; i < nf; i++)
+  {
+    if (frames[i].kind == Dec::GpsHead) { heads++; bad += frames[i].flags & Dec::FlErr ? 1 : 0; }
+    if (frames[i].kind == Dec::GpsPps) { pps++; Check(frames[i].v > 4990 && frames[i].v < 5010, "gps PPS delay"); }
+    if (frames[i].kind == Dec::GpsUbx) { ubx++; Check(frames[i].v == (0x0107u | 4 << 16) && !(frames[i].flags & Dec::FlErr), "gps UBX"); }
+  }
+  Check(heads == 6 && bad == 1 && pps == 1 && ubx == 1, "gps frames");
+  char buf[96];
+  bool shown = false;
+  for (int i = 0; i < nf; i++)
+  {
+    Dec::Format(frames, i, nf, c, rate, buf, sizeof buf, true);
+    if (frames[i].kind == Dec::GpsField && frames[i].aux == 'Y' && !shown) { Check(!strcmp(buf, "48.1173000N"), "gps lat text"); shown = true; }
+    if (frames[i].kind == Dec::GpsField && frames[i].aux == 'D') Check(!strcmp(buf, "23.03.94"), "gps date text");
+    if (frames[i] .kind == Dec::GpsField && frames[i].aux == 'T' && frames[i].v == 12 * 3600000 + 35 * 60000 + 19250) Check(!strcmp(buf, "12:35:19.250 UTC"), "gps time text");
+    if (frames[i].kind == Dec::GpsField && frames[i].aux == 'H') Check(!strcmp(buf, "HDOP 0.90") || !strcmp(buf, "HDOP 1.30"), "gps HDOP text");
+    if (getenv("GPS_SHOW")) printf("%s\n", buf);
+  }
+  // trigger: the sentence GGA, no fix, PPS
+  c.tCond[Dec::PGps] = 1; c.tValue = 0x474741;
+  int k = Trig(c, rate);
+  Check(k >= 0 && frames[k].kind == Dec::GpsHead && frames[k].v == 0x474741, "gps trigger sentence");
+  c.tCond[Dec::PGps] = 2;
+  k = Trig(c, rate);
+  Check(k >= 0 && frames[k].aux == 'S', "gps trigger no fix");
+  c.tCond[Dec::PGps] = 3;
+  k = Trig(c, rate);
+  Check(k >= 0 && frames[k].kind == Dec::GpsPps, "gps trigger PPS");
+  int lane; bool rise;
+  Check(Dec::StartEdge(c, lane, rise) && lane == LC_ && !rise, "gps start edge");
+  // settings of LDC4 (without GPS) are kept
+  Dec::TCfgT<Dec::Protos - 1> o;
+  memset(&o, 0, sizeof o);
+  o.magic = 0x4c444334; o.proto = Dec::PCam; o.lane[Dec::PCam][3] = 2; o.inv[Dec::PEncoder] = 1;
+  o.uartBaud = 6; o.tCond[Dec::PUsb] = 3; o.tValue = 0x1234; o.camTol = 33; o.camAuto = 0;
+  Dec::TCfg n;
+  Check(Dec::Load(&o, n), "load LDC4");
+  Check(n.magic == Dec::CfgMagic && n.proto == Dec::PCam && n.lane[Dec::PCam][3] == 2 && n.inv[Dec::PEncoder] == 1 &&
+        n.uartBaud == 6 && n.tCond[Dec::PUsb] == 3 && n.tValue == 0x1234 && n.camTol == 33 && n.camAuto == 0 &&
+        n.lane[Dec::PGps][0] == LC_ && n.lane[Dec::PGps][2] == -1, "LDC4 fields");
+  o.magic = 0x4c444333;
+  Check(!Dec::Load(&o, n), "load LDC3 refused");
+}
+
 int main()
 {
   srand(1);
@@ -689,6 +793,7 @@ int main()
   TestEncoder();
   TestUsb();
   TestCam();
+  TestGps();
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

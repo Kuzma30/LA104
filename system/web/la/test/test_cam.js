@@ -47,7 +47,7 @@ const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console
   old.lane.length = 14; old.inv.length = 14; old.tCond.length = 14;
   for (const k of ['camOn', 'camOff', 'camCal', 'camTol', 'camRef', 'camAuto']) delete old[k];
   LaDec.fix(old);
-  ok(old.lane.length === 15 && old.lane[14].join() === '0,1,2,3' && old.camOn[0][0] === 2440 && old.camTol === 20, 'old decoder fixed');
+  ok(old.lane.length === 16 && old.lane[14].join() === '0,1,2,3' && old.lane[15].join() === '2,-1,-1,-1' && old.camOn[0][0] === 2440 && old.camTol === 20, 'old decoder fixed');
   old.proto = P.Cam;
   ok(LaDec.run(old, cap).stats.camRevs === 4, 'the fixed decoder decodes');
   // the measured diagram as the reference: into the diagram, the text, back

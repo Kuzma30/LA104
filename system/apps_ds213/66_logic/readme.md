@@ -165,8 +165,7 @@ capture, Left 0) or fitted to all edges every capture (Ref. angle). The
 summary frames: per nominal edge the mean deviation (`ADJUST` beyond the
 tolerance), per interval of metal the shift of the slot and the change of
 its length. The default diagram: S1 244..42, 133..226; S2 244..226; S3
-40..247; S4 251..163 deg (SQ1, SQ2, SQ13, SQ14 of the press). LOGICDEC.CFG
-of an older logic.elf (LDC3) is reset to the defaults (LDC4).
+40..247; S4 251..163 deg (SQ1, SQ2, SQ13, SQ14 of the press).
 
 The measured diagram as the reference of later measurements: `Measured`
 (Right) puts the measured angles of the capture into the diagram; `File`
@@ -175,6 +174,30 @@ Left saves the diagram to `CAMnnn.TXT`, Right loads the file chosen in
 text, one interval of metal per line: `S1 244.0 42.0` (sensor, on, off
 deg), and `tol 2.0`; the page la/ writes and reads the same (Measured →
 diagram, Save, Load).
+
+**GPS NMEA** (the UART of a GPS receiver, 8N1, the baud rate as UART, auto
+by default; most receivers send 9600 Bd, u-blox up to 115200): RX from the
+receiver (TX pin of the module), TX to it (commands) and PPS (the pulse
+per second), TX and PPS optional. Every NMEA 0183 sentence
+`$ttsss,...*hh<CR><LF>` (GP / GN / GL / GA / BD talkers) gives a head
+frame `$GPRMC` (short `RMC`), the frames of its known fields and the
+checksum frame (`*6F ok` / `*6E bad, computed 6F`; a bad checksum, a cut or
+a garbled character marks the head `broken` / `!`). The fields: RMC time,
+status A / V, latitude, longitude, speed in knots, course, date; GGA time,
+position, quality, satellites in use, HDOP, altitude; GSA fix 1 / 2 / 3, the
+count of satellites in use, PDOP / HDOP / VDOP; GSV message i / n,
+satellites in view, per satellite PRN, elevation, azimuth, SNR (`-` when it
+is not tracked); GLL position, time, status; VTG course, speed in knots and
+km/h; ZDA time, date. Other sentences show the head and the checksum. No fix
+(status V, quality 0, fix 1) is pink with `!` / `no fix`. A UBX frame
+(`B5 62`, binary u-blox) is one frame `UBX 01-07 length 92` with its
+checksum checked. PPS: a point at each pulse (rising edge; falling when
+inverted) with the period and the delay to the next sentence of RX. The
+status line: baud rate, UTC of the last good sentence with a time, fix
+(A / V of RMC or 1..3 of GSA), satellites in use, bad sentences, PPS → the
+next sentence. The values of a sentence go to the status only when its
+checksum is good. LOGICDEC.CFG of the previous logic.elf (LDC4) keeps its
+settings (the GPS ones default, LDC5); older ones are reset.
 
 The other settings (sample rate, trigger, pretrigger, thresholds A / B,
 channels on, repeat, the gated counters) are kept in `LOGIC.CFG`: read at
@@ -200,6 +223,7 @@ against their thresholds), C, D; optional ones can be "-".
 | Encoder | A (C), B (D), Z (optional) | x4 / x2 / x1, direction, Z polarity: runs of steps, Z with the steps per revolution, A / B errors | steps, per revolution (`?` one only, `*` missed Z corrected, common/quadrev.h), duty of A / B, phase of B against A (medians of the periods), speed; the whole note in the title of List |
 | USB | D+ (C), D- (D) | speed auto / full 12 Mbit/s / low 1.5 Mbit/s; PID, address.endpoint of tokens, SOF frame number, data, CRC5 / CRC16, handshakes, the setup request (type, name, value, index, length), reset, keep-alive, errors | bit rate, FS / LS |
 | Cam switch | S1 (A), S2 (B), S3 (C), S4 (D), any optional | the diagram of a cam switch (command apparatus) of a crank press: per sensor up to 3 intervals of metal (on .. off deg), tolerance, reference edge, its correction (calibrated or fit every capture), polarity: the angle of every edge, every revolution, per nominal edge the mean deviation and spread, per interval the shift and the change of length | revolutions, period, edges out of the tolerance, largest deviation |
+| GPS NMEA | RX (C), TX, PPS (optional) | baud rate (auto, 8N1), polarity: NMEA sentences (RMC, GGA, GSA, GSV, GLL, VTG, ZDA by field; others head and checksum), checksum check, UBX frames, PPS period and delay | baud rate, UTC, fix, satellites, bad sentences, PPS delay |
 
 All protocols with values: hex, decimal or ASCII (Format).
 
@@ -278,6 +302,7 @@ the setup page of the decoder, part "Trigger":
 | Pulse | width > t, width < t, period > t (t in us) |
 | Counter | edge number n |
 | Encoder | index Z, A / B error |
+| GPS NMEA | sentence (its 3 letters as hex: RMC = 524D43, GGA = 474741, GSV = 475356; the page takes the letters), no fix (RMC / GLL status V, GGA quality 0, GSA fix 1), PPS, error (checksum, broken sentence, UBX checksum) |
 | USB | PID (4 bits / mask), token address (address \| endpoint << 7 / mask: 0x7F for the address only), setup request (bRequest / mask), data, reset, error (CRC, PID, stuffing, length ...) |
 
 - **Value / Mask**: the bits of the mask are compared (mask 0x7F with an
@@ -317,7 +342,7 @@ The setup is kept in `LOGICGEN.CFG`.
 | single pulse | width 1 us .. 59 s (in us), active high or low | the level changes at once, back after the width (TIM7, exact to 1/72 us); e.g. the reset of a circuit |
 | square wave | frequency 1 Hz .. 18 MHz, duty 1 .. 99 % | TIM4 PWM, runs until F4 again or another mode; the real frequency is shown |
 | burst | 1 .. 1000 pulses, frequency, duty, polarity | n pulses, then idle (tests of counters, the Counter / Pulse decoders) |
-| test of the decoder | the protocol and settings of the decoder (Dec); the interface settings (baud / bit rate, bits, parity, stop bits, polarity) are also on the page of the generator: the same values | one frame or message: UART (text "Hello DS203!" or the 4 bytes of Value, bits, parity, stop, polarity and baud rate of the decoder; auto: 115200), LIN (break, sync, PID = Value & 3F, 2 data bytes from Value, enhanced checksum), CAN (ID = Value, 29 bit when > 7FF, 4 data bytes, CRC, stuffing, ACK; auto: 125 k), 1-Wire (reset, presence, Skip ROM, function command = Value), NEC IR (address, command from Value), WS2812 (1 .. 14 LEDs: 7 test colors or Value 0xRRGGBB for all, color order of the decoder), Pulse / Counter (burst) |
+| test of the decoder | the protocol and settings of the decoder (Dec); the interface settings (baud / bit rate, bits, parity, stop bits, polarity) are also on the page of the generator: the same values | one frame or message: UART (text "Hello DS203!" or the 4 bytes of Value, bits, parity, stop, polarity and baud rate of the decoder; auto: 115200), LIN (break, sync, PID = Value & 3F, 2 data bytes from Value, enhanced checksum), CAN (ID = Value, 29 bit when > 7FF, 4 data bytes, CRC, stuffing, ACK; auto: 125 k), 1-Wire (reset, presence, Skip ROM, function command = Value), NEC IR (address, command from Value), WS2812 (1 .. 14 LEDs: 7 test colors or Value 0xRRGGBB for all, color order of the decoder), Pulse / Counter (burst), GPS (an RMC sentence with its checksum, 8N1, the baud rate of the decoder; auto: 9600) |
 
 | VCD playback (`Play`) | File: the next / previous `*.VCD` of the root (Left / Right); Channel: the variable of the file; Sweep: the time scale; Pauses: short / as in file; Run: single / cyclic; Repeats: cycles of a cyclic run, 0 = endless | one signal of a VCD file (this application, GTKWave, PulseView; scalar variables, any `$timescale`) on Wave Out; **F4** plays, any key stops (see below) |
 

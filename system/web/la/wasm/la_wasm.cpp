@@ -62,6 +62,12 @@ EXPORT(layout) void layout(int* o)
     o[43] = (int)__builtin_offsetof(Dec::TStats, camUneven); o[44] = (int)__builtin_offsetof(Dec::TStats, camFit);
     o[45] = (int)__builtin_offsetof(Dec::TStats, camOut); o[46] = (int)__builtin_offsetof(Dec::TStats, camMaxDev);
     o[47] = (int)__builtin_offsetof(Dec::TStats, camExtra); o[48] = (int)__builtin_offsetof(Dec::TStats, camRefBad);
+    // GPS
+    o[49] = (int)__builtin_offsetof(Dec::TStats, gpsSent); o[50] = (int)__builtin_offsetof(Dec::TStats, gpsBad);
+    o[51] = (int)__builtin_offsetof(Dec::TStats, gpsUbx); o[52] = (int)__builtin_offsetof(Dec::TStats, gpsTime);
+    o[53] = (int)__builtin_offsetof(Dec::TStats, gpsFix); o[54] = (int)__builtin_offsetof(Dec::TStats, gpsQual);
+    o[55] = (int)__builtin_offsetof(Dec::TStats, gpsSats); o[56] = (int)__builtin_offsetof(Dec::TStats, gpsPps);
+    o[57] = (int)__builtin_offsetof(Dec::TStats, gpsPpsDelay);
 }
 
 EXPORT(decode) int decode(int n, uint32_t end, float rate)

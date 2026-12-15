@@ -267,3 +267,10 @@
 "windows" = "вікон"
 ", not in the list " = ", пропущено "
 ", list full" = ", список повний"
+# ---- декодер GPS NMEA
+"sentence" = "речення"
+"no fix" = "немає фіксації"
+" no NMEA" = " немає NMEA"
+" fix " = " фікс "
+" sat " = " суп "
+" bad " = " помил "

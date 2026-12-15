@@ -64,6 +64,17 @@ int main()
     sprintf(s, "uart %d: ok %d k %d div %u n %d frames %d baud %u", c, ok, q.perBit, q.div, q.n, n, st.baud);
     Check(ok && same, s);
   }
+  // GPS: the RMC sentence, 9600 Bd 8N1 (auto), the checksum good
+  {
+    Dec::TCfg d = Dc(Dec::PGps);
+    Gen::TSeq q;
+    bool ok = Gen::Build(g, d, tab, q);
+    int n = ok ? Decode(q, d, 1e6) : 0;
+    int ck = 0, heads = 0;
+    for (int i = 0; i < n; i++) { ck += frames[i].kind == Dec::GpsCk && !frames[i].flags; heads += frames[i].kind == Dec::GpsHead; }
+    sprintf(s, "gps: ok %d n %d frames %d sent %u bad %u baud %u", ok, q.n, n, st.gpsSent, st.gpsBad, st.baud);
+    Check(ok && ck == 1 && heads == 1 && st.gpsSent == 1 && !st.gpsBad && st.baud == 9600 && st.gpsFix == 'A', s);
+  }
   // UART value bytes
   {
     Dec::TCfg d = Dc(Dec::PUart);

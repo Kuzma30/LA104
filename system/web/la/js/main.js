@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261210c',
+  ver: '20261215a',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -858,10 +858,17 @@ const App = {
     const cv = conds[cfg.tCond[p]];
     if (cv && cv.val) {
       const hex = cv.val === 1;
-      out.push(this.row(t('Value'), h('input', { class: 'text short', value: hex ? cfg.tValue.toString(16) : cfg.tValue,
-        onchange: e => { const v = parseInt(e.target.value, hex ? 16 : 10); if (isFinite(v)) { cfg.tValue = v >>> 0; this.save(); this.decodeAll(); View.draw(); } } }),
-        hex ? h('small', { class: 'dim' }, 'hex') : h('small', { class: 'dim' }, cv.val === 3 ? 'µs' : '')));
-      if (hex) out.push(this.row(t('Mask'), h('input', { class: 'text short', value: cfg.tMask.toString(16),
+      // GPS sentence: its 3 letters ("RMC" = 524d43)
+      const letters = p === P.Gps && hex;
+      const shown = letters ? String.fromCharCode(cfg.tValue >> 16 & 255, cfg.tValue >> 8 & 255, cfg.tValue & 255).replace(/\0/g, '') : hex ? cfg.tValue.toString(16) : cfg.tValue;
+      out.push(this.row(t('Value'), h('input', { class: 'text short', value: shown,
+        onchange: e => {
+          const s = e.target.value.trim().toUpperCase();
+          const v = letters ? (/^[A-Z]{3}$/.test(s) ? s.charCodeAt(0) << 16 | s.charCodeAt(1) << 8 | s.charCodeAt(2) : NaN) : parseInt(e.target.value, hex ? 16 : 10);
+          if (isFinite(v)) { cfg.tValue = v >>> 0; if (letters) cfg.tMask = 0xffffff; this.save(); this.decodeAll(); View.draw(); }
+        } }),
+        letters ? h('small', { class: 'dim' }, 'RMC, GGA…') : hex ? h('small', { class: 'dim' }, 'hex') : h('small', { class: 'dim' }, cv.val === 3 ? 'µs' : '')));
+      if (hex && !letters) out.push(this.row(t('Mask'), h('input', { class: 'text short', value: cfg.tMask.toString(16),
         onchange: e => { const v = parseInt(e.target.value, 16); if (isFinite(v)) { cfg.tMask = v >>> 0; this.save(); this.decodeAll(); View.draw(); } } }), h('small', { class: 'dim' }, 'hex')));
     }
     out.push(
@@ -896,6 +903,7 @@ const App = {
         this.row(t('Format'), this.select([5, 6, 7, 8, 9], c.uartBits, v => { c.uartBits = +v; redo(); }),
           this.select([[0, 'N'], [1, 'E'], [2, 'O']], c.uartParity, v => { c.uartParity = +v; redo(); }),
           this.select([1, 2], c.uartStop, v => { c.uartStop = +v; redo(); })));
+      if (p === P.Gps) out.push(this.row(t('Baud'), rateSel(rates.uart, 'uartBaud'), h('small', { class: 'dim' }, '8N1')));
       if (p === P.Lin) out.push(this.row(t('Baud'), rateSel(rates.lin, 'linBaud')));
       if (p === P.Can) out.push(this.row(t('Bit rate'), rateSel(rates.can, 'canRate')));
       if (p === P.Spi) out.push(this.row(t('Mode'), this.select([0, 1, 2, 3], c.spiMode, v => { c.spiMode = +v; redo(); }),
@@ -907,12 +915,13 @@ const App = {
         this.check(t('reverse'), c.quadDir, v => { c.quadDir = v ? 1 : 0; redo(); })));
       if (p === P.Usb) out.push(this.row(t('Speed'), this.select([[0, t('auto')], [1, 'full'], [2, 'low']], c.usbSpeed, v => { c.usbSpeed = +v; redo(); })));
       if (p === P.Cam) { out.push(...this.camPanel(c, this.decs[i], redo)); return; }
-      out.push(this.row(t('Values'), this.select([[0, 'hex'], [1, t('decimal')], [2, 'ASCII']], c.fmt, v => { c.fmt = +v; redo(); })));
+      if (p !== P.Gps) out.push(this.row(t('Values'), this.select([[0, 'hex'], [1, t('decimal')], [2, 'ASCII']], c.fmt, v => { c.fmt = +v; redo(); })));
       const r = this.decs[i];
       if (r && this.cap) {
         const errs = r.frames.filter(f => f.flags & 1).length;
         let info = r.frames.length + ' ' + t('frames') + (errs ? ', ' + errs + ' ' + t('errors') : '') + (r.overflow ? ', ' + t('overflow') : '');
         if (r.stats.baud) info += ', ' + this.si(r.stats.baud, 'bit/s');
+        if (p === P.Gps && r.stats.gpsSent !== undefined) info += this.gpsInfo(r.stats);
         if (r.stats.slow) info += ', ' + t('the sample rate is too low');
         if (r.stats.noLane) info += ', ' + t('a lane is missing');
         out.push(h('div', { class: 'hint ' + (errs || r.stats.slow || r.stats.noLane ? 'err' : '') }, info));
@@ -930,6 +939,21 @@ const App = {
   // ------------------------------------------------------------ cam switch
   // the diagram (metal intervals per sensor, degrees), tolerance, reference
   // edge and its correction; the measured diagram over the nominal one
+  // GPS: sentences, bad ones, UBX, UTC of the last time, fix, satellites, PPS
+  gpsInfo(st) {
+    let s = ', ' + st.gpsSent + ' ' + t('sentences');
+    if (st.gpsBad) s += ', ' + st.gpsBad + ' ' + t('bad');
+    if (st.gpsUbx) s += ', UBX ' + st.gpsUbx;
+    if (st.gpsTime >= 0) {
+      const z = x => String(x).padStart(2, '0'), x = Math.floor(st.gpsTime / 1000);
+      s += ', ' + z(Math.floor(x / 3600) % 24) + ':' + z(Math.floor(x / 60) % 60) + ':' + z(x % 60) + ' UTC';
+    }
+    if (st.gpsFix > 0) s += ', ' + t('fix') + ' ' + String.fromCharCode(st.gpsFix);
+    if (st.gpsSats > 0) s += ', ' + st.gpsSats + ' ' + t('satellites');
+    if (st.gpsPps) s += ', PPS → ' + this.fmtT(st.gpsPpsDelay / this.cap.rate);
+    return s;
+  },
+
   camPanel(c, r, redo) {
     const out = [], deg = x => (x / 10).toFixed(1);
     out.push(h('div', { class: 'hint' }, t('Inverted: metal = low level.')));

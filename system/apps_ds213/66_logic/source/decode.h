@@ -2,7 +2,8 @@
 // Protocol decoders of the logic analyzer, the protocols of the oscilloscope
 // (58_gabmini Decode): UART, LIN, I2C, SPI, 1-Wire, CAN, WS2812, NEC IR,
 // PS/2, pulse width, edge counter, quadrature encoder, USB, cam switch of a
-// press (the angles of the edges of up to 4 sensors, see Cam()) (the core is
+// press (the angles of the edges of up to 4 sensors, see Cam()), GPS (NMEA
+// 0183 sentences and UBX frames on a UART, PPS, see GpsByte()) (the core is
 // shared with the oscilloscope: ../../common/usbdecode.h). Input: the event
 // list of la.h (state << 28 | first sample), so a capture of up to 67 M
 // samples is decoded without a sample buffer. Output: frames (first / end
@@ -12,6 +13,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include <stddef.h>
 #include "la.h"
 #include "../../common/usbdecode.h"
 #include "../../common/quadrev.h"
@@ -19,14 +21,15 @@
 namespace Dec
 {
   enum EProto { POff, PUart, PLin, PI2c, PSpi, POneWire, PCan, PWs2812, PNec, PPs2,
-    PPulse, PCounter, PEncoder, PUsb, PCam, Protos };
+    PPulse, PCounter, PEncoder, PUsb, PCam, PGps, Protos };
   enum { MaxRoles = 4 };
 
   enum EKind { Data, AddrW, AddrR, Start, Restart, Stop, Break, Sync, Pid, Checksum,
     Reset, Presence, CanId, CanDlc, CanCrc, CanAck, Color, Leader, Repeat, NecAddr,
     NecCmd, Pulse, Count, QuadRun, QuadZ, QuadErr, StuffErr,
     UsbItem,                  // USB: aux = Usb::EKind, v its value (bytes are Data)
-    CamEdge, CamRev, CamSum, CamAdj, CamNote };   // cam switch, see Cam()
+    CamEdge, CamRev, CamSum, CamAdj, CamNote,     // cam switch, see Cam()
+    GpsHead, GpsField, GpsCk, GpsUbx, GpsPps };    // GPS, see GpsByte()
   // flags; Data aux: number of bits | the bits below
   enum { FlErr = 1, FlNack = 2, FlPoint = 4, FlPar = 8, FlFirst = 16 };
   enum { AuxRom = 0x100, AuxFunc = 0x200, AuxBadSlot = 0x400 };
@@ -42,13 +45,14 @@ namespace Dec
   };
 
   // ------------------------------------------------------------ settings
-  // lanes: 0 A, 1 B, 2 C, 3 D, -1 none
-  struct TCfg
+  // lanes: 0 A, 1 B, 2 C, 3 D, -1 none (NP: protocols, the older layouts
+  // have fewer)
+  template <int NP> struct TCfgT
   {
     uint32_t magic;
     int8_t proto;
-    int8_t lane[Protos][MaxRoles];
-    int8_t inv[Protos];
+    int8_t lane[NP][MaxRoles];
+    int8_t inv[NP];
     int8_t uartBaud, uartBits, uartParity, uartStop;   // uartBits 5..9, uartStop 1..2
     int8_t linBaud;
     int8_t spiMode, spiBits, spiLsb;                    // spiBits 4..32
@@ -59,7 +63,7 @@ namespace Dec
     int8_t fmt;                                         // 0 hex, 1 decimal, 2 ASCII
     // protocol trigger: condition (per protocol, 0 off), value, mask, then
     // (0 off: the next frame of the lane equals thenValue), occurrence
-    int8_t tCond[Protos];
+    int8_t tCond[NP];
     int8_t tThen;
     uint8_t tNth;
     uint32_t tValue, tMask, tThenValue;
@@ -74,7 +78,8 @@ namespace Dec
     int8_t camTol;                                      // 0.1 deg
     int8_t camRef, camAuto;
   };
-  const uint32_t CfgMagic = 0x4c444334;   // "LDC4" (LDC3: without the cam switch, LDC2: without USB)
+  typedef TCfgT<Protos> TCfg;
+  const uint32_t CfgMagic = 0x4c444335;   // "LDC5" (LDC4: without GPS, LDC3: without the cam switch, LDC2: without USB)
 
   static const uint32_t RateUart[] = { 0, 300, 600, 1200, 2400, 4800, 9600, 14400, 19200,
     28800, 31250, 38400, 57600, 76800, 115200, 230400, 250000, 460800, 500000, 921600,
@@ -87,7 +92,7 @@ namespace Dec
   enum { RateCanN = sizeof(RateCan) / sizeof(RateCan[0]) };
 
   static const char* const ProtoName[Protos] = { "Dec off", "UART", "LIN", "I2C", "SPI",
-    "1-Wire", "CAN", "WS2812", "NEC IR", "PS/2", "Pulse", "Counter", "Encoder", "USB", "Cam switch" };
+    "1-Wire", "CAN", "WS2812", "NEC IR", "PS/2", "Pulse", "Counter", "Encoder", "USB", "Cam switch", "GPS NMEA" };
   // role names (nullptr: not used), short names (lane labels)
   static const char* const RoleName[Protos][MaxRoles] = {
     { nullptr, nullptr, nullptr, nullptr }, { "RX", "TX", nullptr, nullptr },
@@ -96,20 +101,21 @@ namespace Dec
     { "RX", nullptr, nullptr, nullptr }, { "DIN", nullptr, nullptr, nullptr },
     { "IR", nullptr, nullptr, nullptr }, { "CLK", "DATA", nullptr, nullptr },
     { "In", nullptr, nullptr, nullptr }, { "In", nullptr, nullptr, nullptr },
-    { "A", "B", "Z", nullptr }, { "D+", "D-", nullptr, nullptr }, { "S1", "S2", "S3", "S4" } };
+    { "A", "B", "Z", nullptr }, { "D+", "D-", nullptr, nullptr }, { "S1", "S2", "S3", "S4" },
+    { "RX", "TX", "PPS", nullptr } };
   static const char* const RoleShort[Protos][MaxRoles] = {
     { "", "", "", "" }, { "RX", "TX", "", "" }, { "LN", "", "", "" }, { "CL", "DA", "", "" },
     { "CK", "MO", "MI", "CS" }, { "1W", "", "", "" }, { "CN", "", "", "" }, { "WS", "", "", "" },
     { "IR", "", "", "" }, { "CK", "DA", "", "" }, { "PW", "", "", "" }, { "CT", "", "", "" },
-    { "QA", "QB", "QZ", "" }, { "D+", "D-", "", "" }, { "S1", "S2", "S3", "S4" } };
+    { "QA", "QB", "QZ", "" }, { "D+", "D-", "", "" }, { "S1", "S2", "S3", "S4" }, { "RX", "TX", "PP", "" } };
 
   inline bool RoleOptional(int p, int r)
   {
-    return (p == PUart) || (p == PSpi && r >= 1) || (p == PEncoder && r == 2) || p == PCam;
+    return (p == PUart) || (p == PSpi && r >= 1) || (p == PEncoder && r == 2) || p == PCam || p == PGps;
   }
   inline bool HasInvert(int p)
   {
-    return p == PUart || p == PLin || p == PCan || p == PNec || p == PPulse || p == PEncoder || p == PCam;
+    return p == PUart || p == PLin || p == PCan || p == PNec || p == PPulse || p == PEncoder || p == PCam || p == PGps;
   }
 
   inline void Defaults(TCfg& c)
@@ -122,6 +128,7 @@ namespace Dec
     c.lane[PSpi][2] = 0;                  // MISO A, CS B
     c.lane[PSpi][3] = 1;
     c.lane[PEncoder][2] = -1;
+    c.lane[PGps][1] = -1;                 // GPS: RX C (TX, PPS off)
     c.inv[PNec] = 1;                      // IR receivers: active low
     c.uartBits = 8; c.uartStop = 1;
     c.spiBits = 8;
@@ -136,6 +143,33 @@ namespace Dec
     c.camTol = 20;                        // 2.0 deg
     c.camRef = 1 * 6 + 0;                 // S2 on (244 deg)
     c.camAuto = 1;
+  }
+
+  // the saved settings (LDC5, or LDC4 without GPS: its fields, the rest
+  // default); false: none
+  inline bool Load(const void* p, TCfg& c)
+  {
+    typedef TCfgT<Protos - 1> T4;
+    const uint8_t* b = (const uint8_t*)p;
+    uint8_t* d = (uint8_t*)&c;
+    uint32_t m;
+    memcpy(&m, b, 4);
+    if (m == CfgMagic) { memcpy(&c, p, sizeof(c)); }
+    else if (m == 0x4c444334)
+    {
+      Defaults(c);
+#define LDC4(f, n) memcpy(d + offsetof(TCfg, f), b + offsetof(T4, f), n)
+      LDC4(proto, 1);
+      LDC4(lane, sizeof(T4::lane));
+      LDC4(inv, sizeof(T4::inv));
+      LDC4(uartBaud, offsetof(T4, tCond) - offsetof(T4, uartBaud));
+      LDC4(tCond, sizeof(T4::tCond));
+      LDC4(tThen, 2);                        // tThen, tNth, (padding), tValue..
+      LDC4(tValue, sizeof(T4) - offsetof(T4, tValue));
+#undef LDC4
+    }
+    else return false;
+    return c.proto >= 0 && c.proto < Protos;
   }
 
   // ------------------------------------------------------------ cam switch
@@ -198,6 +232,14 @@ namespace Dec
     uint32_t camRevs, camPeriod, camUneven;
     int32_t camFit, camOut, camMaxDev, camExtra;
     bool camRefBad;           // the reference edge is not once per revolution
+    // GPS: sentences (with a checksum), bad ones (checksum, cut), UBX frames,
+    // the last time of day (ms, -1 none), fix (RMC status 'A' / 'V', or the
+    // GGA quality 0..8, or the GSA fix 1..3 as '1'..'3', 0 unknown),
+    // satellites in use, PPS edges, PPS -> next sentence (samples, last)
+    uint32_t gpsSent, gpsBad, gpsUbx;
+    int32_t gpsTime;
+    int8_t gpsFix, gpsQual, gpsSats;
+    uint32_t gpsPps, gpsPpsDelay;
   };
 
   // ------------------------------------------------------------ lines
@@ -338,7 +380,7 @@ namespace Dec
     // ---------------------------------------------------------- UART
     void UartLine(const TLine& ln, int nBits, int nParity, int nStop, float fBit)
     {
-      const uint64_t bt = (uint64_t)(fBit * 256.0f + 0.5f);   // samples << 8
+      const uint64_t bt = (uint32_t)(fBit * 256.0f + 0.5f);   // samples << 8
       const int nFrame = 1 + nBits + (nParity ? 1 : 0) + nStop;
       uint32_t i = 0;
       while (!o.overflow)
@@ -368,12 +410,14 @@ namespace Dec
         if (v == 0 && !bStop && !pb)
         {
           uint32_t e = ln.Find(at(k), 1);                 // break: low for the frame
-          o.Add(s0, e - 1, Break, 0, ln.lane);
+          if (gps) GpsAbort(true);
+          else o.Add(s0, e - 1, Break, 0, ln.lane);
           i = e;
           continue;
         }
-        o.Add(s0, (uint32_t)((base + (uint64_t)nFrame * bt) >> 8) - 1, Data, v, ln.lane,
-              (bStop ? 0 : FlErr) | (bPar ? FlPar : 0), nBits);
+        uint32_t s1 = (uint32_t)((base + (uint64_t)nFrame * bt) >> 8) - 1;
+        if (gps) GpsByte(v, s0, s1, !bStop, ln.lane);
+        else o.Add(s0, s1, Data, v, ln.lane, (bStop ? 0 : FlErr) | (bPar ? FlPar : 0), nBits);
         i = at(k + nStop - 1);                            // middle of the last stop bit
       }
     }
@@ -389,7 +433,16 @@ namespace Dec
         fBit = BitLength(tx, rate, RateUart, RateUartN);
       if (fBit == 0) return false;
       if (fBit < 2.5f) { st.slow = true; return false; }
-      if (lin) { UartLine(rx, 8, 0, 1, fBit); return true; }
+      if (lin || gps)
+      {
+        // LIN, GPS: 8N1 (GPS: both lanes, the sentence cut by the end of the
+        // capture is dropped)
+        if (rx.valid) UartLine(rx, 8, 0, 1, fBit);
+        g.st = 0;
+        if (tx.valid && gps) UartLine(tx, 8, 0, 1, fBit);
+        g.st = 0;
+        return true;
+      }
       if (rx.valid) UartLine(rx, c.uartBits, c.uartParity, c.uartStop, fBit);
       if (tx.valid) UartLine(tx, c.uartBits, c.uartParity, c.uartStop, fBit);
       return true;
@@ -460,6 +513,287 @@ namespace Dec
         }
       }
       if (state == 3) LinClose(nFirst, nLast, nPid, false);
+    }
+
+    // ---------------------------------------------------------- GPS
+    // NMEA 0183 on the UART (8N1) of the receiver (RX) and to it (TX): a
+    // sentence $ttsss,f1,f2,...*hh<CR><LF> gives a head frame ($ and the
+    // address), the frames of the known fields (aux: the code below, over
+    // the characters of the field) and the checksum frame. UBX (B5 62 class
+    // id length payload ck_a ck_b): one frame. Fields by sentence, the code
+    // of field k is map[k] ('-' none):
+    //   T time hhmmss.sss -> ms of the day   S status A / V
+    //   Y / X latitude / longitude with the next field (N S / E W) -> 1e-7 deg
+    //   K speed kn, M speed km/h, C course deg, H / P / V HDOP / PDOP / VDOP,
+    //   A altitude m (all x100, A x10)   D date -> day | month << 8 | year << 16
+    //   Q GGA quality, N satellites in use, F GSA fix 1..3, U GSA satellites
+    //   (count), G GSV message | count << 8, I in view, Z satellite PRN |
+    //   elevation << 8 | azimuth << 15 | SNR << 24 (127: no SNR)
+    struct TGps
+    {
+      int st = 0;                 // 0 idle, 1 fields, 2 checksum, 3 UBX, 4 0xB5 seen
+      int k, fn, head, lane, nck;
+      uint8_t x, ck;
+      uint32_t t0, ft0, ft1;
+      char fb[20];
+      const char* map;
+      int32_t pv, gp[4];          // latitude / longitude, GSV satellite
+      int32_t sTime;              // the stats of the sentence, kept when its checksum is good
+      int8_t sFix, sQual, sSats;
+      uint32_t pt0, gt0;
+      int ng, used;
+      uint16_t ulen, un;          // UBX length, bytes so far
+      uint8_t ua, ub, ucls, uid;
+    } g;
+    bool gps = false;
+
+    static int32_t GpsFix(const char* p, int n, int dec, bool* ok = nullptr)
+    {
+      bool neg = n > 0 && *p == '-', dot = false, any = false;
+      int32_t v = 0;
+      int d = 0;
+      for (int i = neg ? 1 : 0; i < n; i++)
+      {
+        char ch = p[i];
+        if (ch == '.') { dot = true; continue; }
+        if (ch < '0' || ch > '9') break;
+        any = true;
+        if (dot && d >= dec) continue;
+        v = v * 10 + (ch - '0');
+        if (dot) d++;
+      }
+      for (; d < dec; d++) v *= 10;
+      if (ok) *ok = any;
+      return neg ? -v : v;
+    }
+
+    void GpsAdd(int code, int32_t v, uint32_t t0, uint32_t t1, int fl = 0)
+    {
+      o.Add(t0, t1, GpsField, (uint32_t)v, g.lane, fl, code);
+    }
+
+    // a field ended: k, characters fb[0..fn) at ft0..ft1
+    void GpsField_()
+    {
+      const char* f = g.fb;
+      int n = g.fn, k = g.k;
+      if (k == 0)
+      {
+        // the address: talker (2) + sentence (3), or a proprietary one
+        uint32_t v = 0;
+        for (int i = 2; i < 5 && i < n; i++) v = v << 8 | (uint8_t)f[i];
+        g.head = o.n;
+        o.Add(g.t0, n ? g.ft1 : g.t0, GpsHead, v, g.lane, 0, n >= 2 ? (uint8_t)f[0] << 8 | (uint8_t)f[1] : 0);
+        static const char* const maps[] = { "RMC-TSYhXhKCD", "GGA-TYhXhQNHA", "GLL-YhXhTS", "VTG-C---K-M",
+          "GSA--FuuuuuuuuuuuuPHV", "ZDA-Tddd", "GSV-ggIssssssssssssssss" };
+        g.map = "";
+        if (n == 5 && f[0] != 'P')
+          for (const char* m : maps)
+            if (m[0] == f[2] && m[1] == f[3] && m[2] == f[4]) g.map = m + 3;
+        g.ng = 0; g.used = 0;
+        return;
+      }
+      int len = (int)strlen(g.map);
+      if (k >= len) return;
+      char code = g.map[k];
+      bool ok;
+      switch (code)
+      {
+        case 'T':
+          if (n >= 6)
+          {
+            int32_t ms = (((f[0] - '0') * 10 + f[1] - '0') * 60 + (f[2] - '0') * 10 + f[3] - '0') * 60000 + GpsFix(f + 4, n - 4, 3);
+            GpsAdd('T', ms, g.ft0, g.ft1);
+            g.sTime = ms;
+          }
+          break;
+        case 'S': case 'Q': case 'N': case 'F': case 'I':
+        {
+          if (!n) break;
+          int32_t v = code == 'S' ? f[0] : GpsFix(f, n, 0);
+          bool nofix = (code == 'S' && v != 'A') || (code == 'Q' && !v) || (code == 'F' && v < 2);
+          GpsAdd(code, v, g.ft0, g.ft1, nofix ? FlNack : 0);
+          if (code == 'S' || code == 'F') g.sFix = code == 'S' ? f[0] : (char)('0' + v);
+          if (code == 'Q') g.sQual = (int8_t)v;
+          if (code == 'N') g.sSats = (int8_t)v;
+          break;
+        }
+        case 'Y': case 'X':
+        {
+          int dd = code == 'Y' ? 2 : 3;
+          g.pv = 0x7fffffff;
+          if (n > dd)
+          {
+            int32_t deg = GpsFix(f, dd, 0), m5 = GpsFix(f + dd, n - dd, 5);
+            g.pv = deg * 10000000 + m5 * 10 / 6;
+            g.pt0 = g.ft0;
+          }
+          break;
+        }
+        case 'h':
+          if (g.pv != 0x7fffffff && n)
+            GpsAdd(g.map[k - 1], f[0] == 'S' || f[0] == 'W' ? -g.pv : g.pv, g.pt0, g.ft1);
+          g.pv = 0x7fffffff;
+          break;
+        case 'K': case 'M': case 'C': case 'H': case 'P': case 'V': case 'A':
+        {
+          int32_t v = GpsFix(f, n, code == 'A' ? 1 : 2, &ok);
+          if (ok) GpsAdd(code, v, g.ft0, g.ft1);
+          break;
+        }
+        case 'D':
+          if (n >= 6)
+            GpsAdd('D', GpsFix(f, 2, 0) | GpsFix(f + 2, 2, 0) << 8 | GpsFix(f + 4, 2, 0) << 16, g.ft0, g.ft1);
+          break;
+        case 'd':                       // ZDA day, month, year
+          if (k == 2) { g.gp[0] = 0; g.gt0 = g.ft0; }
+          g.gp[0] |= GpsFix(f, n, 0) << (8 * (k - 2));
+          if (k == 4) GpsAdd('D', g.gp[0], g.gt0, g.ft1);
+          break;
+        case 'u':                       // GSA: the satellites in use
+          if (n) { if (!g.used) g.gt0 = g.ft0; g.used++; g.pt0 = g.ft1; }
+          if (k == 14 && g.used) { GpsAdd('U', g.used, g.gt0, g.pt0); g.sSats = (int8_t)g.used; }
+          break;
+        case 'g':
+          if (k == 1) { g.gp[0] = GpsFix(f, n, 0); g.gt0 = g.ft0; }
+          else GpsAdd('G', GpsFix(f, n, 0) | g.gp[0] << 8, g.gt0, g.ft1);
+          break;
+        case 's':                       // GSV: PRN, elevation, azimuth, SNR
+        {
+          if (!g.ng) g.gt0 = g.ft0;
+          int i = g.ng++;
+          g.gp[i] = n ? GpsFix(f, n, 0) : (i == 3 ? 127 : 0);
+          g.pt0 = g.ft1;
+          if (g.ng == 4) GpsSat();
+          break;
+        }
+      }
+    }
+
+    void GpsSat()
+    {
+      if (g.ng >= 1 && g.gp[0])
+      {
+        if (g.ng < 4) g.gp[3] = 127;
+        GpsAdd('Z', (g.gp[0] & 0xff) | (g.gp[1] & 0x7f) << 8 | (g.gp[2] & 0x1ff) << 15 | (g.gp[3] & 0x7f) << 24, g.gt0, g.pt0);
+      }
+      g.ng = 0;
+    }
+
+    // a broken sentence (stats) or the end of a line (dropped)
+    void GpsAbort(bool bad)
+    {
+      if (g.st == 1 || g.st == 2)
+      {
+        if (g.head >= 0 && g.head < o.n) o.f[g.head].flags |= FlErr;
+        if (bad) st.gpsBad++;
+      }
+      g.st = 0;
+    }
+
+    void GpsByte(uint32_t v, uint32_t t0, uint32_t t1, bool err, int lane)
+    {
+      if (err) { GpsAbort(true); return; }
+      if (g.st == 3)
+      {
+        // UBX: class, id, length (2), payload, ck_a, ck_b
+        int i = g.un++;
+        if (i < g.ulen + 4)
+        {
+          g.ua += v; g.ub += g.ua;
+          if (i == 0) g.ucls = (uint8_t)v;
+          else if (i == 1) g.uid = (uint8_t)v;
+          else if (i == 2) g.ulen = (uint16_t)v;
+          else if (i == 3) { g.ulen |= v << 8; if (g.ulen > 2048) g.st = 0; }
+          return;
+        }
+        if (i == g.ulen + 4) { g.ck = (uint8_t)v; return; }
+        bool bad = g.ck != g.ua || v != g.ub;
+        o.Add(g.t0, t1, GpsUbx, g.ucls << 8 | g.uid | (uint32_t)g.ulen << 16, lane, bad ? FlErr : 0);
+        st.gpsUbx++;
+        if (bad) st.gpsBad++;
+        g.st = 0;
+        return;
+      }
+      if (v == '$' || v == '!')
+      {
+        GpsAbort(true);
+        g.st = 1; g.k = 0; g.fn = 0; g.x = 0; g.t0 = t0; g.lane = lane; g.head = -1; g.map = "";
+        g.sTime = -1; g.sFix = g.sQual = g.sSats = -1;
+        return;
+      }
+      if (g.st == 4)
+      {
+        g.st = 0;
+        if (v == 0x62) { g.st = 3; g.un = 0; g.ulen = 0; g.ua = g.ub = 0; }
+        return;
+      }
+      if (g.st == 0) { if (v == 0xB5) { g.st = 4; g.t0 = t0; g.lane = lane; } return; }
+      if (g.st == 2)
+      {
+        int d = v >= '0' && v <= '9' ? v - '0' : v >= 'A' && v <= 'F' ? v - 'A' + 10 : -1;
+        if (d < 0) { GpsAbort(true); return; }
+        g.ck = (uint8_t)(g.ck << 4 | d);
+        if (++g.nck == 2)
+        {
+          bool bad = g.ck != g.x;
+          o.Add(g.ft0, t1, GpsCk, g.ck, lane, bad ? FlErr : 0, g.x);
+          st.gpsSent++;
+          if (bad) { st.gpsBad++; if (g.head >= 0) o.f[g.head].flags |= FlErr; }
+          else
+          {
+            if (g.sTime >= 0) st.gpsTime = g.sTime;
+            if (g.sFix >= 0) st.gpsFix = g.sFix;
+            if (g.sQual >= 0) st.gpsQual = g.sQual;
+            if (g.sSats >= 0) st.gpsSats = g.sSats;
+          }
+          g.st = 0;
+        }
+        return;
+      }
+      // fields
+      if (v == ',' || v == '*' || v == '\r' || v == '\n')
+      {
+        GpsField_();
+        if (v == ',') { g.x ^= ','; g.k++; g.fn = 0; return; }
+        if (g.ng) GpsSat();
+        if (v == '*') { g.st = 2; g.nck = 0; g.ck = 0; g.ft0 = t0; return; }
+        GpsAbort(true);                 // no checksum
+        return;
+      }
+      if (v < 32 || v > 126) { GpsAbort(true); return; }
+      g.x ^= (uint8_t)v;
+      if (!g.fn) g.ft0 = t0;
+      g.ft1 = t1;
+      if (g.fn < (int)sizeof(g.fb) - 1) g.fb[g.fn++] = (char)v;
+    }
+
+    void Gps()
+    {
+      gps = true;
+      st.gpsTime = -1;
+      int from = o.n;
+      Uart(false);
+      // PPS: a point at every edge (rising, falling when inverted), v: the
+      // samples to the next sentence of RX (0xffffffff: none)
+      TLine pps = Line(2);
+      if (pps.valid)
+      {
+        int inv = c.inv[PGps] ? 1 : 0, j = from;
+        uint32_t t = 0;
+        while (!o.overflow)
+        {
+          t = pps.Find(t, inv);
+          t = pps.Find(t, !inv);
+          if (t >= end) break;
+          while (j < o.n && (o.f[j].kind != GpsHead || o.f[j].t0 < t || o.f[j].lane != c.lane[PGps][0])) j++;
+          uint32_t d = j < o.n ? o.f[j].t0 - t : 0xffffffff;
+          o.Add(t, t, GpsPps, d, pps.lane, FlPoint);
+          st.gpsPps++;
+          if (d != 0xffffffff) st.gpsPpsDelay = d;
+        }
+        st.noLane = false;
+      }
     }
 
     // ---------------------------------------------------------- I2C
@@ -618,7 +952,7 @@ namespace Dec
       enum { MaxBits = 128 };
       uint8_t bits[MaxBits];
       uint32_t pos[MaxBits];
-      const uint64_t bt = (uint64_t)(fBit * 256.0f + 0.5f);
+      const uint64_t bt = (uint32_t)(fBit * 256.0f + 0.5f);
       uint64_t bitStart = (uint64_t)sof << 8;
       // one raw bit; a recessive to dominant edge resynchronizes
       auto readRaw = [&](uint32_t& begin) -> int {
@@ -1223,6 +1557,7 @@ namespace Dec
         case PEncoder: Encoder(); break;
         case PUsb: UsbDecode(); break;
         case PCam: Cam(); break;
+        case PGps: Gps(); break;
       }
     }
   };
@@ -1542,6 +1877,81 @@ namespace Dec
         if (a.aux == 1) w.S(lng ? "cam: the reference edge is not in the diagram or its lane is off" : "REF?");
         else w.S(lng ? "cam: no revolution at a steady speed (continuous strokes, 2 revolutions at least)" : "STEADY?");
         break;
+      case GpsHead:
+        // the address: "$GPRMC" (short "RMC")
+        if (lng) { w.C('$'); if (a.aux) { w.C((char)(a.aux >> 8)); w.C((char)a.aux); } }
+        for (int k = 16; k >= 0; k -= 8) if ((a.v >> k) & 0xff) w.C((char)(a.v >> k));
+        if (err) w.S(lng ? " broken" : "!");
+        break;
+      case GpsField:
+      {
+        int32_t v = (int32_t)a.v;
+        auto fix = [&](int32_t x, int dec) {
+          if (x < 0) { w.C('-'); x = -x; }
+          int sc = 1; for (int k = 0; k < dec; k++) sc *= 10;
+          w.Dec((uint32_t)(x / sc));
+          if (dec) { w.C('.'); for (int k = sc / 10, r = x % sc; k; k /= 10) w.C((char)('0' + r / k % 10)); }
+        };
+        auto two = [&](uint32_t x) { w.C((char)('0' + x / 10 % 10)); w.C((char)('0' + x % 10)); };
+        char code = (char)a.aux;
+        // numeric fields: code, decimals, label, unit
+        static const char tab[] = "H2HDOP \0\0P2PDOP \0\0V2VDOP \0\0K2\0 kn\0M2\0 km/h\0C2\0 deg\0A1alt \0 m\0"
+          "N0sats \0\0U0used \0\0I0in view \0\0Q0quality \0\0F0fix \0\0";
+        for (const char* t = tab; *t; )
+        {
+          const char* lab = t + 2;
+          const char* unit = lab + strlen(lab) + 1;
+          if (*t == code)
+          {
+            if (lng) { w.S(lab); }
+            fix(v, t[1] - '0');
+            if (lng) w.S(unit);
+            break;
+          }
+          t = unit + strlen(unit) + 1;
+        }
+        switch (code)
+        {
+          case 'T':
+            two(v / 3600000); w.C(':'); two(v / 60000 % 60); w.C(':'); two(v / 1000 % 60);
+            if (lng) { w.C('.'); two(v % 1000 / 10); w.C((char)('0' + v % 10)); w.S(" UTC"); }
+            break;
+          case 'D': two(v & 0xff); w.C('.'); two(v >> 8 & 0xff); w.C('.'); w.Dec((uint32_t)v >> 16); break;
+          case 'Y': case 'X':
+            fix((v < 0 ? -v : v) / (lng ? 1 : 100), lng ? 7 : 5);
+            w.C(code == 'Y' ? (v < 0 ? 'S' : 'N') : (v < 0 ? 'W' : 'E'));
+            break;
+          case 'S': if (lng) w.S("status "); w.C((char)v); break;
+          case 'G': w.S(lng ? "message " : "#"); w.Dec(v & 0xff); w.C('/'); w.Dec((uint32_t)v >> 8); break;
+          case 'Z':
+            // PRN, elevation, azimuth, SNR (127: none)
+            w.Dec(v & 0xff);
+            if (lng) { w.S(" el "); w.Dec(v >> 8 & 0x7f); w.S(" az "); w.Dec(v >> 15 & 0x1ff); w.S(" SNR "); }
+            else w.C(':');
+            if ((v >> 24 & 0x7f) == 127) w.C('-'); else w.Dec(v >> 24 & 0x7f);
+            if (lng) w.S(" dB");
+            break;
+        }
+        if (nak) w.S(lng ? " no fix" : "!");
+        break;
+      }
+      case GpsCk:
+        w.C('*'); w.Hex(a.v, 2);
+        if (lng) { if (err) { w.S(" bad, computed "); w.Hex(a.aux, 2); } else w.S(" ok"); }
+        else if (err) w.C('!');
+        break;
+      case GpsUbx:
+        w.S("UBX "); w.Hex(a.v >> 8 & 0xff, 2); w.C('-'); w.Hex(a.v & 0xff, 2);
+        if (lng) { w.S(" length "); w.Dec(a.v >> 16); }
+        if (err) w.S(lng ? " checksum bad" : "!");
+        break;
+      case GpsPps:
+        w.S("PPS");
+        if (!lng) break;
+        for (int j = i + 1; j < nFrames; j++)
+          if (fr[j].kind == GpsPps) { w.S(" period "); w.Time((fr[j].t0 - a.t0) / fs); break; }
+        if (a.v != 0xffffffff) { w.S(", sentence after "); w.Time(a.v / fs); }
+        break;
     }
     *w.p = 0;
     return (int)(w.p - buf);
@@ -1554,7 +1964,7 @@ namespace Dec
   enum ECond { CAny, CData, CRx, CTx, CBreak, CError, CPid, CAddrW, CAddrR, CAddr, CNack,
     CStart, CMosi, CMiso, CCmd, CReset, CRom, CFunc, CCanId, CColor, CLed, CNecAddr, CNecCmd,
     CRepeat, CWidthGt, CWidthLt, CPeriodGt, CEdgeN, CZ, CQuadErr,
-    CUsbPid, CUsbAddr, CUsbReq };
+    CUsbPid, CUsbAddr, CUsbReq, CGpsSent, CGpsNoFix, CGpsPps };
 
   // the conditions of a protocol, [0] is "off"
   inline const TCond* Conds(int proto, int& n)
@@ -1583,6 +1993,8 @@ namespace Dec
     static const TCond enc[] = { { "off", 0, VNone }, { "index Z", CZ, VNone }, { "A/B error", CQuadErr, VNone } };
     static const TCond usb[] = { { "off", 0, VNone }, { "PID", CUsbPid, VHex }, { "token address", CUsbAddr, VHex },
       { "setup request", CUsbReq, VHex }, { "data", CData, VHex }, { "reset", CReset, VNone }, { "error", CError, VNone } };
+    static const TCond gps[] = { { "off", 0, VNone }, { "sentence", CGpsSent, VHex }, { "no fix", CGpsNoFix, VNone },
+      { "PPS", CGpsPps, VNone }, { "error", CError, VNone } };
     switch (proto)
     {
       case PUart: n = 6; return uart;
@@ -1598,6 +2010,7 @@ namespace Dec
       case PCounter: n = 2; return cnt;
       case PEncoder: n = 3; return enc;
       case PUsb: n = 7; return usb;
+      case PGps: n = 5; return gps;
     }
     n = 1;
     return off;
@@ -1658,6 +2071,11 @@ namespace Dec
       case CUsbPid: return f.kind == UsbItem && f.aux == Usb::KPid && !(f.flags & FlErr) && hex;
       case CUsbAddr: return f.kind == UsbItem && f.aux == Usb::KAddr && hex;
       case CUsbReq: return f.kind == UsbItem && f.aux == Usb::KRequest && (((f.v & 0xff) ^ c.tValue) & c.tMask) == 0;
+      // the sentence: its 3 letters as hex ("RMC": 524D43), no fix: RMC / GLL
+      // status V, GGA quality 0, GSA fix 1
+      case CGpsSent: return f.kind == GpsHead && hex;
+      case CGpsNoFix: return f.kind == GpsField && (f.flags & FlNack);
+      case CGpsPps: return f.kind == GpsPps;
     }
     return false;
   }
@@ -1715,6 +2133,10 @@ namespace Dec
       // SYNC: J -> K, D+ falls at full speed, rises at low speed
       case PUsb: lane = ln[0]; rise = c.usbSpeed == Usb::SpeedLow; break;
       case PCam: lane = ln[c.camRef / 6 & 3]; rise = !(c.camRef & 1) != !!inv; break;
+      case PGps:
+        lane = ln[0] >= 0 ? ln[0] : ln[1]; rise = inv;
+        if (lane < 0) { lane = ln[2]; rise = !inv; }
+        break;
       default: return false;
     }
     return lane >= 0 && lane < 4;

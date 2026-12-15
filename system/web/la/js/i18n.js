@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261210c',
+  ver: '20261215a',
   lang: 'en',
   uk: {
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
@@ -222,6 +222,7 @@ const I18n = {
     'changes': 'змін',
     'click: show it': 'клік: показати',
     'cycles': 'циклів',
+    'bad': 'з помилкою',
     'decimal': 'десяткові',
     'demo: the signal is on lane D': 'демо: сигнал на лінії D',
     'differs': 'відрізняється',
@@ -229,6 +230,7 @@ const I18n = {
     'errors': 'помилок',
     'even': 'парна',
     'falling': 'спад',
+    'fix': 'фіксація',
     'frames': 'кадрів',
     'generator': 'генератор',
     'idle': 'спокій',
@@ -251,6 +253,8 @@ const I18n = {
     'rising': 'фронт',
     'rounding': 'округлення',
     'runs': 'відрізків',
+    'satellites': 'супутників',
+    'sentences': 'речень',
     'show': 'показати',
     'square wave': 'меандр',
     'stopped': 'зупинено',

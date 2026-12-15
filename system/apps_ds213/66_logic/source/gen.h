@@ -2,7 +2,7 @@
 // Generator of the logic analyzer: the Wave Out connector as a logic output
 // (PB6, 3.3 V push-pull, tied to the DAC pin on the board). Single pulse,
 // square wave (TIM4 PWM), burst of pulses and test signals of the decoders
-// (UART, LIN, CAN, 1-Wire, NEC IR, WS2812, pulses) built as a table of levels that
+// (UART, LIN, CAN, 1-Wire, NEC IR, WS2812, pulses, GPS) built as a table of levels that
 // DMA2 channel 4 writes to GPIOB_BSRR, paced by TIM7 (main.cpp). This file
 // builds the tables only (host test: test/test_gen.cpp).
 
@@ -132,18 +132,22 @@ namespace Gen
     return 4;
   }
 
-  inline bool Uart(const TCfg& g, const Dec::TCfg& d, uint32_t* tab, TSeq& s)
+  // UART: the payload; GPS: an RMC sentence, 8N1 (9600 Bd at auto)
+  inline bool Uart(const TCfg& g, const Dec::TCfg& d, uint32_t* tab, TSeq& s, bool gps = false)
   {
     uint32_t baud = Dec::RateUart[(int)d.uartBaud];
-    if (!baud) baud = 115200;
+    if (!baud) baud = gps ? 9600 : 115200;
     uint8_t p[16];
-    int nb = PayloadBytes(g, p);
-    int frame = 1 + d.uartBits + (d.uartParity ? 1 : 0) + d.uartStop;
+    static const char rmc[] = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,151226,,*1D\r\n";
+    const uint8_t* q = gps ? (const uint8_t*)rmc : p;
+    int nb = gps ? (int)sizeof(rmc) - 1 : PayloadBytes(g, p);
+    int bits = gps ? 8 : d.uartBits, par = gps ? 0 : d.uartParity, stop = gps ? 1 : d.uartStop;
+    int frame = 1 + bits + (par ? 1 : 0) + stop;
     if (!BitPlan((float)baud, nb * frame + 4, s)) return false;
-    int inv = d.inv[Dec::PUart] ? 1 : 0;
+    int inv = d.inv[gps ? Dec::PGps : Dec::PUart] ? 1 : 0;
     TWriter w{ tab };
     w.Put(1 ^ inv, 2 * s.perBit);
-    for (int i = 0; i < nb; i++) UartFrame(w, p[i], d.uartBits, d.uartParity, d.uartStop, s.perBit, inv);
+    for (int i = 0; i < nb; i++) UartFrame(w, q[i], bits, par, stop, s.perBit, inv);
     w.Put(1 ^ inv, 2 * s.perBit);
     s.n = w.n;
     s.first = 1 ^ inv;
@@ -375,6 +379,7 @@ namespace Gen
           case Dec::PPulse: case Dec::PCounter: return Burst(g, tab, s);
           case Dec::POff: s.err = "decoder off"; return false;
           case Dec::PWs2812: return Ws2812(g, d, tab, s);
+          case Dec::PGps: return Uart(g, d, tab, s, true);
           default: s.err = "needs 2+ lines"; return false;
         }
       default:

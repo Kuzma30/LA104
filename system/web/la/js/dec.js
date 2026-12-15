@@ -4,18 +4,19 @@
 // run() writes it into the wasm memory and decodes the events of a capture.
 
 const LaDec = {
-  ver: '20261210c',
+  ver: '20261215a',
   e: null,
   ready: false,
   P: { Off: 0, Uart: 1, Lin: 2, I2c: 3, Spi: 4, OneWire: 5, Can: 6, Ws2812: 7, Nec: 8, Ps2: 9,
-       Pulse: 10, Counter: 11, Encoder: 12, Usb: 13, Cam: 14 },
+       Pulse: 10, Counter: 11, Encoder: 12, Usb: 13, Cam: 14, Gps: 15 },
   K: { Data: 0, AddrW: 1, AddrR: 2, Start: 3, Restart: 4, Stop: 5, Break: 6, Sync: 7, Pid: 8, Checksum: 9,
        Reset: 10, Presence: 11, CanId: 12, CanDlc: 13, CanCrc: 14, CanAck: 15, Color: 16, Leader: 17,
        Repeat: 18, NecAddr: 19, NecCmd: 20, Pulse: 21, Count: 22, QuadRun: 23, QuadZ: 24, QuadErr: 25,
-       StuffErr: 26, UsbItem: 27, CamEdge: 28, CamRev: 29, CamSum: 30, CamAdj: 31, CamNote: 32 },
+       StuffErr: 26, UsbItem: 27, CamEdge: 28, CamRev: 29, CamSum: 30, CamAdj: 31, CamNote: 32,
+       GpsHead: 33, GpsField: 34, GpsCk: 35, GpsUbx: 36, GpsPps: 37 },
   F: { Err: 1, Nack: 2, Point: 4, Par: 8, First: 16 },
   O: null,               // offsets of TCfg / TStats
-  Protos: 15, Roles: 4,
+  Protos: 16, Roles: 4,
 
   async load(src) {
     const b = typeof src === 'string' ? await (await fetch(src)).arrayBuffer() : src;
@@ -29,7 +30,8 @@ const LaDec = {
       'spiLsb', 'canRate', 'wsOrder', 'cntEdge', 'quadRes', 'quadDir', 'fmt', 'tCond', 'tThen', 'tNth', 'tValue', 'tMask',
       'tThenValue', 'usbSpeed', 'Protos', 'MaxRoles', 'sBaud', 'sEdges', 'sSlow', 'sNoLane', 'sSteps', 'sPerRev', 'sQRate',
       'sZ', 'sQErr', 'camOn', 'camOff', 'camCal', 'camTol', 'camRef', 'camAuto', 'sCamRevs', 'sCamPeriod', 'sCamUneven',
-      'sCamFit', 'sCamOut', 'sCamMaxDev', 'sCamExtra', 'sCamRefBad'];
+      'sCamFit', 'sCamOut', 'sCamMaxDev', 'sCamExtra', 'sCamRefBad', 'sGpsSent', 'sGpsBad', 'sGpsUbx', 'sGpsTime',
+      'sGpsFix', 'sGpsQual', 'sGpsSats', 'sGpsPps', 'sGpsPpsDelay'];
     this.O = {};
     names.forEach((n, i) => { this.O[n] = o[i]; });
     this.Protos = this.O.Protos; this.Roles = this.O.MaxRoles;
@@ -200,6 +202,11 @@ const LaDec = {
                     camUneven: v.getUint32(s + O.sCamUneven, true), camFit: v.getInt32(s + O.sCamFit, true),
                     camOut: v.getInt32(s + O.sCamOut, true), camMaxDev: v.getInt32(s + O.sCamMaxDev, true),
                     camExtra: v.getInt32(s + O.sCamExtra, true), camRefBad: !!v.getUint8(s + O.sCamRefBad) };
+    // GPS (a decoder older than the GPS one: none)
+    if (O.sGpsSent) Object.assign(stats, { gpsSent: v.getUint32(s + O.sGpsSent, true), gpsBad: v.getUint32(s + O.sGpsBad, true),
+      gpsUbx: v.getUint32(s + O.sGpsUbx, true), gpsTime: v.getInt32(s + O.sGpsTime, true), gpsFix: v.getInt8(s + O.sGpsFix),
+      gpsQual: v.getInt8(s + O.sGpsQual), gpsSats: v.getInt8(s + O.sGpsSats), gpsPps: v.getUint32(s + O.sGpsPps, true),
+      gpsPpsDelay: v.getUint32(s + O.sGpsPpsDelay, true) });
     const trigger = cfg.tCond[cfg.proto] ? this.e.findTrigger(cap.rate) : -1;
     return { frames, stats, overflow: !!this.e.overflow(), trigger };
   },
