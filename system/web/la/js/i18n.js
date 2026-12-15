@@ -1,9 +1,22 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261215a',
+  ver: '20261215b',
   lang: 'en',
   uk: {
+    'sigrok': 'sigrok',
+    'sigrok decoders': 'Декодери sigrok',
+    'Loading the list of the decoders…': 'Завантаження списку декодерів…',
+    'Python is loaded with the first decoder.': 'Python завантажується разом із першим декодером.',
+    'Loading': 'Завантаження',
+    'unknown decoder': 'невідомий декодер',
+    'Rows': 'Рядки',
+    'On top': 'Поверх',
+    'decoding…': 'декодування…',
+    'annotations': 'анотацій',
+    'Add a decoder': 'Додати декодер',
+    'search: uart, i2c, can, ir, …': 'пошук: uart, i2c, can, ir, …',
+    'The decoders of sigrok (libsigrokdecode, GPL-3.0-or-later) run in Python in the browser (Pyodide): only on the page, logic.elf has no room for them. The first one loads Python (about 10 MB from the CDN, or la/sigrok/pyodide, see sigrok/README.md). Stacked decoders: On top.': 'Декодери sigrok (libsigrokdecode, GPL-3.0-or-later) працюють на Python у браузері (Pyodide): лише на сторінці, у logic.elf для них немає місця. Перший декодер завантажує Python (близько 10 МБ з CDN або з la/sigrok/pyodide, див. sigrok/README.md). Декодери один над одним: «Поверх».',
     '(no decoder for this signal)': '(для цього сигналу немає декодера)',
     '+ / -: zoom, ← / →: move': '+ / -: масштаб, ← / →: зсув',
     '16 bit address': '16-бітна адреса',

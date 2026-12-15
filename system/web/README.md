@@ -21,7 +21,7 @@ connects by itself when it is opened directly.
 | program on the DS203 | app | page | what the page does |
 |---|---|---|---|
 | miniosc.elf | 1 | `osc/` | the bench oscilloscope page (page v4 of webusb.elf): front panel, CH1..CH4, triggers, cursors, measurements, decoders, math, references, mask, FFT, peak detection, the generator with the PID regulator; its settings go into miniosc, whose screen shows the signals and the menus (`osc/README.md`) |
-| logic.elf | 2 | `la/` | logic analyzer, protocol decoders, protocol generator, encoder counters (the page of webla.elf, unchanged in function; `LAFPGA.BIN` loaded by logic.elf) |
+| logic.elf | 2 | `la/` | logic analyzer, protocol decoders (those of logic.elf and, only on the page, the 131 decoders of sigrok in Python: menu **sigrok**, `la/sigrok/README.md`), protocol generator, encoder counters (`LAFPGA.BIN` loaded by logic.elf) |
 | freq.elf | 3 | `fra/` | frequency response: the items of the device, sweep / calibration, gain and phase, cursor, CSV |
 | ftime.elf | 4 | `ftime/` | frequency over time: the items, run / stop, one capture or clear the log, the curve with the cursor, CSV |
 
@@ -90,6 +90,7 @@ common/ui.js, site.css   the common part of the start page, fra, ftime
 osc/                     the oscilloscope page (osc/README.md, osc/wasm: decoder.wasm from 58_gabmini)
 fra/ ftime/              the pages (data in fra.js / ftime.js, DOM in page.js)
 la/                      the logic analyzer page (la/wasm: la_decoder.wasm from 66_logic decode.h)
+la/sigrok/               the sigrok decoders (GPL-3.0-or-later): decoders.zip, decoders.json, the Pyodide worker
 serve.py / .sh / .bat    http://localhost:8203/ without caching
 ```
 
@@ -100,6 +101,9 @@ node test/test_pages.js        fra / ftime data, routing, the link with a simula
 node osc/test/test_usb.js      (and test_dsp, test_gen, test_decoder) the oscilloscope page
 node la/test/test_la.js        the logic analyzer page against the C++ of the device
 node la/test/test_usb.js       RPC, bulk, upload of the generator
+node la/test/test_srd.js       the sigrok decoders (whole runs with the npm package pyodide)
+la/sigrok/build.sh             decoders.zip, decoders.json from libsigrokdecode, test_srd.py
+la/sigrok/get_pyodide.sh       Pyodide in la/sigrok/pyodide (the page without the internet)
 g++ -O2 -o /tmp/r la/test/ref_la.cpp && /tmp/r > la/test/ref_la.txt
 la/wasm/build.sh               la/la_decoder.wasm (clang, wasm-ld)
 ```

@@ -13,6 +13,7 @@ global.LaDec = require('../js/dec.js');
 const { t } = require('../js/i18n.js');
 global.t = t;
 global.Dev = require('../js/dev.js');
+Object.assign(global, require('../js/srd.js'));
 vm.runInThisContext(fs.readFileSync(__dirname + '/../js/main.js', 'utf8'));
 const App = vm.runInThisContext('App');
 let fails = 0;

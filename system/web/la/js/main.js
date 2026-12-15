@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261215a',
+  ver: '20261215b',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -74,6 +74,7 @@ const App = {
       ptrig: { on: false, dec: 0, tries: 50 },
       show: [true, true, true, true],
       decs: [],
+      srd: [],              // sigrok decoder stacks (js/srd.js)
       cur: { x1: 0, x2: 0 },
       gen: { kind: 'uart', p, cycles: 1, gapMs: 0, fire: false },
       gc: { x: 2, y: 3, g: 0, gFall: false, cont: false, ex: 0, ey: 0, flt: 3, quad: false },
@@ -229,13 +230,14 @@ const App = {
 
   // ------------------------------------------------------------ start
   async init() {
-    for (const o of [LA, WaveGen, LaDec, View, I18n, Dev])
+    for (const o of [LA, WaveGen, LaDec, View, I18n, Dev, Srd])
       if (o.ver !== this.ver) { document.body.textContent = 'Old files in the browser cache (' + o.ver + '): reload the page (Ctrl+F5).'; return; }
     try { await LaDec.load('la_decoder.wasm?v=' + this.ver); } catch (e) { console.error(e); }
     this.load();
     if (LaDec.ready) for (const d of this.S.decs) LaDec.fix(d.cfg);
     I18n.lang = this.S.lang;
     View.onChange = () => this.renderInfo();
+    Srd.onState = () => { if (!this.S.menuOff && this.S.panel === 'srd') this.renderPanel(); };
     View.init(document.getElementById('plot'));
     Dev.onClose = () => { this.mode = 'stop'; this.dev.sent = null; this.setStatus(t('Disconnected'), 'err'); this.renderAll(); if (!this.leaving) Route.lost(); };
     document.addEventListener('keydown', e => this.key(e));
@@ -264,6 +266,7 @@ const App = {
   // ------------------------------------------------------------ decoders
   decodeAll() {
     this.decs = [];
+    this.srdDecode();
     if (!this.cap || !LaDec.ready) return;
     for (const d of this.S.decs) this.decs.push(d.cfg.proto ? LaDec.run(d.cfg, this.cap) : { frames: [], stats: {}, trigger: -1 });
   },
@@ -273,16 +276,16 @@ const App = {
       if (!d.show || !d.cfg.proto || !this.decs[i]) return;
       out.push({ i, res: this.decs[i], short: (i + 1) + ' ' + LaDec.name(d.cfg.proto) });
     });
-    return out;
+    return out.concat(this.srdRows());
   },
   laneRole(lane) {
-    if (!LaDec.ready) return '';
-    const a = [];
+    const a = this.srdRoles(lane);
+    if (!LaDec.ready) return [...new Set(a.map(x => x.toUpperCase()))].join('/');
     for (const d of this.S.decs) {
       if (!d.cfg.proto) continue;
       for (const r of LaDec.roles(d.cfg.proto)) if (d.cfg.lane[d.cfg.proto][r.role] === lane) a.push(r.name);
     }
-    return a.join('/');
+    return [...new Set(a.map(x => x.toUpperCase()))].join('/');
   },
 
   // ------------------------------------------------------------ capture
@@ -528,6 +531,7 @@ const App = {
       if (!r || !d.cfg.proto) return;
       for (const f of r.frames) rows.push([f.t0, (i + 1) + ' ' + LaDec.name(d.cfg.proto), LA.laneName[f.lane], f.kind, f.v, f.long, f.flags & 1 ? 1 : 0]);
     });
+    for (const { f, label, row } of this.srdFrames()) rows.push([f.t0, label + ' ' + row, '', 'sigrok', f.cls, f.long, f.flags & 1 ? 1 : 0]);
     rows.sort((x, y) => x[0] - y[0]);
     for (const r of rows) out += ((r[0] - c.trig) / c.rate).toExponential(9) + ',' + r[1] + ',' + r[2] + ',' + r[3] + ',' + r[4] + ',"' + String(r[5]).replace(/"/g, '""') + '",' + r[6] + '\n';
     this.download('LA' + this.stamp() + '.csv', out, 'text/csv');
@@ -699,7 +703,7 @@ const App = {
         reg('conn', this.fkey('', () => this.connect(), 'wide')),
         reg('demo', this.fkey(t('Demo'), () => this.toggleDemo()))),
       h('div', { class: 'fsec menus' },
-        menuKey('capture', 'Capture'), menuKey('trig', 'Trig.'), menuKey('decode', 'Decode'), menuKey('list', 'List'),
+        menuKey('capture', 'Capture'), menuKey('trig', 'Trig.'), menuKey('decode', 'Decode'), menuKey('list', 'List'), menuKey('srd', 'sigrok'),
         menuKey('gen', 'Gen.'), menuKey('enc', 'Enc.'), menuKey('export', 'File'), menuKey('setup', 'Setup'),
         reg('menuoff', this.fkey(t('Menu'), () => { S.menuOff = !S.menuOff; this.save(); this.renderTabs(); }, 'menukey', t('Menu on / off')))),
       h('div', { class: 'fsec runrow' },
@@ -746,7 +750,7 @@ const App = {
     F.conn.textContent = Dev.connected() ? t('Disconnect') : t('Connect');
     F.conn.className = 'key wide' + (Dev.connected() ? ' lit-blue' : '');
     F.demo.className = 'key' + (this.demo ? ' lit-blue' : '');
-    for (const id of ['capture', 'trig', 'decode', 'list', 'gen', 'enc', 'export', 'setup'])
+    for (const id of ['capture', 'trig', 'decode', 'list', 'srd', 'gen', 'enc', 'export', 'setup'])
       F['m_' + id].className = 'key menukey' + (S.panel === id && !S.menuOff ? ' lit' : '');
     F.menuoff.className = 'key menukey' + (!S.menuOff ? ' lit' : '');
     F.run.className = 'key runkey ' + (this.mode === 'run' ? 'lit-green' : this.mode === 'stop' ? 'lit-red' : '');
@@ -762,7 +766,7 @@ const App = {
   },
 
   // ------------------------------------------------------------ menus
-  menus: { capture: 'Capture', trig: 'Trigger', decode: 'Decode', list: 'List', gen: 'Generator', enc: 'Encoder', export: 'File', setup: 'Setup' },
+  menus: { capture: 'Capture', trig: 'Trigger', decode: 'Decode', list: 'List', srd: 'sigrok decoders', gen: 'Generator', enc: 'Encoder', export: 'File', setup: 'Setup' },
   openMenu(id, force) {
     const S = this.S;
     if (S.panel === id && !S.menuOff && !force) S.menuOff = true;
@@ -1052,18 +1056,20 @@ const App = {
     this.S.decs.forEach((d, i) => {
       const r = this.decs[i];
       if (!r || !d.cfg.proto || (S.listDec >= 0 && S.listDec !== i)) return;
-      for (const f of r.frames) rows.push({ f, i });
+      for (const f of r.frames) rows.push({ f, i, label: String(i + 1) });
     });
+    if (S.listDec < 0 || S.listDec >= 1000) for (const x of this.srdFrames(S.listDec >= 1000 ? S.listDec - 1000 : undefined)) rows.push({ f: x.f, label: x.label, row: x.row });
     rows.sort((a, b) => a.f.t0 - b.f.t0);
     const list = h('div', { class: 'declist' });
     const max = 3000;
-    for (const { f, i } of rows.slice(0, max)) {
+    for (const { f, label, row } of rows.slice(0, max)) {
       list.append(h('div', { class: 'di' + (f.flags & 1 ? ' e' : ''), style: '--c:' + View.frameColor(f),
         onclick: () => { S.cur.x1 = f.t0; S.cur.x2 = f.t1 + 1; View.showRange(f.t0 - (f.t1 - f.t0 + 1) * 6, f.t1 + (f.t1 - f.t0 + 1) * 6); View.changed(); } },
-        h('span', { class: 't' }, this.fmtT((f.t0 - c.trig) / c.rate)), h('span', { class: 'dn' }, String(i + 1)), h('span', null, f.long)));
+        h('span', { class: 't' }, this.fmtT((f.t0 - c.trig) / c.rate)), h('span', { class: 'dn', title: row || '' }, label), h('span', null, f.long)));
     }
     return [
-      this.row(t('Decoder'), this.select([[-1, t('all')]].concat(S.decs.map((d, i) => [i, (i + 1) + ' ' + LaDec.name(d.cfg.proto)])), S.listDec,
+      this.row(t('Decoder'), this.select([[-1, t('all')]].concat(S.decs.map((d, i) => [i, (i + 1) + ' ' + LaDec.name(d.cfg.proto)]),
+        (S.srd || []).map((e, i) => [1000 + i, 'S' + (i + 1) + ' ' + this.srdName(e)])), S.listDec,
         v => { S.listDec = +v; this.save(); this.renderPanel(); })),
       h('div', { class: 'hint' }, rows.length + ' ' + t('frames') + (rows.length > max ? ' (' + t('the first') + ' ' + max + ')' : '') + '; ' + t('click: show it')),
       list,
@@ -1275,4 +1281,5 @@ const App = {
   },
 };
 
+Object.assign(App, SrdPanel);
 window.addEventListener('load', () => App.init());

@@ -3,7 +3,7 @@
 // cursors X1 / X2. Drag: move (or a cursor), wheel: zoom, double click: all.
 
 const View = {
-  ver: '20261215a',
+  ver: '20261215b',
   cv: null, ctx: null, W: 0, H: 0, dpr: 1,
   left: 0, spp: 1,            // first sample of the plot, samples per pixel
   X: 34,                      // left margin (names)
@@ -241,6 +241,7 @@ const View = {
 
   frameColor(f) {
     const C = this.colors, K = LaDec.K;
+    if (f.color) return f.color;            // sigrok (js/srd.js)
     if (f.flags & LaDec.F.Err) return C.err;
     switch (f.kind) {
       case K.Data: case K.Color: case K.NecCmd: return C.data;
@@ -277,7 +278,13 @@ const View = {
       g.fillStyle = col;
       g.beginPath(); g.moveTo(x0, y + h / 2); g.lineTo(x0 + e, y); g.lineTo(x1 - e, y); g.lineTo(x1, y + h / 2);
       g.lineTo(x1 - e, y + h); g.lineTo(x0 + e, y + h); g.closePath(); g.fill();
-      const txt = f.text || '';
+      let txt = f.text || '';
+      // sigrok: the longest of the texts that fits
+      if (f.texts && f.texts.length > 1) {
+        let best = null;
+        for (const s of f.texts) if (g.measureText(s).width + 6 < x1 - x0 && (best === null || s.length > best.length)) best = s;
+        txt = best !== null ? best : f.texts.reduce((a, b) => (b.length < a.length ? b : a));
+      }
       const tw = g.measureText(txt).width;
       if (tw + 6 < x1 - x0) { g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(txt, (x0 + x1) / 2, y + h / 2 + 4); }
       else if (x1 - x0 > 14) {

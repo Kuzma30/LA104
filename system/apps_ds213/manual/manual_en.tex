@@ -2267,6 +2267,24 @@ the frames are those of the device. The frames are drawn under the lanes and lis
 (a click shows the frame). \ui{File}: VCD (all or X1..X2), CSV of the frames, PNG; a VCD file
 opens as a capture.
 
+\emph{sigrok decoders.} Only on the page (\file{logic.elf} has no room for them): the 131
+protocol decoders of sigrok (libsigrokdecode, Python, GPL-3.0-or-later; the list at
+\url{https://sigrok.org/wiki/Protocol_decoders}) in Python in the browser (Pyodide, figure~\ref{fig:sigrok}). \ui{sigrok}: search,
+\ui{+ Decoder}; the channels on the lanes A–D, the options of the decoder; \ui{On top} puts a decoder on
+the output of the one below (I2C → 24xx EEPROM, LM75, …; UART → MIDI, Modbus, …;
+SPI → SPI flash, SD card, …). Every annotation row is a row under the lanes (S1, S2, …;
+empty rows are not shown, \ui{Rows} hides others) and goes into \ui{List} and the CSV; binary
+outputs can be saved. The first decoder loads Python (about 10 MB from the CDN, or the
+folder \file{la/sigrok/pyodide} made by \file{get\_pyodide.sh}: then the page works without the
+internet). Not available: the decoders that need more than 4 channels (Z80, MCS-48,
+LPC, IEEE-488, AUD, 7-segment) and IRMP.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.990]{figs/en/s132.png}
+\caption{The menu \ui{sigrok} on the demo signals: UART on C, I2C on A / B with LM75 on top, PWM on D.}\label{fig:sigrok}
+\end{figure}
+
 \begin{figure}[htbp]
 \centering
 \shot[0.990]{figs/en/s130.png}

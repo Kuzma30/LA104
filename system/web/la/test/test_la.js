@@ -20,7 +20,7 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
   // the files of this page (common/ has its own version)
   const vers = new Set([...html.matchAll(/"(?:js|css)\/[\w.]+\?v=(\w+)/g)].map(m => m[1]));
   for (const o of [LA, WaveGen, LaDec, Dev, I18n]) vers.add(o.ver);
-  for (const f of ['view.js', 'main.js']) vers.add(/ver: '(\w+)'/.exec(fs.readFileSync(__dirname + '/../js/' + f, 'utf8'))[1]);
+  for (const f of ['view.js', 'main.js', 'srd.js']) vers.add(/ver: '(\w+)'/.exec(fs.readFileSync(__dirname + '/../js/' + f, 'utf8'))[1]);
   ok(vers.size === 1, 'one version in all files: ' + [...vers].join(' '));
 
   // ---- C++ references
