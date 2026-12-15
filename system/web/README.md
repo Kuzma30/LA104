@@ -7,7 +7,7 @@ of patch 0101 or newer): a program opens it at its start, the USB disk of
 SYS is away while it runs and comes back at its exit.
 
 ```
-https://kuzma30.github.io/la104/   in Chrome or Edge (GitHub Pages), or locally:
+https://kuzma30.github.io/LA104/   in Chrome or Edge (GitHub Pages), or locally:
 serve.sh                 (Windows: serve.bat; Python 3), then
 http://localhost:8203/   in Chrome or Edge
 ```
@@ -23,7 +23,7 @@ workflow): it runs the tests of the pages, copies Pyodide into
 `la/sigrok/pyodide` (`get_pyodide.sh`, so the sigrok decoders do not need
 the CDN) and deploys the folder. Once: repository Settings, Pages, Source:
 **GitHub Actions**. The site is then `https://<owner>.github.io/<repo>/`,
-for this fork https://kuzma30.github.io/la104/. All links are relative, so
+for this fork https://kuzma30.github.io/LA104/. All links are relative, so
 the pages work in that subfolder. The browser asks again for the device on
 the new address (a permission per site). GitHub Pages lets browsers cache
 the files for 10 minutes; the pages load their scripts with `?v=<version>`,
@@ -60,7 +60,7 @@ second) and the other way round.
   device was plugged in before with the old OS and still has no driver:
   Device Manager, the device, Uninstall device (with its driver), plug in
   again.
-- The OS gives https://kuzma30.github.io/la104/ as the WebUSB landing page
+- The OS gives https://kuzma30.github.io/LA104/ as the WebUSB landing page
   (OS of 2026-12-15; built with `-D WEBUSB_LOCAL`: http://localhost:8203/).
   Chrome no longer shows the notification of the landing page: open the
   page by hand or keep a bookmark.

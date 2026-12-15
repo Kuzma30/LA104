@@ -15,8 +15,8 @@ Ui.add({
   'Frequency response': 'АЧХ', 'Frequency over time': 'Частота від часу',
   'While a program with a web page runs, the USB disk of the DS203 is away; it comes back at the exit of the program (F2).':
     'Поки працює програма з веб-сторінкою, USB-диск DS203 недоступний; він повертається після виходу з програми (F2).',
-  'Needs Chrome or Edge, the site on https://kuzma30.github.io/la104/ or on http://localhost:8203/ (serve.py) and the OS of patch 0101 or newer.':
-    'Потрібен Chrome або Edge, сайт на https://kuzma30.github.io/la104/ або на http://localhost:8203/ (serve.py) і ОС із патчем 0101 або новіша.',
+  'Needs Chrome or Edge, the site on https://kuzma30.github.io/LA104/ or on http://localhost:8203/ (serve.py) and the OS of patch 0101 or newer.':
+    'Потрібен Chrome або Edge, сайт на https://kuzma30.github.io/LA104/ або на http://localhost:8203/ (serve.py) і ОС із патчем 0101 або новіша.',
 });
 
 const Start = {
@@ -46,7 +46,7 @@ const Start = {
     for (const a of [1, 2, 3, 4])
       apps.append(h('div', { class: 'app' }, h('b', null, Route.elf[a]), T(text[a]), h('div', { class: 'hint' }, Route.pages[a] + '/')));
     document.getElementById('help').textContent = T('While a program with a web page runs, the USB disk of the DS203 is away; it comes back at the exit of the program (F2).') +
-      ' ' + T('Needs Chrome or Edge, the site on https://kuzma30.github.io/la104/ or on http://localhost:8203/ (serve.py) and the OS of patch 0101 or newer.');
+      ' ' + T('Needs Chrome or Edge, the site on https://kuzma30.github.io/LA104/ or on http://localhost:8203/ (serve.py) and the OS of patch 0101 or newer.');
   },
 
   state(text, kind) {

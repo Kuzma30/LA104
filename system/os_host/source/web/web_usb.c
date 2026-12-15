@@ -237,7 +237,7 @@ static void set_aggregate_callback(
 #define WEBUSB_URL "localhost:8203/"
 #define WEBUSB_SCHEME WEBUSB_URL_SCHEME_HTTP
 #else
-#define WEBUSB_URL "kuzma30.github.io/la104/"
+#define WEBUSB_URL "kuzma30.github.io/LA104/"
 #define WEBUSB_SCHEME WEBUSB_URL_SCHEME_HTTPS
 #endif
 #define WEBUSB_PRODUCT "DS203 (LA104 OS)"

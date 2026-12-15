@@ -1,5 +1,5 @@
 # The web pages of the DS203 programs (system/web) on GitHub Pages:
-# https://<owner>.github.io/<repo>/ (this fork: https://kuzma30.github.io/la104/).
+# https://<owner>.github.io/<repo>/ (this fork: https://kuzma30.github.io/LA104/).
 # Once: Settings, Pages, Source: GitHub Actions. Then every push to master
 # that changes system/web (or Actions, "web pages", Run workflow) tests the
 # pages and publishes them, with Pyodide for the sigrok decoders.
