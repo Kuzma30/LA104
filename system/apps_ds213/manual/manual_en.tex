@@ -1,0 +1,2432 @@
+% DS203 manual (xelatex, run twice): common preamble of manual_en.tex / manual_uk.tex
+\documentclass[10pt,a4paper,oneside]{book}
+\usepackage{fontspec}
+\setmainfont{DejaVu Serif}
+\setsansfont{DejaVu Sans}
+\setmonofont[Scale=0.94]{DejaVu Sans Mono}
+\usepackage[a4paper,left=24mm,right=24mm,top=25mm,bottom=27mm,headsep=7mm,footskip=12mm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage[skip=5pt plus 1pt]{parskip}
+
+\setlist{itemsep=3pt,topsep=4pt,parsep=0pt}
+\setlist[description]{leftmargin=27pt,labelindent=0pt}
+\setlist[enumerate]{leftmargin=27pt}
+\setlist[itemize]{leftmargin=27pt}
+
+\titleformat{\chapter}[hang]{\sffamily\bfseries\fontsize{19}{23}\selectfont\raggedright}{\thechapter}{0.6em}{}
+\titlespacing*{\chapter}{0pt}{12pt}{26pt}
+\titleformat{\section}{\bfseries\fontsize{13.2}{16}\selectfont}{\thesection}{1em}{}
+\titleformat{\subsection}{\bfseries\fontsize{11}{13.5}\selectfont}{\thesubsection}{1em}{}
+\titlespacing*{\section}{0pt}{22pt}{16pt}
+\titlespacing*{\subsection}{0pt}{16pt}{10pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\fontsize{9.2}{11}\selectfont\leftmark}
+\fancyfoot[C]{\fontsize{9.2}{11}\selectfont\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+\captionsetup{font={small},labelfont=bf,labelsep=colon,skip=10pt,format=hang}
+\DeclareCaptionFont{small}{\fontsize{9.2}{11.5}\selectfont}
+
+% keys in boxes, texts of the device in sans-serif, file names in typewriter
+\newcommand{\key}[1]{{\setlength{\fboxsep}{1.4pt}\fbox{\sffamily\fontsize{9.2}{10}\selectfont #1}}}
+\newcommand{\ui}[1]{\textsf{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+% a screen image (fraction of the text width), framed
+\newcommand{\shot}[2][0.743]{{\setlength{\fboxsep}{0pt}\fbox{\includegraphics[width=#1\textwidth]{#2}}}}
+\newcommand{\tablefont}{\fontsize{9.2}{12}\selectfont}
+\setlength{\extrarowheight}{1.5pt}
+\setlength{\emergencystretch}{2em}
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{2}
+\usepackage{polyglossia}
+\setdefaultlanguage{english}
+\captionsetup[figure]{name=Figure}
+\captionsetup[table]{name=Table}
+
+\begin{document}
+\begin{titlepage}
+\centering
+\vspace*{18mm}
+{\sffamily\bfseries\fontsize{22.8}{28}\selectfont DS203\\[4pt] Oscilloscope and Logic Analyzer\par}
+\vspace{14mm}
+{\sffamily\fontsize{13.2}{16}\selectfont User manual\par}
+\vspace{8mm}
+{\fontsize{11}{14}\selectfont applications \file{miniosc.elf} (oscilloscope and generator)\\ and \file{logic.elf} (logic analyzer)\par}
+\vspace{18mm}
+\shot[0.45]{figs/en/title1.png}\\[6mm]
+\shot[0.45]{figs/en/title2.png}
+\vfill
+{\fontsize{11}{14}\selectfont LA104 OS for the DS203, hardware 2.6x / 2.7x (STM32F103VE, FPGA iCE65L04)\par}
+\vspace{6mm}
+{Build of 2026-12-15\par}
+\vspace*{20mm}
+\end{titlepage}
+\tableofcontents
+
+\chapter{Introduction}\label{sec:1}
+
+\section{The device and the software}\label{sec:1.1}
+
+The DS203 is a pocket digital storage oscilloscope with two analog channels (CH1, CH2),
+two digital inputs (CH3, CH4) and a signal generator output (Wave Out). Its microcontroller
+is an STM32F103VE (512 KB flash, 64 KB RAM); the sampling and the trigger are done by
+an FPGA (iCE65L04). This manual describes two applications that run on the \emph{LA104 OS},
+an open operating system for the device, on the hardware versions 2.6x and 2.7x:
+
+\begin{description}
+
+\item[\file{miniosc.elf}] the \textbf{oscilloscope} with a function generator: two analog and two digital channels, time bases from 417 ns to 1 s per division, cursors, automatic measurements with
+statistics, math, FFT with harmonics and THD, a reference trace, CSV and BMP saving, zero calibration, protocol decoders (UART, LIN, I2C, SPI, 1-Wire, CAN, WS2812,
+NEC IR, PS/2, pulses, edge counter, quadrature encoder) and the generator tabs
+Wave, Mod, Edit and PID (chapter~\ref{sec:3}).
+
+\item[\file{logic.elf}] the \textbf{logic analyzer}: four channels, run length capture in the FPGA, up to
+72 MS/s, the same protocol decoders with a list of frames, a protocol trigger and VCD
+/ CSV / BMP files (chapter~\ref{sec:4}).
+
+\end{description}
+
+The two applications are independent. They share the same keys, the calibration file
+\file{MINICAL.CFG} and the decoders of the oscilloscope protocols. Both are started from the
+application list (\file{shell.elf}) of the LA104 OS.
+
+\section{Conventions}\label{sec:1.2}
+
+Names of keys are written in boxes: \key{F1}, \key{F2}, \key{F3}, \key{F4}, \key{Up}, \key{Down}, \key{Left}, \key{Right}. Texts and
+menu items shown by the device are in sans-serif type (\ui{Timebase}, \ui{Single}), file names in a
+typewriter face (\file{LA000.VCD}). The screen of the device is English only, so on-screen names
+are not translated.
+
+The \key{F1} … \key{F4} keys are the four buttons on top of the device (\key{F1} is the leftmost). The arrow
+keys are the cross on the front.
+
+All figures are 400×240 pixel screen images enlarged two times without smoothing. They
+were not drawn by hand: the real source code of both applications was compiled on a PC
+with a simulated BIOS, driven with the same key presses as on the device, and the screen
+buffer was saved after each step. The signals are synthetic (generated by a program), so
+the numbers on the screens are only examples.
+
+\section{Files on the disk}\label{sec:1.3}
+
+After the installation the USB disk of the device contains (see also appendix~\ref{sec:A}):
+
+{\tablefont
+\begin{tabular}{@{}p{186.0pt}p{260.8pt}@{}}
+\toprule
+\file{File} & Purpose \\
+\midrule
+\file{shell.elf} & application list, started by the OS \\
+\file{miniosc.elf} & oscilloscope and generator \\
+\file{minical.elf} & manual calibration of CH1 / CH2 \\
+\file{logic.elf} & logic analyzer \\
+\file{ftime.elf} & frequency over time (chapter~\ref{sec:5}) \\
+\file{LAFPGA.BIN} & FPGA image of the logic analyzer, loaded while \file{logic.elf} runs \\
+\file{fpgatest.elf, fpgaload.elf, freq.elf} & FPGA tester, FPGA loader, frequency response analyzer (not described here) \\
+\file{MINIOSC.CFG} & settings of the oscilloscope (written by the application) \\
+\file{MINICAL.CFG} & calibration of the analog channels \\
+\file{LOGIC.CFG, LOGICDEC.CFG} & settings and decoder setup of the logic analyzer \\
+\file{LASTAPP.CFG} & name of the application started at power up \\
+\file{LANG.CFG, LANG/UK/*.TXT} & language of the interface and the translations (section~\ref{sec:2.4}) \\
+\file{WAVnnn.CSV, SCRnnn.BMP} & files saved by the oscilloscope \\
+\file{LAnnn.VCD, LAnnn.CSV, LAnnn.BMP} & files saved by the logic analyzer \\
+\file{FTnnn.CSV} & frequency over time: \file{t\_s;f\_Hz} \\
+\bottomrule
+\end{tabular}}
+
+\chapter{Installation and first start}\label{sec:2}
+
+\section{Requirements}\label{sec:2.1}
+
+The applications need the \textbf{STM32F103VE} (512 KB flash, 64 KB RAM) of the DS203
+hardware 2.6x / 2.7x. The oscilloscope runs from 0x08040000 and keeps its sample
+buffer in RAM at 0x2000C000; a unit with the 256 KB STM32F103VC cannot run this
+build. The factory system (DFU and SYS) is not changed; the factory firmware (APP) is
+replaced by the LA104 OS. To go back, flash the original APP hex file in DFU mode. The
+calibration data of the factory system, the FPGA bitstream and the device information
+(0x0802C000..0x0803FFFF) are never written by the OS.
+
+\section{LA104 OS firmware}\label{sec:2.2}
+
+\begin{enumerate}
+
+\item Switch the DS203 off. Hold the first button (\key{F1}, the leftmost of the four on top) and
+switch it on: the device enters the DFU mode and a USB disk appears on the computer.
+
+\item Copy \file{firmware/system\_ds203.hex} to that disk. The disk disconnects and connects
+again; a \file{.RDY} file on the disk means success, \file{.ERR} a failure.
+
+\item Switch the device off.
+
+\end{enumerate}
+
+On Linux and macOS, if the copying does not finish, use \file{tools/dfuload} of the source repository.
+
+\section{FPGA 2.67 (recommended)}\label{sec:2.3}
+
+The FPGA 2.67 is needed for the hardware counters (the \ui{FreqHW} measurement, the pulse
+counter, the encoder) and for the fixed trigger at fast time bases. The oscilloscope also
+works with the factory FPGA 2.61, without these functions. The logic analyzer does not
+depend on it: it loads its own image.
+
+\begin{enumerate}
+
+\item Enter the DFU mode again (\key{F1} and power on).
+
+\item Copy \file{fpga/V267/CFG\_FPGA.ADR} (address 0x0802C000), wait until the disk comes back,
+then copy \file{fpga/V267/V267FPGA.BIN}.
+
+\item Switch off and on. The device information of SYS shows FPGA 2.67.
+
+\end{enumerate}
+
+\textbf{FPGA 2.68} (new, not yet tested on the device): 2.67 with peak detection (\ui{Buf:Peak}, section~\ref{sec:3.3.4}) and pulse triggers with 32-bit times, adapted from the Wildcat FPGA W1.1 of
+HW 2.81. It is flashed the same way from \file{fpga/V268/} (\file{V268FPGA.BIN}); SYS shows FPGA
+2.68. Without it \ui{Buf:Peak} shows \ui{Buf:Pk*} and works as \ui{Full}; to go back flash 2.67.
+
+Without DFU: copy \file{V267FPGA.BIN} to the disk, start \file{fpgaload.elf}, save the current image
+(backup), test the file with \ui{Load file into FPGA (test)}, then \ui{Write file to flash (boot image)}.
+To go back use the files of \file{fpga/V261\_original/}.
+
+\section{Applications}\label{sec:2.4}
+
+Switch the DS203 on normally and copy all files of the \file{disk/} directory to the root of its
+USB disk: \file{shell.elf}, \file{miniosc.elf}, \file{minical.elf}, \file{logic.elf}, \file{LAFPGA.BIN} and the others.
+\file{LAFPGA.BIN} must be on the disk next to \file{logic.elf}.
+
+After a power cycle the OS starts \file{shell.elf}, the list of applications: choose one with the
+keys and start it. The list shows the programs (\file{*.ELF} in the root of the disk) as tiles with
+icons (figure~\ref{fig:2.1}); the other files are hidden there. \key{Left} / \key{Right} and \key{Up} / \key{Down} select a
+program, \key{F1} (or \key{F4}) starts it, the program started last is selected. \key{F3} switches to the file
+manager with all files and folders and back; the choice is kept in \file{SHELL.CFG}. The names are
+in Ukrainian with \file{LANG.CFG} (\ui{UK}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s001.png}
+\caption{The application list: the programs as tiles, the selected one framed; at the bottom the keys and the number of the program.}\label{fig:2.1}
+\end{figure}
+
+An application is written to the flash when it is started (a few seconds the first time). The
+flash is programmed only if the application differs from what is already there, and every
+application has its own flash region, so switching between applications does not rewrite
+the flash.
+
+\textbf{Autostart of the last application}
+
+At power up the OS starts the application used last. Its name is kept in \file{LASTAPP.CFG}, which
+is written only when it changes. To get the application list instead, \textbf{press and hold} \textsf{\textbf{F2}}
+\textbf{(or} \textsf{\textbf{F3}} \textbf{) when the start screen appears} (the OS waits 1.5 s and shows \ui{F2: application}
+\ui{list}; a key held already before power up is taken by the factory SYS, which then stays on its
+screen and beeps). Leaving an application with \key{F2} also returns to the list.
+
+\textbf{Language of the interface}
+
+The oscilloscope and the logic analyzer can show their texts in Ukrainian (figures~\ref{fig:2.2}
+and \ref{fig:2.3}). The language is chosen in the oscilloscope, tab System, row \ui{Language}; it is kept
+in the file \file{LANG.CFG} in the root of the disk: its first word is the language code (\file{UK}). Without
+the file, or with \file{EN}, the texts are English (built in). The translations are plain UTF-8 text
+files on the disk, one per application: \file{LANG/UK/OSC.TXT} and \file{LANG/UK/LOGIC.TXT}. Each line
+reads \file{"English" = "translation"}; a string without a translation stays English, so a file can
+be edited and completed on the PC. The OS of this release is needed (it draws UTF-8 and
+Cyrillic).
+
+At the start an application turns its file into a table in its own flash area (oscilloscope 16 KB,
+analyzer 12 KB) and writes it again only when the file changed. An error is shown in the
+status line (\ui{no LANG/UK/LOGIC.TXT}, \ui{translation too long}). Units (Hz, V, s, S/s), protocol
+names and decoded frames are not translated. This manual names the menu items in
+English; the Ukrainian names are in the translation files.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s002.png}
+\caption{The oscilloscope in Ukrainian: the list of the analog input CH1.}\label{fig:2.2}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s003.png}
+\caption{The logic analyzer in Ukrainian: the setup page of the I2C decoder.}\label{fig:2.3}
+\end{figure}
+
+\section{Calibration (once)}\label{sec:2.5}
+
+The analog channels CH1 and CH2 of the oscilloscope and the thresholds of A and B of the
+logic analyzer use the calibration file \file{MINICAL.CFG}. Without the file, default values are used.
+
+\begin{enumerate}
+
+\item \textbf{Zero.} Start \file{miniosc.elf}, open the tab \ui{Tools}, item \ui{Zero cal} (section~\ref{sec:3.8.4}). Disconnect
+the probes or short them to ground, press \key{F4}, then \key{F4} again. The zero of every V/div
+range of CH1 and CH2 is measured.
+
+\item \textbf{Gain} (optional). Start \file{minical.elf} (section~\ref{sec:2.6}). Put a known DC voltage of 2 to 4
+divisions of the range on the input, set \ui{Ref} to its value, press \key{F1} in the gain column
+of the range, then \key{F4} to save.
+
+\end{enumerate}
+
+Both write \file{MINICAL.CFG} on the disk; the oscilloscope reads it at start.
+
+\section{MiniCal: manual calibration}\label{sec:2.6}
+
+\file{minical.elf} edits the table of zero and gain for every V/div range (50 mV to 10 V) of CH1
+and CH2. The screen has a table (\ui{Range}, \ui{CH1 zero}, \ui{gain}, \ui{CH2 zero}, \ui{gain}), the rows \ui{Position},
+\ui{Ref} (the known voltage for the gain) and \ui{File} (\ui{Save}, \ui{Reload}, \ui{Defaults}), and two lines of a
+live measurement (mean of 60 ms, whole periods of 50 and 60 Hz).
+
+{\tablefont
+\begin{tabular}{@{}p{58.0pt}p{388.8pt}@{}}
+\toprule
+Key & Action \\
+\midrule
+\key{Up} / \key{Down} & row (a range row also selects the range of the live measurement) \\
+\key{F3} & next column: CH1 zero, CH1 gain, CH2 zero, CH2 gain; on \ui{File}: next action \\
+\key{Left} / \key{Right} & change the value (held: the step grows) \\
+\key{F1} & zero column: automatic zero; gain column: automatic gain; \ui{File}: do the action \\
+\key{F4} & save \\
+\key{F2} & exit (twice if not saved) \\
+\bottomrule
+\end{tabular}}
+
+Steps: zero 1/16 of an ADC step, gain 1/2048 (0.05 \%), position 1, \ui{Ref} 1 mV. Zero procedure
+per channel and range: input to ground, select the range row and the zero column, \key{F1}
+(three positions are measured), check that \ui{Vavg} is about 0. Gain procedure after the zero:
+apply a known DC voltage (for 1 V/div: 2 to 4 V), set \ui{Ref}, select the gain column, \key{F1}, check
+\ui{Vavg} = \ui{Ref}. Calibrate with the voltage on the input (probe ×1): the probe setting of the
+oscilloscope is not used here.
+
+\chapter{Oscilloscope (\file{miniosc})}\label{sec:3}
+
+\section{Screen layout}\label{sec:3.1}
+
+The left part of the screen is the graph (10 divisions of 30 samples, 8 divisions vertically). At
+the right is the menu of the current tab. Along the top is the tab bar with two groups: \ui{Oscilloscope} (tabs \ui{Input}, \ui{Cursor}, \ui{Disp}, \ui{Decode}, \ui{Meas}, \ui{Tools}, \ui{Math}, \ui{Mask}, \ui{System}) and \ui{Generator}
+(tabs \ui{Wave}, \ui{Mod}, \ui{Edit}, \ui{PID}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s004.png}
+\caption{The oscilloscope screen, tab \ui{Input}: the tab bar at the top, the graph with CH1 (yellow), CH2 (cyan), CH3 and CH4 (digital), the channel markers on the left, the trigger state label (here \ui{TRIG}) at the top right of the graph and the items of the tab at the right.}\label{fig:3.1}
+\end{figure}
+
+In figure~\ref{fig:3.1}: the small numbered markers at the left edge show the 0 V level of CH1 and
+CH2. The shaded area is the part between the cursors. The narrow bar under the graph
+shows the window position in the sample buffer. In the modes \ui{Norm} and \ui{Single} the label
+\ui{TRIG} (green) or \ui{WAIT} (yellow) is shown at the top right of the graph.
+
+\section{Keys and navigation}\label{sec:3.2}
+
+{\tablefont
+\begin{tabular}{@{}p{58.0pt}p{388.8pt}@{}}
+\toprule
+Key & Action \\
+\midrule
+\key{F1} & run / stop of the acquisition (in \ui{Single}, run waits for the next trigger) \\
+\key{F2} & back from an item to the tab bar; on the \ui{Input} menu: the full screen (section~\ref{sec:3.3.5}); \textbf{held for 1 s: exit} to the application list, from any window (a short \key{F2} on the tab bar does nothing) \\
+\key{F3} & automatic setup (section~\ref{sec:3.3.8}); on the \ui{Trig} item: change the trigger source \\
+\key{F4} & Enter: open the list of the item, confirm, start an action \\
+\key{Up} / \key{Down} & item of the tab \\
+\key{Left} / \key{Right} & change the value of the item; on the tab bar: choose the tab \\
+\bottomrule
+\end{tabular}}
+
+To change a tab press \key{F2} (the focus goes to the tab bar; from the \ui{Input} menu press \key{Up} on
+its first item), choose the tab with \key{Left} / \key{Right} and enter it with \key{Down} or \key{F4}. The tabs of
+the two groups follow each other, so \key{Right} passes from \ui{System} to \ui{Wave}. The settings are
+saved to \file{MINIOSC.CFG} (format 9; formats 6–8 are still read, the math of format 8 starts off,
+older files are ignored once) and restored at the next start.
+
+\section{Tab Input}\label{sec:3.3}
+
+The tab has the items \ui{CH1}, \ui{CH2}, \ui{CH3}, \ui{CH4}, \ui{Timebase}, \ui{Window}, \ui{Buf} and \ui{Trig}. For most of
+them \key{Left} / \key{Right} changes the main value directly and \key{F4} opens a list with all parameters.
+
+\subsection{Analog channels CH1 and CH2}\label{sec:3.3.1}
+
+\key{Left} / \key{Right} on the item changes V/div, \key{F4} opens the list \ui{Analog input} (figure~\ref{fig:3.2}):
+
+{\tablefont
+\begin{tabular}{@{}p{152.0pt}p{294.8pt}@{}}
+\toprule
+Item & Values \\
+\midrule
+\ui{Enabled} & \ui{No}, \ui{Yes} \\
+\ui{Coupling} & \ui{AC}, \ui{DC}, \ui{GND} \\
+\ui{Resolution} & 50 mV, 100 mV, 200 mV, 500 mV, 1 V, 2 V, 5 V, 10 V per division (multiplied by the probe factor) \\
+\ui{Probe} & \ui{1 x}, \ui{10 x}, \ui{100 x}, \ui{1000 x} \\
+\ui{V. Position} & vertical position of the 0 V level \\
+\ui{Beam} & trace width \ui{1 px}, \ui{2 px}, \ui{3 px} (like the focus of an analog oscilloscope) \\
+\ui{Colour} with \ui{- Red}, \ui{- Green}, \ui{- Blue} & colour of the trace \\
+\bottomrule
+\end{tabular}}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s005.png}
+\caption{List of the analog channel CH1 (\key{F4} on the item).}\label{fig:3.2}
+\end{figure}
+
+With the probe ×10 the V/div names become 500 mV …100 V, with ×100 5 V …1000 V, with
+×1000 50 V …10000 V. The voltages shown by the cursors, measurements, math and in the
+CSV file are relative to the calibrated zero (section~\ref{sec:3.8.4}).
+
+\subsection{Digital channels CH3 and CH4}\label{sec:3.3.2}
+
+\key{Left} / \key{Right} moves the trace (position −100 . . . 100), \key{F4} opens the list \ui{Digital input} with
+\ui{Enabled}, \ui{Polarity} (\ui{Positive}, \ui{Negative}), \ui{V. Position} and the colour (figure~\ref{fig:3.3}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s006.png}
+\caption{List of the digital channel CH3.}\label{fig:3.3}
+\end{figure}
+
+\subsection{Timebase, Window and Buf}\label{sec:3.3.3}
+
+\textbf{System} (tab after \ui{Mask}, figure~\ref{fig:3.4}; the logic analyzer uses the same settings): \ui{Language}
+EN or a directory of \file{LANG/} (the texts change at once, section~\ref{sec:2.4}); \ui{Bright SYS} (the level
+set at power up) or 10–100 \% of the backlight; \ui{Volume Off} or 10–100 \% of the beeper (a
+test beep); \ui{Sleep Off}, 1, 2, 5, 10, 30 minutes (default 5): when no key was pressed and no
+signal was seen for that time, the backlight is switched off; any key switches it on again
+and does nothing else. A signal is CH1 / CH2 varying by more than half a division or CH3
+/ CH4 changing; the logic analyzer counts a capture with changes. The acquisition and
+the generator keep running. Bright, Volume and Sleep are kept in \file{SYSTEM.CFG}. \ui{Stack} (read
+only) is the stack of the program never used since the start, in bytes: a value near 0 means
+the stack almost reached the variables (please report it with a crash).
+
+The \textbf{battery icon} left of the first item of the toolbar shows the charge (4 segments from
+3.4 V to 4.1 V; green, yellow with 2 segments, red with 1 or none), the voltage is read every
+5 s.
+
+\ui{Timebase}: \key{Left} / \key{Right} steps through the 21 values 417 ns, 833 ns, 1.25, 2.08, 5, 10, 20, 50,
+100, 200, 500 µs, 1, 2, 5, 10, 20, 50, 100, 200, 500 ms, 1 s per division; \key{F4} opens the list of
+all values (figure~\ref{fig:3.5}). There are always 30 samples per division, so the sampling rate (the
+four fastest values are the real time per division at 72, 36, 24 and 14.4 MS/s) runs from
+72 MS/s down to 30 S/s; the information line of the \ui{Decode} tab shows it as \ui{fs}.
+
+At 50 ms/div and slower, the mode \ui{Scan} (see below) works as a roll display: the samples
+are shown as they come.
+
+\ui{Window}: \key{Left} / \key{Right} moves the visible window in the sample buffer by 32 samples per step.
+The window can move only within the valid samples of one acquisition.
+
+\ui{Buf}: \key{Left}, \key{Right} or \key{F4} toggles the buffer length. \ui{Buf:Full} is the whole 4096-sample buffer
+(several screens, the window moves in it); \ui{Buf:Scr} stores only one screen, so frames come
+much faster at slow time bases. The label \ui{Buf:Scr*} means that one screen is used although
+\ui{Full} is set: persistence and the phosphor mode need the memory of the buffer for their
+history and force it. The third value \ui{Buf:Peak} is the peak detection (section~\ref{sec:3.3.4}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s007.png}
+\caption{The tab System: language, brightness, volume, sleep.}\label{fig:3.4}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s008.png}
+\caption{Time base list (\key{F4} on \ui{Timebase}).}\label{fig:3.5}
+\end{figure}
+
+\subsection{Peak detection (Buf:Peak)}\label{sec:3.3.4}
+
+At slow time bases a sample is taken only every few microseconds or milliseconds, and
+anything shorter between two samples is lost: spikes, glitches, the real width of the noise.
+With \ui{Buf:Peak} (FPGA 2.68, 5 µs/div and slower) the ADC runs at 36 MHz (100 ms/div 18 MHz,
+200 ms 9 MHz, 500 ms 3.6 MHz, 1 s 1.8 MHz) and the FPGA keeps the minimum and the
+maximum of all fast samples of every sample period. CH1 and CH2 are drawn as the band
+between them (figures~\ref{fig:3.6} and \ref{fig:3.7}: 2 µs spikes on a 500 Hz square at 1 ms/div, noise on the
+sine of CH2).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s009.png}
+\caption{\ui{Buf:Full} at 1 ms/div: the spikes fall between the samples.}\label{fig:3.6}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s010.png}
+\caption{\ui{Buf:Peak}: every spike and the width of the noise are seen.}\label{fig:3.7}
+\end{figure}
+
+\begin{itemize}
+
+\item One capture has 2048 samples (each a pair of FIFO words); CH3 and CH4 are not
+captured in this mode.
+
+\item Vmax, Vmin and Vpp are measured from the ends of the bands; the other measurements, the cursors, FFT and CSV use the middle of the band.
+
+\item The pulse triggers count the fast samples, the time is converted by the program (32
+bits in the FPGA).
+
+\item \ui{Buf:Pk*}: peak detection is selected but not possible (time base faster than 5 µs/div,
+roll display of \ui{Scan}, FPGA older than 2.68); the buffer works as \ui{Full}.
+
+\end{itemize}
+
+\subsection{Full screen}\label{sec:3.3.5}
+
+\key{F2} on an item of the \ui{Input} menu hides the tab bar, the menu and the references and draws
+the graph on the whole screen of 320 × 240 pixels (figures~\ref{fig:3.8}–\ref{fig:3.10}). T-Y is not stretched:
+one column per sample, 8 divisions of 30 rows. The active channel with its V/div and the
+time per division are in the top left corner, the 0 V and trigger markers in the first columns.
+FFT uses the whole width (32 columns per division) and X-Y a square of 240 × 240.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s011.png}
+\caption{Full screen, T-Y.}\label{fig:3.8}
+\end{figure}
+
+{\tablefont
+\begin{tabular}{@{}p{58.0pt}p{388.8pt}@{}}
+\toprule
+Key & Action in the full screen \\
+\midrule
+\key{F1} & run / stop \\
+\key{F2} & back to the menu (the same item); held for 1 s: exit \\
+\key{F3} & automatic setup \\
+\key{F4} & the other channel (FFT: the spectrum of the other channel) \\
+\key{Left} / \key{Right} & time per division \\
+\key{Up} / \key{Down} & V/div of the active channel \\
+\bottomrule
+\end{tabular}}
+
+A new time base, V/div or position while the acquisition runs clears the graph: samples
+taken with the old settings are not mixed with the new ones (when stopped, the stored
+samples are converted to the new settings instead). In \ui{Auto} without a trigger at 500 µs/div
+and slower the graph is drawn from the left as the samples come; the rest of the screen
+keeps the previous sweep only if it was taken with the same settings.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s012.png}
+\caption{Full screen, FFT of CH1.}\label{fig:3.9}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s013.png}
+\caption{Full screen, X-Y.}\label{fig:3.10}
+\end{figure}
+
+\subsection{Time base, V/div and position while stopped}\label{sec:3.3.6}
+
+When the acquisition is stopped (\key{F1}, or after \ui{Single}), a new \ui{Timebase} shows the stored
+samples at that time base: a horizontal zoom around the trigger position. A faster time
+base stretches the samples (CH1 and CH2 are interpolated between two samples, CH3 /
+CH4 keep their level), a slower one compresses them; the part of the screen outside the
+stored samples stays empty (figures~\ref{fig:3.11} and \ref{fig:3.12}). The cursors, the measurements, the
+FFT, the CSV file and the decoded frames follow the new time base; the decoders keep the
+sample rate at which the samples were taken. Going back to the time base of the capture
+shows the samples unchanged, and the next capture (\key{F1}) uses the new time base.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s014.png}\hfill\shot[0.480]{figs/en/s015.png}
+\caption{Stopped at 500 µs/div (left), then 200 µs/div: the same samples stretched.}\label{fig:3.11}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s016.png}\hfill\shot[0.480]{figs/en/s017.png}
+\caption{Left: the same capture at 1 ms/div (compressed; before the first stored sample the screen is empty). Right: a decoded UART capture at 1 ms/div shown at 200 µs/div, the frames follow.}\label{fig:3.12}
+\end{figure}
+
+\textbf{V/div and position.} In the same way a new V/div or position of CH1 or CH2 while stopped
+shows the stored samples at the new setting: the stored ADC values are converted with
+the calibration of the old and the new setting, so the trace grows, shrinks and moves as it
+would with a new capture (figure~\ref{fig:3.13}). Values outside the range of the capture stay at its
+limits (a clipped trace does not come back by a larger V/div). Measurements, cursors and
+the CSV file give the voltages of the trace as shown.
+
+\subsection{Trigger}\label{sec:3.3.7}
+
+On the item \ui{Trig}, \key{Left} / \key{Right} moves the trigger level in ADC steps (0 . . . 255, 32 steps per
+division) and \key{F3} switches the source CH1 →CH2 →CH3 →CH4 →CH1. \key{F4} opens the
+list \ui{Trigger} (figure~\ref{fig:3.14}):
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s018.png}\hfill\shot[0.480]{figs/en/s019.png}
+\caption{The capture of figure~\ref{fig:3.11} (CH1 1 V/div) shown at 2 V/div (left) and 500 mV/div (right) while stopped.}\label{fig:3.13}
+\end{figure}
+
+{\tablefont
+\begin{tabular}{@{}p{65.0pt}p{381.8pt}@{}}
+\toprule
+Item & Values \\
+\midrule
+\ui{Mode} & \ui{Auto}, \ui{Norm}, \ui{Single}, \ui{Scan}, \ui{None} \\
+\ui{Type} & \ui{Falling}, \ui{Rising} (edges); \ui{<Vt}, \ui{>Vt} (level low / high); \ui{<TL}, \ui{>TL} (low pulse shorter / longer than \ui{Pulse dT}); \ui{<TH}, \ui{>TH} (the same for high pulses) \\
+\ui{Source} & \ui{CH1}, \ui{CH2}, \ui{CH3}, \ui{CH4}, \ui{Math} \\
+\ui{Threshold} & trigger level, 0 …255 \\
+\ui{Pulse dT} & pulse width limit for the types \ui{<T..} and \ui{>T..}, 0 …4096 \\
+\ui{HoldOff ms} & software hold-off after a trigger, 0 …4096 ms \\
+\ui{Level 50\% Set} & puts the level in the middle of the signal \\
+\bottomrule
+\end{tabular}}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s020.png}
+\caption{The trigger list (\key{F4} on \ui{Trig}).}\label{fig:3.14}
+\end{figure}
+
+\ui{Auto} triggers, but falls back to an untriggered display when no trigger comes (after 0.5 to
+3 s, depending on the time base), so the screen keeps updating; \ui{Norm} waits for a trigger;
+\ui{Single} captures once and then stops (\key{F1} arms the next capture); \ui{Scan} runs without a trigger
+(at 50 ms/div and slower as a roll display); with \ui{None} no trigger condition is set and every
+full buffer is shown (free running). The trigger point is at a fixed position of the buffer
+(about 150 samples from its start), so some history before it is always visible.
+
+\subsection{Automatic setup}\label{sec:3.3.8}
+
+\key{F3} (anywhere except on the \ui{Trig} item) sets V/div and position of CH1 / CH2 (the signal
+takes 4 to 6 divisions in the middle of the screen), the time base for 2.5 to 6 periods and a
+rising edge trigger in the middle of the larger signal (\ui{Auto}). While it works the text \ui{AUTO...}
+is shown; without a signal it ends with \ui{AUTO: no signal}. It measures with the whole buffer
+of single samples whatever \ui{Buf} is set to (the setting stays); signals down to about 2 Hz are
+found, below 20 Hz it takes a few seconds (2.7 s at 20 ms/div).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s021.png}\hfill\shot[0.480]{figs/en/s022.png}
+\caption{Automatic setup: a 1 kHz signal at 10 V/div and 5 ms/div (left) and after \key{F3} (right).}\label{fig:3.15}
+\end{figure}
+
+\section{Tab Cursor}\label{sec:3.4}
+
+The items \ui{X1}, \ui{Y1}, \ui{X2}, \ui{Y2}, \ui{dY} and \ui{dX}. \key{Left} / \key{Right} moves a cursor one sample (X) or one ADC
+step (Y); \key{F4} opens the list of the cursor with \ui{Mode} (\ui{Off}, \ui{On}, \ui{Auto}), \ui{Display} (\ui{Raw}, \ui{Units}), \ui{Raw}
+\ui{value} and \ui{Real value} (figure~\ref{fig:3.17}). \ui{dX} is the time between X1 and X2 in the units of the
+time base (ns, µs, ms, s) together with the frequency 1/dX; \ui{dY} is the voltage difference. In
+the mode \ui{Auto} the cursors Y1 / Y2 follow the signal at X1 / X2. When the FFT is on, X1 and
+X2 become frequency lines (section~\ref{sec:3.8.1}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s023.png}
+\caption{Tab \ui{Cursor}: positions and differences in the menu, the cursor lines and the shaded area on the graph.}\label{fig:3.16}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s024.png}
+\caption{The list of the cursor X2 (\key{F4}).}\label{fig:3.17}
+\end{figure}
+
+\section{Tab Disp}\label{sec:3.5}
+
+{\tablefont
+\begin{tabular}{@{}p{38.0pt}p{408.8pt}@{}}
+\toprule
+Item & Values \\
+\midrule
+\ui{Mode} & \ui{T-Y} (time), \ui{X-Y} (Lissajous), \ui{Y-X} \\
+\ui{Display} & \ui{Dots}, \ui{Lines}, \ui{Fill} (the area between the trace and its 0 V level) \\
+\ui{Average} & \ui{Off}, \ui{CH1}, \ui{CH2} \\
+\ui{Persist} & \ui{No}, \ui{Yes}, \ui{Phosph} (phosphor: the last 16 frames are kept; the more often a trace passes a pixel and the newer it is, the brighter it is drawn) \\
+\ui{Grid} & \ui{None}, \ui{Dots}, \ui{Lines} \\
+\ui{Axis} & \ui{None}, \ui{Single}, \ui{Double} \\
+\bottomrule
+\end{tabular}}
+
+Changing \ui{Average} or \ui{Persist} clears the history. Persistence and phosphor use one screen
+of samples (\ui{Buf:Scr*}).
+
+\section{Tab Decode}\label{sec:3.6}
+
+The oscilloscope decodes the sample buffer by software (the samples of CH1 to CH4; an
+analog channel is converted to a logic level with an automatic threshold). The items of the
+tab are \ui{Protocol}, \ui{Setup}, \ui{Browse}, \ui{List} and \ui{Format}; the lines below them show information
+about the last decoding (for example the detected baud rate and \ui{fs}, the sampling rate).
+With \ui{Protocol Off} (figure~\ref{fig:3.19}) the tab only shows the signals.
+
+\begin{itemize}
+
+\item \ui{Protocol}: \key{Left} / \key{Right} chooses \ui{Off}, \ui{UART}, \ui{LIN}, \ui{I2C}, \ui{SPI}, \ui{1-Wire}, \ui{CAN}, \ui{WS2812}, \ui{NEC IR},
+\ui{PS/2}, \ui{Pulse}, \ui{Counter}, \ui{Encoder}. \key{F4} on it (or the item \ui{Setup}) opens the setup list.
+
+\item \ui{Setup}: the list of the signals and parameters of the protocol (figure~\ref{fig:3.21}, table~\ref{tab:3.1}).
+Every signal (role) is assigned to \ui{CH1} …\ui{CH4}; optional signals can be \ui{Off}. The last item
+\ui{Band} puts the frames above (\ui{Top}) or below (\ui{Bottom}) the waveform.
+
+\item \ui{Browse}: shows the number of the selected item and the count (\ui{3/13}); \key{Left} / \key{Right}
+selects an item and moves the view to it (figure~\ref{fig:3.22}).
+
+\item \ui{List}: \key{F4} opens the list of all decoded items with time, role and the full text (figure~\ref{fig:3.23});
+\key{F2} closes it. The acquisition is paused while the list is shown. For the protocols
+\ui{Counter} and \ui{Encoder} (with the hardware counter) the item becomes \ui{Reset} and resets
+the counter.
+
+\item \ui{Format}: \ui{Hex}, \ui{Dec}, \ui{ASCII}.
+
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s025.png}\hfill\shot[0.480]{figs/en/s026.png}\\[4pt]
+\shot[0.480]{figs/en/s027.png}\hfill\shot[0.480]{figs/en/s028.png}
+\caption{Display modes: \ui{Fill} (top left), \ui{Dots} (top right), \ui{X-Y} of two sine waves with persistence (bottom left), \ui{Phosph} (bottom right).}\label{fig:3.18}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s029.png}
+\caption{Tab \ui{Decode}, protocol \ui{Off}.}\label{fig:3.19}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s030.png}
+\caption{UART at 9600 baud decoded in the band above the waveform (CH3, \ui{Format} Hex).}\label{fig:3.20}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s031.png}
+\caption{The setup list of the UART protocol.}\label{fig:3.21}
+\end{figure}
+
+\subsection{Protocols}\label{sec:3.6.1}
+
+The decoded items are drawn as boxes with text: the text is shortened or hidden when it
+does not fit (zoom in with a slower time base). At least a few samples per bit are needed.
+With \ui{Baud} / \ui{Bitrate Auto} the rate is detected from the shortest pulses; the status shows it
+(for example \ui{9600Bd}, \ui{125000 b/s}).
+
+\textbf{UART} (figure~\ref{fig:3.20}) shows the bytes in the chosen format; with \ui{TX} on, the second line
+shows the other direction. \textbf{LIN} (figure~\ref{fig:3.24}) shows break, sync, protected ID with the
+parity check, data and checksum. \textbf{I2C} (figure~\ref{fig:3.25}) shows start, 7-bit address with R/W,
+data bytes, ACK / NACK and stop. \textbf{SPI} (figure~\ref{fig:3.26}) shows MOSI and MISO words (the
+lane roles are written next to the items). \textbf{1-Wire} (figure~\ref{fig:3.27}) shows reset with presence,
+the bytes, ROM and function commands by name. \textbf{CAN} (figure~\ref{fig:3.29}) shows ID, DLC, data,
+CRC and ACK. \textbf{WS2812} (figure~\ref{fig:3.30}) shows the colour of every LED. \textbf{NEC IR} (figure~\ref{fig:3.31})
+shows leader, address, command and repeat. \textbf{PS/2} (figure~\ref{fig:3.32}) shows the data bytes
+(scan codes). \textbf{Pulse} (figure~\ref{fig:3.33}) shows the width of each pulse and the mean frequency
+and duty cycle. \textbf{Counter} (figure~\ref{fig:3.34}) numbers the edges and shows their count. \textbf{Encoder}
+(figure~\ref{fig:3.35}) shows runs of steps, Z marks, the steps per revolution and the speed.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s032.png}
+\caption{\ui{Browse} 3/13: the third item is marked and centered.}\label{fig:3.22}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s033.png}
+\caption{The list of decoded UART items (\key{F4} on \ui{List}).}\label{fig:3.23}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Signals (default channel) and parameters of the oscilloscope decoders.}\label{tab:3.1}
+{\tablefont
+\begin{tabular}{@{}p{39.0pt}p{96.0pt}p{299.8pt}@{}}
+\toprule
+Protocol & Signals & Parameters (values) \\
+\midrule
+UART & \ui{RX} (CH3), \ui{TX} (\ui{Off} by default) & \ui{Baud}: \ui{Auto}, 300, 1200, 2400, 4800, 9600, 14400, 19200, 38400, 57600, 76800, 115200, 230400, 250000, 460800, 500000, 921600, 1M, 2M; \ui{Data bits} 5 …9; \ui{Parity None} / \ui{Even} / \ui{Odd}; \ui{Stop} \ui{bits} 1 / 2; \ui{Polarity Normal} / \ui{Inverted} \\
+LIN & \ui{Bus} (CH3) & \ui{Baud} (as UART); \ui{Polarity} \\
+I2C & \ui{SCL} (CH3), \ui{SDA} (CH4) & — \\
+SPI & \ui{CLK} (CH3), \ui{MOSI} (CH4), \ui{MISO}, \ui{CS} (both \ui{Off}) & \ui{Mode} 0 …3; \ui{Bits} 4, 8, 9, 10, 12, 16, 24, 32; \ui{Order MSB first} / \ui{LSB} \ui{first} \\
+1-Wire & \ui{DQ} (CH3) & — \\
+CAN & \ui{RX} (CH3) & \ui{Bitrate}: \ui{Auto}, 10k, 20k, 33.3k, 50k, 83.3k, 100k, 125k, 250k, 500k, 800k, 1M; \ui{Polarity} \\
+WS2812 & \ui{DIN} (CH3) & \ui{Order GRB} / \ui{RGB} \\
+NEC IR & \ui{IR} (CH3) & \ui{Polarity} (default \ui{Inverted}: IR receivers have an active low output) \\
+PS/2 & \ui{CLK} (CH3), \ui{DATA} (CH4) & — \\
+Pulse & \ui{Input} (CH3) & \ui{Measure High} / \ui{Low} pulses \\
+Counter & \ui{Input} (CH3) & \ui{Edges Rising} / \ui{Falling} / \ui{Both}; \ui{Source Input} / \ui{Wave Out} / \ui{FPGA C/D} (only where the counter hardware exists) \\
+Encoder & \ui{A} (CH3), \ui{B} (CH4), \ui{Z} (CH1, optional) & \ui{Count x4} / \ui{x2} / \ui{x1}; \ui{Direction Normal} / \ui{Reverse}; \ui{Z active High} / \ui{Low}; \ui{Z mode Index} / \ui{Gate} / \ui{Gate cont.} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Encoder: revolutions and the shape of A, B.} For the encoder the item \ui{Format} is not
+shown, the info under \ui{List} has six lines: total steps, the position in the revolution (\ui{R}), the
+steps per revolution (\ui{P}), the speed, the duty of A and B in percent and the phase of B against
+A in degrees. The index Z of an encoder with 1000 and more lines is short; at a time base
+where A and B are well seen it falls between two samples now and then. The steps per
+revolution are therefore found from the positions of the Z that were seen: a distance of 2,
+3 … revolutions counts the Z that were missed (\ui{P4000*}: the value is right, some Z were
+not seen), a distance shorter than 8 steps is the shaft standing or rocking at the index,
+other distances (noise on Z) are ignored. \ui{P…?}: only one revolution seen so far, the value is
+confirmed by the next one of the same length. Only positions are used, so uneven rotation,
+pauses and changes of direction do not matter; the position in the revolution stays right
+after a missed Z. The duty and the phase are the medians over the periods of A in the buffer
+(a pause or a faster part spoils only some periods); they need at least 8 samples per period
+(\ui{duty ?} otherwise). A good encoder has about 50 \% and ±90 degrees (+90: forward).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s034.png}
+\caption{LIN frame: break, sync, ID, three data bytes and checksum.}\label{fig:3.24}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s035.png}
+\caption{I2C: a write of 0x77 to register 0x20 of the device 0x50, then a read.}\label{fig:3.25}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s036.png}
+\caption{SPI mode 0 with four signals (CLK, MOSI on CH4, MISO on CH1, CS on CH2).}\label{fig:3.26}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s037.png}
+\caption{1-Wire: reset and presence, then the bytes 0xCC, 0x44 and 0x01.}\label{fig:3.27}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s038.png}
+\caption{\ui{Browse} 4/5 on the 1-Wire frame: the function command is named in the list.}\label{fig:3.28}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s039.png}
+\caption{CAN at 125 kbit/s, two frames. The status shows the detected bit rate.}\label{fig:3.29}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s040.png}
+\caption{WS2812: four LEDs; the frame is drawn in the colour of the LED.}\label{fig:3.30}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s041.png}
+\caption{NEC IR: leader, address, command and a repeat code.}\label{fig:3.31}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s042.png}
+\caption{PS/2: scan codes 0x1C, 0xF0, 0x1C (key release).}\label{fig:3.32}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s043.png}
+\caption{Pulse: a PWM signal of 1 kHz with 25 \% duty cycle.}\label{fig:3.33}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s044.png}
+\caption{Counter: the rising edges of the buffer are numbered; the information lines show the count.}\label{fig:3.34}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s045.png}
+\caption{Encoder: 40-step runs, Z marks (\ui{Z 2}), steps per revolution (\ui{P40?}: one revolution seen), the speed, the duty of A and B and the phase of B against A.}\label{fig:3.35}
+\end{figure}
+
+\textbf{Encoder: windows between start and stop pulses.} With \ui{Z mode Gate} (FPGA 2.69) the
+input Z is not an index but a gate: a short pulse on Z starts a window, the next pulse stops
+it; with \ui{Gate cont.} every pulse stops a window and starts the next one. The FPGA counts
+the steps of A and B in the window with their sign, so a shaft turned back and forth in the
+window gives its net movement (the steps per revolution of an encoder turned by hand:
+start and stop pulses one revolution apart). The info shows the total steps, \ui{W} the steps of
+the last window, \ui{t} its time, \ui{N} the number of windows (\ui{*}: some were lost, two pulses came
+within 20 ms), \ui{o} the steps of the open window and \ui{AB!} the errors of the last window (steps
+faster than the sampling: a faster time base is needed). \ui{List} opens the last 32 windows:
+number, steps (in the unit of \ui{Count}), time and errors, and the open window; \key{Left} clears the
+list and the total, \key{Right} writes the file \file{GATEnnn.CSV}. The steps are counted at the sample
+rate of the time base (for an encoder turned by hand 0.1 ms/div and faster is enough); the
+time of a window is right when the time base was not changed in it.
+
+The counting protocols can also use the hardware: \ui{Counter} with the source \ui{Wave Out} or
+\ui{FPGA C/D} counts continuously, not only the buffer, and \ui{Encoder} uses the quadrature decoder
+of the FPGA when it is present. These hardware modes need the FPGA 2.66 or newer and
+are not shown in the figures of this manual.
+
+\section{Tab Meas}\label{sec:3.7}
+
+Four automatic measurements \ui{M1}…\ui{M4} and the statistics are shown in one panel (figure~\ref{fig:3.36}). The values are computed from the whole valid part of the sample buffer. \key{Up}
+/ \key{Down} selects a measurement or \ui{Stat}; \key{Left} / \key{Right} changes the type; \key{F4} changes the
+source (CH1 …CH4). On \ui{Stat}: \key{Left} / \key{Right} switches the statistics on or off, \key{F4} resets them.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s046.png}
+\caption{Tab \ui{Meas}: four measurements, each with its source (CH1 / CH2) and type, and the line \ui{Stat: Off}.}\label{fig:3.36}
+\end{figure}
+
+On the digital channels CH3 / CH4 only the timing types (\ui{Freq}, \ui{Period}, \ui{Duty}, \ui{Wid+}, \ui{Wid-},
+\ui{FreqHW}) are available; a source that does not allow the current type changes the type to
+\ui{Freq}. A value that cannot be measured is shown as \ui{–}. Values are formatted with SI prefixes
+(for example \ui{1.00kHz}, \ui{2.28V}, \ui{54.0deg}).
+
+\begin{table}[htbp]
+\centering
+\caption{Measurement types.}\label{tab:3.2}
+{\tablefont
+\begin{tabular}{@{}p{137.0pt}p{74.0pt}p{223.8pt}@{}}
+\toprule
+Type & Source & Meaning \\
+\midrule
+\ui{Vpp}, \ui{Vmax}, \ui{Vmin}, \ui{Vavg}, \ui{Vrms} & CH1, CH2 & peak-to-peak, maximum, minimum, mean and RMS voltage \\
+\ui{Freq}, \ui{Period} & CH1 …CH4 & frequency and period \\
+\ui{Duty} & CH1 …CH4 & duty cycle in \% \\
+\ui{Wid+}, \ui{Wid-} & CH1 …CH4 & width of a high / low pulse \\
+\ui{Rise}, \ui{Fall} & CH1, CH2 & rise / fall time, 10 to 90 \% \\
+\ui{Delay}, \ui{Phase} & CH1 →CH2 (or CH2 →CH1) & time shift and phase angle between the channels; both channels must be enabled \\
+\ui{FreqHW} & CH1 …CH4 & frequency from the FPGA edge counters (FPGA 2.66 and newer): CH3 / CH4 exact up to 6 MHz, CH1 / CH2 up to half the sampling rate; whole periods between two edges in at least 1 s (below 4 Hz 3 s, no edge for 5 s: 0 Hz) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s047.png}
+\caption{\key{F4} changes the source of the selected measurement; \ui{M1 n=5} with the statistics on.}\label{fig:3.37}
+\end{figure}
+
+\subsection{Statistics}\label{sec:3.7.1}
+
+With \ui{Stat} on, the panel shows, for the selected measurement \ui{M}$_k$, the number of values \ui{n=}
+(at most 9999) and three rows \ui{<} minimum, \ui{>} maximum and ∼mean (figure~\ref{fig:3.38}). The
+statistics are reset when the type or source changes or with \key{F4} on \ui{Stat}.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s048.png}
+\caption{Statistics of the measurement M4 (phase): 12 values, minimum, maximum and mean.}\label{fig:3.38}
+\end{figure}
+
+\section{Tab Tools}\label{sec:3.8}
+
+One panel with seven tools; \key{Up} / \key{Down} selects the tool (figure~\ref{fig:3.39}). The math trace has
+its own tab \ui{Math} (section~\ref{sec:3.9}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s049.png}
+\caption{Tab \ui{Tools}: \ui{FFT}, the references \ui{R1} … \ui{R4}, \ui{Save CSV} / \ui{BMP}, \ui{Zero cal}.}\label{fig:3.39}
+\end{figure}
+
+\subsection{FFT}\label{sec:3.8.1}
+
+\ui{FFT} chooses \ui{Off}, \ui{CH1} or \ui{CH2}. The spectrum is calculated from 1024 samples from the start
+of the screen (512 or 256 if the buffer is shorter, 256 with \ui{Buf:Scr}) with a Hann window, bins
+up to fs/2, a 10 dB grid, 80 dB range and 0 dB at a full-scale sine. The top line shows the
+peak frequency and level (interpolated between the bins) and the width of a bin (\ui{bin}). The
+harmonics H2 …H9 of the peak are marked with numbers above their bars and listed at the
+right with their level relative to the fundamental (dBc), with the total harmonic distortion
+\ui{THD} below (figure~\ref{fig:3.40}). The noise floor of the THD is about 0.2 \% (quantization of the 8-bit
+ADC).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s050.png}
+\caption{FFT of CH1: peak 996 Hz, harmonics H2 …H9 and THD.}\label{fig:3.40}
+\end{figure}
+
+The cursors X1 / X2 of the tab \ui{Cursor} become frequency lines: the frequency and level of
+each and their difference (in Hz and dB) are shown on the graph and in the \ui{Cursor} tab
+(figure~\ref{fig:3.41}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s051.png}
+\caption{FFT with the cursors: 950 Hz at −16 dB and 1.95 kHz at −45 dB, difference 1.00 kHz / −29 dB.}\label{fig:3.41}
+\end{figure}
+
+\subsection{Reference traces}\label{sec:3.8.2}
+
+One reference per channel: \ui{R1} of CH1, \ui{R2} of CH2, \ui{R3} of CH3, \ui{R4} of CH4, each in a darker
+color of its channel (the mark left of its name). \key{F4} stores the whole buffer of the channel
+(up to 4096 samples) and shows it, \key{Left} / \key{Right} shows or hides it (\ui{Off}); \ui{*} after the name:
+stored. An analog reference keeps the samples with their scale in volts: it is shown at the
+V/div and position of its channel now (a change of V/div keeps it right) and scrolls with the
+buffer; at another time base it is scaled in time (the same time from the start of the buffer).
+A digital reference takes one bit per sample and is drawn as a logic trace at the position of
+its channel. The four take 9 KB of RAM; the samples stay until the channel is stored again
+or the program ends.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s052.png}
+\caption{References R1 (CH1) and R2 (CH2), darker, with the live traces.}\label{fig:3.42}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s053.png}
+\caption{Math \ui{A-B+C} with \ui{B} = \ui{R1}, \ui{C} = \ui{K} = 0: the live CH1 minus the reference shows the change of the signal.}\label{fig:3.43}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s054.png}
+\caption{All four references; the digital CH3 and CH4 changed after they were stored (their references darker).}\label{fig:3.44}
+\end{figure}
+
+\subsection{Saving CSV and BMP}\label{sec:3.8.3}
+
+\ui{Save}: \key{Left} / \key{Right} chooses CSV or BMP. \ui{Save CSV}: \key{F4} writes the samples to the first free file
+\file{WAV000.CSV}, \file{WAV001.CSV} …. The file starts with a comment line with the sampling rate and
+the trigger sample, then the header \file{sample,CH1\_V,CH2\_V,CH3,CH4}, and one line per sample.
+\ui{Save BMP}: \key{F4} writes the screen as a 16-bit BMP \file{SCR000.BMP}, \file{SCR001.BMP} …. The name of
+the file is shown in the item.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s055.png}
+\caption{After \ui{Save CSV}: the file name \file{WAV000.CSV} in the item.}\label{fig:3.45}
+\end{figure}
+
+\subsection{Zero calibration}\label{sec:3.8.4}
+
+\ui{Zero cal} sets the zero of CH1 and CH2 for every V/div range. Disconnect the probes (or
+short the inputs to ground), press \key{F4}: the item asks \ui{sure? F4}; press \key{F4} again. The ADC
+value of 0 V is measured for each range at three positions (DC coupling, mean of 60 ms).
+The result is stored in \file{MINICAL.CFG} and loaded at start; the gains in the file stay. Afterwards
+the channel markers on the left show the real 0 V level and the voltages are relative to it.
+The item shows \ui{running}, then \ui{done}, or an error (\ui{Err1}, \ui{Err2}: the channel that failed, \ui{Err file}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s056.png}
+\caption{After \ui{Save BMP}: \file{SCR000.BMP} saved (the item shows the name, the picture itself is the screen without the result text).}\label{fig:3.46}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.310]{figs/en/s057.png}\hfill\shot[0.310]{figs/en/s058.png}\hfill\shot[0.310]{figs/en/s059.png}
+\caption{\ui{Zero cal}: ready (\ui{F4}), the question \ui{sure? F4}, and the result \ui{done}.}\label{fig:3.47}
+\end{figure}
+
+\section{Tab Math}\label{sec:3.9}
+
+The math trace of three operands, as in the DS203 firmware of gabonator (figure~\ref{fig:3.48}). \key{Up}
+/ \key{Down} selects the row, \key{Left} / \key{Right} changes it.
+
+\begin{description}
+
+\item[\ui{Math}] the operator: \ui{Off}, \ui{A}, \ui{A+B+C}, \ui{A-B+C}, \ui{B-A+C}, \ui{A*B+C}, \ui{A*B*C}, \ui{A/B+C}, \ui{min+C}
+(min(A, B) + C), \ui{max+C}, \ui{A>B+C} and \ui{A<B+C} (1 V where the comparison holds, else
+0), \ui{F(A)+C} and \ui{F(A)/B+C} (F: the FIR filter below). Rows of the operands the operator
+does not use are gray.
+
+\item[\ui{A}, \ui{B}, \ui{C}] the operands: \ui{CH1}, \ui{CH2} (in volts with the probe), the references \ui{R1} … \ui{R4} (section~\ref{sec:3.8.2}; a digital one is 0 or 1) or the constant \ui{K}.
+
+\item[\ui{K}] the constant in volts (−99.99 … 99.99); \key{F4} changes the step of \key{Left} / \key{Right}: 0.01, 0.1 or
+1 V (shown in the label).
+
+\item[\ui{V/d}] the scale of the math trace (the V/div values of the channels; for a product the unit is
+V$^2$/div). The zero of the trace is the middle of the screen.
+
+\item[\ui{FIR F4}] \key{F4} (re)loads the filter file \file{FILTER.TXT} from the root of the disk and shows the number of coefficients (\ui{n=}N); when the file is missing a sample is written (\ui{sample}). The
+filter is also loaded at its first use.
+
+\end{description}
+
+Where an operand has no sample (a reference shorter than the buffer, a division by zero)
+no point is drawn. The math is calculated for every column in volts, so a change of V/div or
+of the probe of a channel keeps the result right.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s060.png}
+\caption{Math \ui{A+B+C} with \ui{C} = \ui{K} = 0: the magenta trace is the sum of CH1 and CH2.}\label{fig:3.48}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s061.png}
+\caption{Three operands: \ui{A*B*C} = CH1 · CH2 · 1 V (V$^3$, the product of two sines has the double frequency).}\label{fig:3.49}
+\end{figure}
+
+\subsection{FIR filter}\label{sec:3.9.1}
+
+\ui{F(A)} is the FIR filter $y_n=\sum_{i=0}^{N-1} c_i\,x_{n-i}$ of the operand \ui{A} (CH1, CH2 or a reference) with up
+to 255 coefficients from \file{FILTER.TXT}: lines starting with \file{\#} are comments, the first number
+is the count N (1 … 255), then N coefficients, one per line, from the newest sample back
+(−128 … 127, decimals allowed, e.g. \file{0.25}). The sum is not normalized: a low-pass filter of
+N coefficients 1/N (for example 8 lines \file{0.125}) keeps the level, the sample filter \file{1}, \file{-1} (the
+difference of two samples) shows the edges (figure~\ref{fig:3.51}). The samples before the start of
+the buffer repeat its first sample. The coefficients are stored with a resolution of 1/256.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s062.png}
+\caption{\ui{min+C}: min(CH1, CH2) + 1 V.}\label{fig:3.50}
+\end{figure}
+
+\begin{verbatim}
+# low-pass, moving average of 4 samples
+4
+0.25
+0.25
+0.25
+0.25
+\end{verbatim}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s063.png}
+\caption{\ui{F(A)+C} with the sample filter (1, −1) of a square wave: the edges.}\label{fig:3.51}
+\end{figure}
+
+\section{Tab Mask}\label{sec:3.10}
+
+The mask test (pass / fail) of gabonator’s firmware: an envelope of a channel and a test of
+every capture against it (figure~\ref{fig:3.52}). The envelope is kept for each column of the screen in
+the units of the graph (32 per division, the calibrated value of the channel), it is not stored
+in a file.
+
+\begin{description}
+
+\item[\ui{Src}] the channel tested, \ui{CH1} or \ui{CH2} (a change clears the envelope).
+
+\item[\ui{Reset}] \key{F4}: the envelope is the trace now (low = high) and the counters are cleared; before
+the first \ui{Reset} the item shows \ui{F4 !}.
+
+\item[\ui{Coll}] collect \ui{On}: every capture widens the envelope by its samples (min / max), without a
+test; \ui{Off} tests again. With a noisy or changing signal: \ui{Reset}, then \ui{Coll On} for a while,
+then \ui{Off}.
+
+\item[\ui{Exp}] expand: \key{Right} widens the envelope by one unit (1/32 division) up and down, \key{Left}
+narrows it.
+
+\item[\ui{Blur}] \key{Right}: each column takes the widest of itself and its neighbours (a time tolerance of
+one sample per press, needed at the steep edges), \key{Left}: the narrowest.
+
+\item[\ui{Action}] on a fail: \ui{None}, \ui{Beep}, \ui{Beep+Stop}, \ui{Stop} (the acquisition stops with the failed capture on the screen, \key{F1} continues).
+
+\item[\ui{Show}] the envelope drawn in orange.
+
+\item[\ui{Pass}, \ui{Fail}] the numbers of the captures inside / outside the envelope; \key{F4} clears them.
+
+\end{description}
+
+The test runs after every complete capture (also when the tab is not shown) on the columns
+of the screen; the envelope belongs to the width at its \ui{Reset} (not used in the full screen
+and in the roll mode). A capture fails when one sample is outside the envelope.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s064.png}
+\caption{The envelope of a 1 kHz sine after \ui{Reset}, \ui{Exp} ×6 and \ui{Blur} ×2.}\label{fig:3.52}
+\end{figure}
+
+\section{Generator}\label{sec:3.11}
+
+The generator drives the \textbf{Wave Out} connector. It has four tabs: \ui{Wave}, \ui{Mod}, \ui{Edit}, \ui{PID}. The
+graph shows the generated wave form.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s065.png}
+\caption{Glitches on the sine exceed the envelope: \ui{Fail} counts the failed captures, \ui{Action Beep} beeps.}\label{fig:3.53}
+\end{figure}
+
+\subsection{Tab Wave}\label{sec:3.11.1}
+
+{\tablefont
+\begin{tabular}{@{}p{94.0pt}p{352.8pt}@{}}
+\toprule
+Item & Values \\
+\midrule
+\ui{Waveform} & \ui{DC}, \ui{Sin HQ}, \ui{Sin LQ}, \ui{Triangle}, \ui{Sawtooth}, \ui{Square}, \ui{Cardiac}, \ui{Noise}, \ui{Tri HW}, \ui{Volatile} \\
+\ui{Frequency} & from 0.1 Hz; the maximum depends on the waveform (the square wave up to 12 MHz) \\
+\ui{Amplitude} & in percent of the full scale \\
+\ui{Offset} (\ui{Level} for \ui{DC}) & in percent (for \ui{DC}: voltage) \\
+\ui{Duty} & duty cycle of the \ui{Square} wave (the item appears only for it) \\
+\bottomrule
+\end{tabular}}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s066.png}
+\caption{Tab \ui{Wave} with \ui{Sin HQ}: the graph shows the sample table sent to the DAC.}\label{fig:3.54}
+\end{figure}
+
+\key{Left} / \key{Right} on \ui{Frequency} steps by three significant digits. \key{F4} starts \textbf{digit editing} (figure~\ref{fig:3.56}): the label shows the really generated frequency (\ui{=1.00050 kHz}), \key{Left} / \key{Right}
+select a digit, \key{Up} / \key{Down} change it, \key{F4} or \key{F2} finish. The requested value is limited to
+0.1 Hz . . . maximum of the waveform. Because the generator is clocked from the processor, the generated frequency is the nearest achievable one and can differ slightly from the
+requested one.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s067.png}
+\caption{\ui{Square}: the item \ui{Duty} appears, \ui{Amplitude} and \ui{Offset} are not used.}\label{fig:3.55}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s068.png}
+\caption{Digit editing of the frequency.}\label{fig:3.56}
+\end{figure}
+
+\subsection{Tab Mod}\label{sec:3.11.2}
+
+\ui{Modulation}: \ui{Off}, \ui{AM}, \ui{FM}, \ui{Sweep}. \ui{Synthesis}: \ui{Normal} or \ui{DDS}. The next items depend on the
+mode (table~\ref{tab:3.3}).
+
+\subsection{Tab Edit}\label{sec:3.11.3}
+
+The tab edits a custom wave (\ui{Volatile}). The items: \ui{Copy CH1} copies one period of the CH1
+capture of the oscilloscope into the custom wave; \ui{Normalize} stretches it to the full range (a
+flat signal cannot be stretched); \ui{Invert} inverts it; \ui{Edit} gives the graph the focus for editing
+by hand. \ui{Save} writes the custom wave to \file{GENWAVE.DAT} on the disk, \ui{Load} reads it back and
+makes it the current wave; the second line of the item shows the result (\ui{saved}, \ui{error}, \ui{loaded},
+\ui{no file}). The operations convert the current waveform to \ui{Volatile} first.
+
+\begin{table}[htbp]
+\centering
+\caption{Modulation parameters.}\label{tab:3.3}
+{\tablefont
+\begin{tabular}{@{}p{31.0pt}p{415.8pt}@{}}
+\toprule
+Mode & Items \\
+\midrule
+\ui{AM} & \ui{Rate} 0.1 …100000 Hz, \ui{Depth} 0 …100 \% \\
+\ui{FM} & \ui{Rate} 0.1 …100000 Hz, \ui{Deviation} 0 …100 \% \\
+\ui{Sweep} & \ui{From}, \ui{To} (frequency, from 0.1 Hz), \ui{Time} 0.1 …999.9 s, \ui{Sweep scale Linear} / \ui{Log} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s069.png}\hfill\shot[0.480]{figs/en/s070.png}
+\caption{Tab \ui{Mod}: AM (left) and Sweep (right).}\label{fig:3.57}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s071.png}
+\caption{Tab \ui{Edit}.}\label{fig:3.58}
+\end{figure}
+
+\subsection{Tab PID}\label{sec:3.11.4}
+
+A PID regulator that reads CH1 and drives Wave Out; it keeps running in all tabs (and
+shows \ui{Scope stopped!} if the oscilloscope is stopped). \ui{Regulator}: \ui{Off}, \ui{Simulate} (a simulated
+plant, no hardware) or \ui{Run} (CH1 →Wave Out). Parameters: \ui{Set point} 0 …30 V, \ui{Kp} 0 …100,
+\ui{Ki} 0 …1000 /s, \ui{Kd} 0 …10 s, \ui{Period} 10 …5000 ms.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s072.png}\hfill\shot[0.480]{figs/en/s073.png}
+\caption{Tab \ui{PID}: regulator off (left) and running (right: set point, measured value and output).}\label{fig:3.59}
+\end{figure}
+
+\section{Tips}\label{sec:3.12}
+
+\begin{itemize}
+
+\item Start with \key{F3}: the automatic setup finds a usable V/div, time base and trigger for most
+signals.
+
+\item For decoding choose a time base with at least 8 to 10 samples per bit (the \ui{fs} line of the
+\ui{Decode} tab shows the sampling rate). The buffer holds 4096 samples; a slow protocol
+needs a slow time base, but then each bit has fewer samples.
+
+\item Use \ui{Single} and \key{F1} to catch a rare event, then examine it with the cursors and the
+window.
+
+\item Calibrate the zero once (section~\ref{sec:3.8.4}); otherwise the measurements of small voltages
+are shifted.
+
+\item For long captures with exact timing of digital signals (up to 72 MS/s over 4095
+changes) use the logic analyzer (chapter~\ref{sec:4}).
+
+\end{itemize}
+
+\chapter{Logic analyzer (\file{logic})}\label{sec:4}
+
+\section{Concept}\label{sec:4.1}
+
+The logic analyzer captures \emph{changes} instead of samples. The FPGA (with the image
+\file{LAFPGA.BIN}) writes a 18-bit word only when one of the four channels changes: the word
+holds the state of A, B, C, D and the length of the run (up to 16384 samples; a longer run
+takes more words). A capture is \textbf{4095 changes at a sample rate of up to 72 MS/s}; a
+quiet line takes no space, so a capture can span from a few microseconds to many seconds.
+The analyzer converts the words to events (state and first sample) and draws and decodes
+them without a sample buffer.
+
+The channels: \textbf{A} and \textbf{B} are the analog inputs compared with a threshold (hysteresis about
+0.1 V; −0.5 to 30 V), \textbf{C} and \textbf{D} are the digital inputs (about 1.6 V threshold; keep them below
+5 V, their protection is weak; A and B take up to 80 V with a ×1 probe). In the decoders the
+lanes A, B, C, D correspond to the oscilloscope channels CH1, CH2, CH3, CH4.
+
+\file{LAFPGA.BIN} is loaded into the FPGA when the application starts (the text \ui{Loading LAFPGA.BIN into the FPGA...} is shown) and the oscilloscope image from the flash is loaded
+back when you leave with \key{F2}. The image is never written to the flash; if the device is
+switched off while the logic analyzer runs, the oscilloscope image is back at the next power
+up anyway. The file must be 30000 to 140000 bytes and carry the version 9.01 .. 9.06;
+otherwise the application shows an error (figure~\ref{fig:4.1}) and any key returns to the list.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s074.png}
+\caption{\file{LAFPGA.BIN} is missing or is not the logic analyzer image; the oscilloscope image has been restored. Any key exits.}\label{fig:4.1}
+\end{figure}
+
+The time resolution is one sample; an edge is seen one sample after it happens (the trigger time is corrected for it). The calibration file \file{MINICAL.CFG} is used (if present) for the
+thresholds of A and B.
+
+\section{Screen layout}\label{sec:4.2}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s075.png}
+\caption{The start screen without a capture.}\label{fig:4.2}
+\end{figure}
+
+The screen has (figure~\ref{fig:4.2}), from top to bottom: the title line with the sample rate, the
+trigger and, after a capture, the number of changes (\ui{ch}) and the duration; at the right
+the state label \ui{WAIT} (yellow: waiting for the trigger), \ui{TRIG} (green: the trigger came, the
+capture is being filled) or \ui{STOP} (red: stopped, data present). Below is the time ruler (the
+time from the trigger) and, as in the oscilloscope, the zoom bar: the whole capture over
+the width of the plot (gray) with the part on the screen (black), a thin row per lane with
+its edges in the color of the lane and the trigger (red), X1 and X2 marked. Then four lanes
+A, B, C, D of 36 pixels each: the waveform in the upper part and, for a decoded lane, the
+frames in the lower part. The trigger position is marked in red, the cursors X1 and X2 by
+dashed lines. Then follow the measurement line (\ui{X1}, \ui{X2}, \ui{dX} and its frequency) and two
+rows of menu items: the settings (row 1) and the view items (row 2); the status text is at
+the right end of row 2.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s076.png}
+\caption{A finished capture: UART with RX on C (\ui{Hello}) and TX on D (\ui{OK!}) decoded with \ui{Format} ASCII; the role of every lane is written under its letter.}\label{fig:4.3}
+\end{figure}
+
+\section{Keys}\label{sec:4.3}
+
+\begin{table}[htbp]
+\centering
+\caption{Keys of the logic analyzer.}\label{tab:4.1}
+{\tablefont
+\begin{tabular}{@{}p{58.0pt}p{388.8pt}@{}}
+\toprule
+Key & Action \\
+\midrule
+\key{Up} / \key{Down} & choose the menu item \\
+\key{Left} / \key{Right} & change the item; \ui{View}: scroll; \ui{Zoom}: zoom out / in; \ui{X1}, \ui{X2}: move the cursor (held: faster) \\
+\key{F1} & run / stop (a stop keeps the words captured so far) \\
+\key{F2} & exit; the oscilloscope FPGA image is loaded back \\
+\key{F3} & \ui{X1} / \ui{X2}: jump to the next edge of any channel; \ui{Zoom}: the data between X1 and X2 on the whole screen, again: the whole capture; decoder item: the setup page; \ui{List}: the list of frames; any other item: the whole capture \\
+\key{F4} & save a VCD file; \ui{BMP}: save a screenshot; decoder item and \ui{List}: the list of frames; \ui{X1} / \ui{X2}: X1 …X2 on the whole screen / the whole capture; \ui{Gen}: fire the generator / square wave on and off (section~\ref{sec:4.11}); \key{F3} on \ui{Gen}: its setup page \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section{Settings}\label{sec:4.4}
+
+The first row of the menu shows (figure~\ref{fig:4.6}):
+
+\begin{description}
+
+\item[Rate] sample rate. \key{Right}: faster, \key{Left}: slower. 21 values: 72 MS/s, 36, 24, 14.4, 6, 3,
+1.5 MS/s, 600, 300, 150, 60, 30, 15, 6, 3, 1.5 kS/s, 600, 300, 150, 60, 30 S/s (the time
+bases 417 ns …1 s of the oscilloscope with 30 samples per division). The default is
+24 MS/s.
+
+\item[Trig] trigger: \ui{none}, \ui{A rise}, \ui{A fall}, \ui{B rise}, \ui{B fall}, \ui{C rise}, \ui{C fall}, \ui{D rise}, \ui{D fall}, \ui{Decoder} (the
+protocol trigger, section~\ref{sec:4.9}). Default: \ui{C rise}. With \ui{none} the capture starts at once.
+
+\item[Pre] the pretrigger part of the capture: 10, 25, 50, 75 or 90 \% of the words (default 25 \%).
+
+\item[A, B] the thresholds in volts: −0.5 to 30 V, step 50 mV (10 times faster when held). For
+the threshold the range 1, 2 or 5 V/div is chosen automatically and the calibration of
+\file{MINICAL.CFG} is applied (default 1.40 V).
+
+\item[Sgl / Rep] one capture (\ui{Sgl}), or a new capture right after each finished one (\ui{Rep}).
+
+\item[ABCD] the channels that are on (FPGA image 9.02): \ui{ABCD}, \ui{ACD}, \ui{BCD}, \ui{ABC}, \ui{ABD}, \ui{CD}, \ui{AB},
+\ui{AC}, \ui{AD}, \ui{BC}, \ui{BD}, \ui{C}, \ui{D}, \ui{A}, \ui{B}. The FPGA stores changes, not samples: a channel that is
+off makes no words, so all 4095 words hold the changes of the channels that are on
+(one channel of four equally busy ones: about four times the time). A channel that is
+off is hidden and the lanes that are on share its height (figures~\ref{fig:4.4} and \ref{fig:4.5}); a trigger
+on a hidden channel still works.
+
+\end{description}
+
+At 72 MS/s only C and D are captured (A and B, the ADC against a threshold, work up to
+36 MS/s): the channels on are those of the setting without A and B (C and D when
+none is left), \ui{ABCD} offers only \ui{CD}, \ui{C}, \ui{D}, and the setting comes back at the lower rates.
+
+The trigger is accepted when the pretrigger words are written, or after 0.2 s at the latest
+(quiet lines).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s077.png}
+\caption{Channels on: \ui{C} only (item \ui{C} at the end of the first row): A, B, D are hidden, lane C (decoded) takes the whole height and all words hold its changes.}\label{fig:4.4}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s078.png}
+\caption{Channels \ui{ABC}: D is hidden, A, B and C share its height.}\label{fig:4.5}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s079.png}
+\caption{The menu row with changed settings: 600 kS/s, trigger \ui{C fall}, \ui{Pre 75\%}, threshold A 1.60 V and \ui{Repeat}.}\label{fig:4.6}
+\end{figure}
+
+\section{Capture and view}\label{sec:4.5}
+
+Press \key{F1}: the title shows \ui{WAIT} until the trigger (figure~\ref{fig:4.7}), then \ui{TRIG}, and when 4095
+words are captured the display is updated (the status shows \ui{stopped} if you stopped it with
+\key{F1} before). With \ui{Repeat} the next capture starts at once. If no trigger comes the status can
+show \ui{no trigger}.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s080.png}
+\caption{Waiting for the trigger (\ui{WAIT}); the previous capture is empty, the lanes show their roles.}\label{fig:4.7}
+\end{figure}
+
+The second row of the menu has the view items:
+
+\begin{description}
+
+\item[View] \key{Left} / \key{Right} scrolls by one eighth of the screen (faster when held); the view cannot
+leave the capture.
+
+\item[Zoom] \key{Right} zooms in, \key{Left} out; the zoom goes down to 8 columns per sample and works
+around the middle of the view. \key{F3} on \ui{Zoom} shows the data between X1 and X2 on
+the whole screen (any zoom factor, not only powers of 2); \key{F3} again shows the whole
+capture.
+
+\item[X1, X2] the cursors. After every capture X1 is put on the first edge of the capture and X2
+on the last one, so \ui{dX} is the length of the activity and \key{F4} on \ui{X1} / \ui{X2} (or \key{F3} on \ui{Zoom})
+shows just that part; a match of the protocol trigger puts them on the matched frame
+instead. \key{Left} / \key{Right} moves a cursor, \key{F3} jumps to the next edge of any channel, \key{F4}
+shows X1 …X2 on the whole screen. The info line shows the time of each cursor from
+the trigger, \ui{dX} and the frequency 1/dX.
+
+\item[Dec] the protocol of the decoder (section~\ref{sec:4.6}); \key{Left} / \key{Right} changes it, \key{F3} opens the setup,
+\key{F4} the list.
+
+\item[List] the list of decoded frames (section~\ref{sec:4.8}).
+
+\item[BMP] \key{F4} saves the screen to \file{LA000.BMP}, \file{LA001.BMP} ….
+
+\end{description}
+
+On any other item \key{F3} fits the whole capture on the screen and \key{F4} saves a VCD file.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s081.png}\hfill\shot[0.480]{figs/en/s082.png}\\[4pt]
+\shot[0.480]{figs/en/s083.png}\hfill\shot[0.480]{figs/en/s084.png}
+\caption{The view: the whole capture (top left), zoomed in around the middle (top right), zoomed out (bottom left) and the cursors X1, X2 set on edges (bottom right).}\label{fig:4.8}
+\end{figure}
+
+\section{Protocol decoders}\label{sec:4.6}
+
+The decoders are those of the oscilloscope (table~\ref{tab:4.2}), but work on any lanes and on the
+whole capture. \key{Left} / \key{Right} on the decoder item chooses the protocol (\ui{Off}, \ui{UART}, \ui{LIN}, \ui{I2C},
+\ui{SPI}, \ui{1-Wire}, \ui{CAN}, \ui{WS2812}, \ui{NEC IR}, \ui{PS/2}, \ui{Pulse}, \ui{Counter}, \ui{Encoder}, \ui{USB}, \ui{Cam switch}, \ui{GPS NMEA}). Every
+capture is decoded at once; a change of the setup decodes it again.
+
+A decoded lane shows the waveform in its upper half and the frames below it: a box from
+the first to the last bit with the text inside when it fits (zoom in for more text). Colours:
+address, ID, PID orange; start, break, leader, Z green; stop, CRC, checksum yellow; NACK
+pink with \file{\textasciitilde{}}; errors red with \file{!}. The role of every lane is written under its letter (RX, TX,
+CK, MO, MI, CS, CL, DA, QA …). The status text can show a note: the baud rate (UART,
+LIN, CAN), the number of edges (Counter), the mean frequency and duty cycle (Pulse), or
+the steps, steps per revolution (\file{?} one revolution only, \file{*} Z missed and corrected, as in the
+oscilloscope), the duty of A and B, the phase of B against A and the speed (Encoder; the
+whole note is in the title of the list, \ui{List}), the time, fix, satellites and PPS delay (GPS NMEA); the notes \ui{lanes: F3 on Dec} (no lane assigned), \ui{rate}
+\ui{too low} (less than 3 samples per bit) and \ui{1024 frames max} are warnings. At least 3 samples
+per bit are needed; 8 or more are better. The automatic rate uses the shortest runs of the
+line (refined with all runs up to 10 bits) and is rounded to a standard rate within 5 \%. At
+most 1024 frames are decoded per capture.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s085.png}
+\caption{\key{F4} on \ui{X2} (or \key{F3} on \ui{Zoom}): the data between X1 and X2 fill the screen; the status shows \ui{X1-X2 F3: all}.}\label{fig:4.9}
+\end{figure}
+
+All protocols with values (not Pulse, Counter, Encoder, WS2812) have the setting \ui{Format}:
+\ui{hex}, \ui{decimal}, \ui{ASCII}.
+
+\section{Setup page}\label{sec:4.7}
+
+\key{F3} on the decoder item opens the page \ui{Decoder setup} (figure~\ref{fig:4.13}). \key{Up} / \key{Down} selects a
+row, \key{Left} / \key{Right} changes it, \key{F1} selects the digit of a value, \key{F2}, \key{F3} or \key{F4} close the page (the
+setup is saved to \file{LOGICDEC.CFG} when it changed). The first row is the protocol; then follow
+the lane of each signal (\ui{A}, \ui{B}, \ui{C}, \ui{D}; optional ones can also be \ui{-}), the settings of table~\ref{tab:4.2}, and
+below the heading \ui{– Trigger (Trig: Decoder)} the rows of the protocol trigger. The marks \file{\textasciicircum{}}
+and \file{v} at the right edge show that the page continues above or below.
+
+\subsection{Cam switch of a press}\label{sec:4.7.1}
+
+The decoder \ui{Cam switch} helps to set the slots of the discs of a cam switch (command apparatus) of a crank press: up to four inductive sensors on lanes A … D (24 V outputs through
+10:1 probes, 1 = metal in front of the sensor; \ui{Inverted} for the opposite). Its settings are the
+diagram of the press: for each sensor up to three intervals of metal, the angle of the start
+and of the end (0.1 deg). The defaults are the diagram of a single crank press: S1 244..42
+and 133..226, S2 244..226, S3 40..247, S4 251..163 deg.
+
+There is no fifth input for the top dead centre: the angles come from the time. The reference
+edge (once per revolution; default S2 on, 244 deg) cuts the capture into revolutions, and
+within a revolution the shaft is taken at a constant speed. A revolution counts when its
+period is within 15 \% of the median and no pause between two edges is much longer than
+the diagram allows, so the press must run continuous strokes; single strokes stop between
+them and give no angles. The capture must hold two revolutions at least: at 1.5 MS/s it is
+about 10 s long.
+
+\begin{table}[htbp]
+\centering
+\caption{Decoders of the logic analyzer: signals (default lane), settings.}\label{tab:4.2}
+{\tablefont
+\begin{tabular}{@{}p{54.0pt}p{102.0pt}p{278.8pt}@{}}
+\toprule
+Protocol & Signals (lane) & Settings \\
+\midrule
+UART & \ui{RX} (C), \ui{TX} (D), both optional & \ui{Baud rate auto}, 300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 31250, 38400, 57600, 76800, 115200, 230400, 250000, 460800, 500000, 921600, 1M, 1.5M, 2M, 3M, 4M; \ui{Data bits} 5 …9; \ui{Parity none} / \ui{even} / \ui{odd}; \ui{Stop bits} 1 / 2; \ui{Polarity normal} / \ui{inverted} \\
+LIN & \ui{Bus} (C) & \ui{Baud rate auto}, 2400, 9600, 10417, 19200; \ui{Polarity}. Break, sync, PID with parity check, checksum classic / enhanced \\
+I2C & \ui{SCL} (C), \ui{SDA} (D) & 7-bit address, R/W, ACK / NACK, start / repeated start / stop \\
+SPI & \ui{CLK} (C), \ui{MOSI} (D), \ui{MISO} (A), \ui{CS} (B); the last three optional & \ui{Mode} 0 …3 (CPOL / CPHA); \ui{Word bits} 4 …32; \ui{Bit order MSB} \ui{first} / \ui{LSB first}; the first word after CS is marked as the command \\
+1-Wire & \ui{DQ} (C) & reset, presence, bytes; ROM and function commands by name \\
+CAN & \ui{RX} (C) & \ui{Bit rate auto}, 10k, 20k, 33.3k, 50k, 83.3k, 100k, 125k, 250k, 500k, 800k, 1M; \ui{Polarity}. Standard / extended ID, RTR, DLC, data, CRC check, ACK, stuff errors \\
+WS2812 & \ui{DIN} (C) & \ui{Color order GRB (WS2812)} / \ui{RGB}; LED number and colour \\
+NEC IR & \ui{IR} (C) & \ui{Polarity}: \ui{idle low} / \ui{idle high (receiver)} (default); leader, address (also 16 bit), command with inverse check, repeat \\
+PS/2 & \ui{CLK} (C), \ui{DATA} (D) & device to host; parity and stop check \\
+Pulse & \ui{In} (C) & \ui{Pulses high pulses} / \ui{low pulses}: width, period, frequency, duty cycle \\
+Counter & \ui{In} (C) & \ui{Edges rising} / \ui{falling} / \ui{both}, numbered \\
+Encoder & \ui{A} (C), \ui{B} (D), \ui{Z} (optional) & \ui{Resolution x4 (every edge)} / \ui{x2} / \ui{x1 (A periods)}; \ui{Direction A} \ui{leads B: +} / \ui{A leads B: -}; \ui{Z active high} / \ui{low} \\
+Cam switch & \ui{S1} (A), \ui{S2} (B), \ui{S3} (C), \ui{S4} (D), all optional & per sensor up to 3 intervals of metal \ui{S1 metal 1} … (on..off, 0.1 deg, \key{F1} the digit); \ui{Tolerance}; \ui{Reference} (edge once per revolution); \ui{Ref. angle calibrated} / \ui{fit every capture}; \ui{Calibration} (\key{Right} takes the fit, \key{Left} 0); polarity: section~\ref{sec:4.7.1} \\
+GPS NMEA & \ui{RX} (C), \ui{TX}, \ui{PPS}, the last two optional & \ui{Baud rate} as UART (\ui{auto} by default), 8N1; \ui{Polarity}; sentences by field, checksum, UBX frames, PPS: section~\ref{sec:4.7.2} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s086.png}\hfill\shot[0.480]{figs/en/s087.png}\\[4pt]
+\shot[0.480]{figs/en/s088.png}\hfill\shot[0.480]{figs/en/s089.png}
+\caption{Decoded captures: I2C (a write and a read of device 0x50), SPI with four lanes (CS on B, CLK on C, MOSI on D, MISO on A), CAN at 125 kbit/s (the first frame), 1-Wire (reset, presence and the bytes 0xCC, 0x44, 0x01).}\label{fig:4.10}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s090.png}\hfill\shot[0.480]{figs/en/s091.png}\\[4pt]
+\shot[0.480]{figs/en/s092.png}\hfill\shot[0.480]{figs/en/s093.png}
+\caption{WS2812 (four LEDs), NEC IR (leader, address 0x04, command 0x08, repeat), PS/2 (0x1C, 0xF0, 0x1C) and Pulse (the status shows 1.00 kHz, duty 25.0 \%).}\label{fig:4.11}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s094.png}\hfill\shot[0.480]{figs/en/s095.png}
+\caption{Counter (30 edges) and Encoder (runs of +40 steps, Z marks on lane A, the status shows steps, steps per revolution and speed; the end of the status text is cut when it would cover the menu items).}\label{fig:4.12}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s096.png}\hfill\shot[0.480]{figs/en/s097.png}\\[4pt]
+\shot[0.480]{figs/en/s098.png}\hfill\shot[0.480]{figs/en/s099.png}
+\caption{The setup page of the UART decoder: the first row, \ui{Baud rate} changed with \key{Right}, the row \ui{Condition} with the trigger heading, and \ui{Condition} set to \ui{RX data} (the rows \ui{Value}, \ui{Mask} and \ui{Occurrence} appear and the page scrolls).}\label{fig:4.13}
+\end{figure}
+
+Each edge is matched to the nearest nominal edge of its sensor and direction. The angle
+of the reference edge is corrected so that the whole diagram fits: with \ui{Ref. angle fit every capture} the correction is the median of the deviations of all edges, with \ui{calibrated} the
+stored \ui{Calibration} is used. Calibrate once with the discs as they are: a capture of continuous strokes, then \key{Right} on \ui{Calibration} (it also switches to \ui{calibrated}). Then adjust a disc,
+capture again, and read the list: for every nominal edge the mean deviation and its spread
+over the revolutions (\ui{ADJUST} beyond the \ui{Tolerance}), for every interval of metal the shift of
+the slot and the change of its length. The title line shows the revolutions, the period and
+the number of edges out of the tolerance. The web page \file{la/} has the same decoder with a
+drawing of the measured diagram over the nominal one and a \ui{Calibrate} button.
+
+A press that works well can be the reference of later measurements: \key{Right} on \ui{Measured}
+puts the measured angles of the capture into the diagram, \key{Left} on \ui{File} saves the diagram
+to \file{CAMnnn.TXT}. Later \ui{Diagram file} chooses a saved file (\key{Left} / \key{Right} through the \file{CAM*.TXT} of
+the disk) and \key{Right} on \ui{File} loads it. The file is text, one interval of metal per line (\file{S1 244.0}
+\file{42.0}: sensor, start, end in degrees) and \file{tol 2.0}; it can be written on a PC as well. The web
+page reads and writes the same files (\ui{Measured →diagram}, \ui{Save}, \ui{Load}).
+
+\subsection{GPS NMEA}\label{sec:4.7.2}
+
+The decoder \ui{GPS NMEA} reads the serial output of a GPS receiver: \ui{RX} is the data from the
+receiver (its TX pin), \ui{TX} the commands to it and \ui{PPS} the pulse per second; \ui{TX} and \ui{PPS}
+are optional. The format is fixed to 8N1; \ui{Baud rate} is that of UART (\ui{auto} by default; most
+receivers send 9600 Bd, u-blox modules up to 115200 Bd), \ui{Polarity} as UART. The bytes are not
+shown one by one: a capture of one second at 9600 Bd fits in the 1024 frames.
+
+Every NMEA 0183 sentence \file{\$ttsss,...*hh} (talkers GP, GN, GL, GA, BD) gives a head frame
+(\file{\$GPRMC}, under the waveform \file{RMC}), the frames of its known fields and the checksum frame
+(\file{*6F ok}, or \file{*6E bad, computed 6F} in red). A bad checksum, a garbled character or a cut
+sentence marks the head \file{broken} (\file{!}). The fields:
+
+\begin{description}
+\item[RMC] time (UTC), status \file{A} / \file{V}, latitude and longitude (\file{50.4502500N},
+\file{30.5242000E}), speed in knots, course, date;
+\item[GGA] time, position, quality, satellites in use, HDOP, altitude;
+\item[GSA] fix 1 / 2 / 3, the number of satellites in use, PDOP, HDOP, VDOP;
+\item[GSV] message i / n, satellites in view and for every satellite the PRN, elevation, azimuth and
+SNR (\file{-} when it is not tracked);
+\item[GLL, VTG, ZDA] position, time and status; course and speed in knots and km/h; time and date.
+\end{description}
+
+Other sentences show the head and the checksum. No fix (status \file{V}, quality 0, fix 1) is pink
+with \file{!} (\file{no fix} in the list). A UBX frame of a u-blox receiver (\file{B5 62}, binary) is one frame,
+for example \file{UBX 01-07 length 92}, with its checksum checked. On the lane \ui{PPS} every pulse
+(rising edge, falling when inverted) is a point; the list shows the period and the delay to the next
+sentence on \ui{RX}.
+
+The status text shows the baud rate, the UTC time of the last sentence with a time, the fix
+(\file{A} / \file{V} of RMC or 1 … 3 of GSA), the satellites in use, the number of bad sentences and the
+delay PPS → sentence, for example \ui{9600 Bd 12:35:20 fix A sat 8 PPS 5.00ms}. A sentence
+counts in the status only when its checksum is good; \ui{no NMEA}: no sentence was found (check
+the baud rate and the polarity). The trigger conditions are in table~\ref{tab:4.3}: \ui{sentence} takes
+its three letters as a hexadecimal value (RMC = 524D43, GGA = 474741, GSV = 475356; on the web
+page the letters themselves). The generator test (table~\ref{tab:4.5}) sends an RMC sentence.
+\file{LOGICDEC.CFG} of the previous \file{logic.elf} keeps its settings (those of GPS take the defaults).
+
+\section{List page}\label{sec:4.8}
+
+\key{F3} on \ui{List} (or \key{F4} on \ui{List} or on the decoder item) opens the list of the decoded frames: the
+time from the trigger, the lane, the role and the full text (ACK, errors, commands by name),
+starting at X1 (figure~\ref{fig:4.14}). Without frames the status shows \ui{no frames} or \ui{decoder off}.
+
+{\tablefont
+\begin{tabular}{@{}p{58.0pt}p{388.8pt}@{}}
+\toprule
+Key & Action \\
+\midrule
+\key{Up} / \key{Down} & frame \\
+\key{Left} / \key{Right} & a page (13 lines) up / down \\
+\key{F1} & X1 on the start of the selected frame \\
+\key{F3} & X2 on the end of the selected frame (marks \ui{X1} / \ui{X2} at the right edge) \\
+\key{F4} & write the list to \file{LA000.CSV} …(time in ns from the trigger, lane, role, frame); the name or an error is shown at the bottom \\
+\key{F2} & back \\
+\bottomrule
+\end{tabular}}
+
+Back with both X1 and X2 set: the frames from X1 to X2 fill the screen; with one set: the
+view is centered on it and the cursor item is selected.
+
+\section{Protocol trigger}\label{sec:4.9}
+
+With \ui{Trig} = \ui{Decoder} the analyzer captures until the decoded frames satisfy a condition. The
+condition is set on the setup page in the part \ui{Trigger} (table~\ref{tab:4.3}).
+
+The rows depend on the condition (\ui{off} hides all of them):
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s100.png}
+\caption{The list page: the frames of the UART capture with the time from the trigger, the lane, the role and the text.}\label{fig:4.14}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s101.png}
+\caption{X1 is set on the frame \ui{’o’} (\key{F1}) and X2 on the end of frame \ui{’K’} (\key{F3}).}\label{fig:4.15}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s102.png}
+\caption{\key{F4} saved the list as \file{LA000.CSV} (the name at the bottom right).}\label{fig:4.16}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s103.png}
+\caption{Back from the list with X1 and X2 set: the frames between the marks fill the screen.}\label{fig:4.17}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Conditions of the protocol trigger.}\label{tab:4.3}
+{\tablefont
+\begin{tabular}{@{}p{39.0pt}p{407.8pt}@{}}
+\toprule
+Protocol & \ui{Condition} \\
+\midrule
+UART & \ui{data}, \ui{RX data}, \ui{TX data} (value / mask), \ui{break}, \ui{error} (framing, parity) \\
+LIN & \ui{PID (id)} (6-bit ID / mask), \ui{data}, \ui{break}, \ui{error} (sync, parity, checksum) \\
+I2C & \ui{write addr}, \ui{read addr}, \ui{addr R/W} (value / mask), \ui{data}, \ui{NACK}, \ui{start} \\
+SPI & \ui{MOSI word}, \ui{MISO word}, \ui{command} (the first MOSI word after CS), \ui{cut by CS} (a word cut by CS) \\
+1-Wire & \ui{reset}, \ui{ROM command}, \ui{function cmd}, \ui{data}, \ui{error} \\
+CAN & \ui{ID} (11 or 29 bit, value / mask), \ui{data}, \ui{error} (CRC, ACK, stuffing) \\
+WS2812 & \ui{color} (0xRRGGBB / mask), \ui{LED number}, \ui{error} \\
+NEC IR & \ui{address}, \ui{command}, \ui{repeat}, \ui{error} \\
+PS/2 & \ui{data} (scan code), \ui{error} \\
+Pulse & \ui{width >}, \ui{width <}, \ui{period >} (in µs) \\
+Counter & \ui{edge number} (n) \\
+Encoder & \ui{index Z}, \ui{A/B error} \\
+GPS NMEA & \ui{sentence} (its three letters as hex: RMC = 524D43), \ui{no fix}, \ui{PPS}, \ui{error} (checksum, broken sentence, UBX checksum) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{description}
+
+\item[Condition] one of table~\ref{tab:4.3}; \ui{off} switches the protocol trigger off.
+
+\item[Value] and \textbf{Mask} (hexadecimal, 8 digits) for the conditions with a value: the bits that are
+set in the mask are compared (mask \file{0x7F} for an I2C address, \file{0xF0} for a group of
+values; the default mask is \file{0xFFFFFFFF}). For \ui{width >}, \ui{width <}, \ui{period >} the row is
+\ui{Time us} and for \ui{LED number} and \ui{edge number} it is \ui{Number} (decimal, up to 9999999).
+\key{F1} selects the digit edited by \key{Left} / \key{Right} (the digit is highlighted).
+
+\item[Then next =] (\ui{off} / \ui{on}, only for conditions with a hexadecimal value) the next frame of the
+same lane that has a value must equal \ui{Next value}. Example: I2C \ui{write addr} 0x50, then
+0x20 triggers on a write to register 0x20 of the device 0x50.
+
+\item[Occurrence] the n-th matching frame of the capture, 1 to 99.
+
+\end{description}
+
+\subsection{How it works}\label{sec:4.9.1}
+
+The FPGA stores the changes of the lines, and the decoder runs on the stored capture.
+With \ui{Trig} = \ui{Decoder} the hardware trigger is the start of the activity of the main signal of
+the protocol, with 10 \% of the capture before it: the start bit of the UART, the falling edge
+of SDA for I2C, the falling edge of CS (or the first clock edge) for SPI, the start of frame for
+CAN, and so on. After the capture the frames are searched. On a match the trigger mark
+(time 0), X1 and the view go to the frame (X2 at its end), the status shows \ui{match}, and the
+title shows the protocol and the condition (for example \ui{I2C write addr}). Without a match
+the analyzer captures again (the status shows \ui{no match \#2}, \ui{no match \#3} …) until a match
+or until \key{F1} stops it (the status \ui{no match}). With \ui{Repeat}, after a match it waits for the next
+one. If the condition is empty (\ui{off}) the status shows \ui{trigger: F3 on Dec}.
+
+The matching frame must lie inside one capture (4095 changes), so the sample rate should
+not be much higher than needed (8 to 20 samples per bit).
+
+\subsection{Examples}\label{sec:4.9.2}
+
+\textbf{I2C: a write to a register.} \ui{Condition write addr}, \ui{Value} 0x50, \ui{Then next = on}, \ui{Next value}
+0x20 (figures~\ref{fig:4.18} to 4.20).
+
+\textbf{SPI: a read command.} \ui{Condition command}, \ui{Value} 0x9F, \ui{Mask} 0xFF triggers on the command byte 0x9F after CS fell (a flash ID read; figure~\ref{fig:4.22}). With \ui{Then next = on} and \ui{Next}
+\ui{value} 0x00 a read from the address 0x00 can be selected.
+
+\textbf{CAN: an identifier.} \ui{Condition ID}, \ui{Value} 0x7DF (figure~\ref{fig:4.23}). With \ui{Then next =} the first
+data byte or the DLC can be required.
+
+\textbf{Pulse: a wide pulse.} \ui{Condition width >}, \ui{Time us} 400 triggers on the first pulse wider than
+400 µs among narrower ones (figure~\ref{fig:4.24}).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s104.png}\hfill\shot[0.480]{figs/en/s105.png}\\[4pt]
+\shot[0.480]{figs/en/s106.png}\hfill\shot[0.480]{figs/en/s107.png}
+\caption{Setting the I2C trigger: \ui{Condition write addr}; \ui{Value} 0x50 (the edited digit is highlighted); \ui{Then next = on} with \ui{Next value} 0x20; the row \ui{Occurrence} 1.}\label{fig:4.18}
+\end{figure}
+
+\section{Gated counters}\label{sec:4.10}
+
+The item \ui{Enc} (\key{F3} or \key{F4}) opens a page with two pulse counters X and Y and a gate G in the
+FPGA (\file{LAFPGA.BIN} 9.06), counted at the sample rate without the capture. A short pulse on
+G opens a window, the next pulse closes it (mode \ui{start / stop}); in the mode \ui{continuous} every
+pulse closes the window and opens the next one (e.g. G = the index Z of an encoder: one
+window per turn). In the window the edges of X and Y are counted (rising, falling or both);
+at the close the two counts, the length of the window and its number are latched, and the
+page adds a row to its list, so the counts can be followed window after window.
+
+Settings in two columns (\key{Up} / \key{Down}: the setting, \key{Left} / \key{Right}: change): the lanes of X, Y
+and G (any of A, B with their thresholds, C, D), the edge of G that is the pulse, the mode,
+the count (\ui{edges} or \ui{quadrature}), the edges of X and of Y, the sample rate and the glitch
+filter (a change counts when it stayed for that many samples + 1: contacts, noise on a
+slow edge). The list shows the last rows (number, X, Y, time), the newest at the bottom,
+up to 1024 rows; under it the window now (open / closed, X, Y, time so far), the number of
+windows and how many closed between two readings of the page (\ui{not in the list}: only the
+last of them is known). \key{F1} clears, \key{F3} saves the list as \file{GATEnnn.CSV} (window, x, y, samples,
+time\_us), \key{F2} back.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s108.png}
+\caption{\ui{Trig} set to \ui{Decoder}: the title shows \ui{I2C write addr}.}\label{fig:4.19}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s109.png}
+\caption{The result: the status \ui{match}; the trigger mark, X1 and the view are on the frame that matched.}\label{fig:4.20}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s110.png}
+\caption{A condition that is not met (write address 0x51): the analyzer captured again several times and was stopped with \key{F1}; the status shows \ui{no match}.}\label{fig:4.21}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s111.png}
+\caption{SPI trigger \ui{command} 0x9F: match.}\label{fig:4.22}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s112.png}
+\caption{CAN trigger \ui{ID} 0x7DF: the first frame (before the trigger) is visible, the matching one is at time 0.}\label{fig:4.23}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s113.png}
+\caption{Pulse trigger \ui{width >} 400 µs: the 600 µs pulse is found.}\label{fig:4.24}
+\end{figure}
+
+\ui{quadrature}: X = A, Y = B of an encoder; X counts the steps with their sign (+ when A leads
+B, 4 per line), so a shaft that changes its direction between the start and the stop pulse
+gives the net movement (\ui{edges} counts every edge whatever the direction); Y counts the
+errors (A and B changed in one sample: more filter or a faster rate). For the lines per turn:
+X = A, Y = B, G = Z, \ui{quadrature}, \ui{continuous}: X / 4 per window, also turned by hand back
+and forth (a whole turn back is negative). Without 9.06, or to see the signals: switch on
+only the lanes of A and Z (item \ui{ABCD}); a capture takes 2 words per line and 2 per turn, so
+it holds a turn of about 2000 lines, and the decoder \ui{Encoder} shows the steps per turn. The
+oscilloscope also counts an encoder (\ui{Decode Encoder}, FPGA 2.64+: A on CH3 and B on
+CH4 counted on the pins without a sample rate limit).
+
+\section{Generator (Wave Out)}\label{sec:4.11}
+
+The item \ui{Gen} of the second menu row uses the \textbf{Wave Out} connector as a logic output: pin
+PB6 of the MCU, 3.3 V push-pull (it is tied to the DAC pin on the board; the DAC is switched
+off). Connect Wave Out to the circuit under test and, to see the signal, to a lane: C or D
+directly, A or B with their threshold.
+
+\key{Left} / \key{Right} on \ui{Gen} chooses the mode, \key{F3} opens the setup page of the generator (keys as
+on the setup page of the decoder; the green line at the bottom says what will be generated
+or why it cannot be), \key{F4} fires a shot or, in the mode \ui{square wave}, switches the output on
+and off (the item shows \ui{Sq ON}). The setup is kept in \file{LOGICGEN.CFG}.
+
+\begin{table}[htbp]
+\centering
+\caption{Modes of the generator.}\label{tab:4.4}
+{\tablefont
+\begin{tabular}{@{}p{78.0pt}p{179.0pt}p{177.8pt}@{}}
+\toprule
+Mode & Settings & Output \\
+\midrule
+single pulse & width 1 µs …59 s (in µs), active high / low & the level changes at once and returns after the width (TIM7, exact to 1/72 µs); for example the reset of a circuit \\
+square wave & frequency 1 Hz …18 MHz, duty 1 …99 \% & TIM4 PWM until \key{F4} again or another mode; the real frequency is shown \\
+burst & 1 …1000 pulses, frequency, duty, polarity & n pulses, then the idle level: tests of counters and of the Counter / Pulse decoders \\
+test of the decoder & protocol and settings of \ui{Dec}, \ui{Value} & one frame or message of the decoder protocol (table~\ref{tab:4.5}) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+The green line of the generator page also shows the sample rate the analyzer needs to see
+the signal when the current one is too low (\ui{rate>=922kS/s}: 8 samples per bit, per period
+of a burst or per pulse width). For the test of a decoder the page has the interface settings
+of the decoder too (baud / bit rate, data bits, parity, stop bits, polarity: the same values as
+on the setup page of the decoder); set the rate explicitly (not \ui{auto}) for a sure decoding.
+
+\textbf{With capture: on} fires the shot after every start of a capture (\key{F1}, \key{Repeat}, the retries of the
+protocol trigger) as soon as the trigger is armed, so a trigger on the edge of the generated
+signal catches it. Wave Out on lane C, the decoder and the generator in the test mode, and
+\ui{Trig Decoder} give a self test of the decoders and of the protocol trigger without any other
+device. The title shows \ui{+Gen} then.
+
+\begin{table}[htbp]
+\centering
+\caption{Test signals of the decoders.}\label{tab:4.5}
+{\tablefont
+\begin{tabular}{@{}p{69.0pt}p{377.8pt}@{}}
+\toprule
+Decoder & Generated \\
+\midrule
+UART & the text \file{Hello DS203!\textbackslash{}r\textbackslash{}n} or the 4 bytes of \ui{Value}; data bits, parity, stop bits, polarity and baud rate of the decoder (\ui{auto}: 115200) \\
+LIN & break, sync, PID = \ui{Value} \& 0x3F with its parity bits, 2 data bytes (bits 8…23 of \ui{Value}), enhanced checksum \\
+CAN & data frame, ID = \ui{Value} (29 bit when above 0x7FF), DLC 4, data 11 22 33 44, CRC, bit stuffing, ACK; bit rate of the decoder (\ui{auto}: 125 k) \\
+1-Wire & reset, presence (as a device would answer), Skip ROM (CC), function command = \ui{Value} \& 0xFF \\
+NEC IR & leader, address = \ui{Value} \& 0xFF, command = bits 8…15, with their inverses; marks low as the output of an IR receiver (the default polarity of the decoder) \\
+Pulse, Counter & a burst (pulses, frequency, duty) \\
+GPS NMEA & an RMC sentence with its checksum, 8N1; baud rate of the decoder (\ui{auto}: 9600) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Protocols with two or more lines (I2C, SPI, PS/2, encoder) cannot be generated with one
+output; WS2812 is too fast (the DMA makes at most 4 million changes per second). A shot
+is a table of at most 1024 levels that DMA2 writes to the output port at a rate set by TIM7;
+the samples per bit are chosen so that the bit rate is exact or its error is the smallest (the
+setup page shows the real rate).
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s114.png}\hfill\shot[0.480]{figs/en/s115.png}
+\caption{Setup page of the generator: a single pulse of 1.5 ms (left), a burst of 50 pulses at 20 kHz (right). The edited digit is marked; the green line shows the result.}\label{fig:4.25}
+\end{figure}
+
+\section{Files}\label{sec:4.12}
+
+\begin{description}
+
+\item[VCD] \key{F4} on \ui{View}, \ui{Zoom} or any item other than those below writes a Value Change Dump
+to the first free \file{LA000.VCD}, \file{LA001.VCD} …; the status shows the name (figure~\ref{fig:4.27}). The
+time unit is 1 ps; the trigger time is written as a comment (\file{\$comment trigger at \#…}
+\file{\$end}); the four wires are named A, B, C, D. Open the file in GTKWave or PulseView. \key{Left}
+/ \key{Right} on the item \ui{VCD} chooses what \key{F4} does: \ui{VCD} the whole capture, \ui{VCD:X} only
+X1 … X2 (the time stamps start at X1, the trigger is written relative to it; chosen by
+itself when X1 … X2 is shown on the whole screen, and back with the whole capture),
+\ui{Open} a VCD file.
+
+\item[Open a VCD] \ui{Open} and \key{F4} lists the \file{*.VCD} of the root; \key{Up} / \key{Down} and \key{F4} open one, \key{F2}
+goes back. The file is shown as a capture (its name in the title): up to four scalar
+variables (named A … D on those lanes, the others on the free lanes in order), at
+72 MS/s or slower when the file is longer than 3.7 s, the trigger from the comment
+of this application, up to 4096 changes. The cursors are put on the first and the last
+edge; when they cover less than a tenth of the file, X1 … X2 is shown. Zoom, cursors,
+the decoders and the list work as with a capture; \key{F1} captures again.
+
+\item[CSV] \key{F4} on the list page writes \file{LA000.CSV} …with the header \file{time\_ns,lane,role,frame}; one
+line per frame, the time in ns from the trigger.
+
+\item[BMP] \key{F4} on \ui{BMP} writes the screen to \file{LA000.BMP} …as a 16-bit image (400×240).
+
+\item[LOGIC.CFG] sample rate, trigger, pretrigger, thresholds, channels, repeat and the gated
+counters, read at start and written at the exit when they changed.
+
+\item[LOGICDEC.CFG] the setup of the decoder, written when it changes and read at start.
+
+\item[LOGICGEN.CFG] the setup of the generator, written when it changes and read at start.
+
+\end{description}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s116.png}\hfill\shot[0.480]{figs/en/s117.png}
+\caption{Left: the test signal of the CAN decoder (ID 0x123, 125 kbit/s). Right: the item \ui{Gen} in the menu, \ui{+Gen} in the title (fired with every capture).}\label{fig:4.26}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.480]{figs/en/s118.png}\hfill\shot[0.480]{figs/en/s119.png}
+\caption{After saving: \file{LA000.VCD} (left) and \file{LA000.BMP} (right) at the right end of the second menu row.}\label{fig:4.27}
+\end{figure}
+
+\section{Worked examples}\label{sec:4.13}
+
+\subsection{Decoding a UART}\label{sec:4.13.1}
+
+A device sends text to a terminal at 115200 baud, 8N1. Connect its TX line to the input \textbf{C}
+and the ground.
+
+\begin{enumerate}
+
+\item On the item \ui{Dec} press \key{Right} until \ui{UART} is shown. The default lanes (RX = C, TX = D)
+fit. With a second line in the other direction connect it to D, otherwise set the TX lane
+to \ui{-} on the setup page (\key{F3}).
+
+\item Set the sample rate with \key{Left} / \key{Right} on the first item: at 115200 baud a bit lasts
+8.7 µs, so 3 MS/s gives 26 samples per bit (8 or more are good). The \ui{Baud rate auto}
+finds the rate itself (the status then shows it, for example \ui{115200 Bd}).
+
+\item Set \ui{Trig} to \ui{C fall} (the start bit) and press \key{F1}. The title shows \ui{WAIT}; after the first byte
+the capture is displayed (figure~\ref{fig:4.3}).
+
+\item For text choose \ui{Format ASCII} on the setup page. Zoom in (\ui{Zoom}, \key{Right}) to see the text
+inside the boxes.
+
+\item Open the list (\ui{List}, \key{F3}) to read all frames and save them with \key{F4}.
+
+\end{enumerate}
+
+\subsection{Finding an I2C write to a register}\label{sec:4.13.2}
+
+You want to see how a microcontroller writes the register 0x20 of a sensor with the address
+0x50. Connect SCL to C and SDA to D, with a common ground; set \ui{Dec} to \ui{I2C}.
+
+\begin{enumerate}
+
+\item Choose a rate with 8 to 20 samples per bit: for 100 kHz 3 MS/s (30 samples).
+
+\item \key{F3} on \ui{Dec}: \ui{Condition write addr}, \ui{Value} 0x50, \ui{Then next = on}, \ui{Next value} 0x20 (figure~\ref{fig:4.18}). Close the page with \key{F2}.
+
+\item Set \ui{Trig} to \ui{Decoder} (figure~\ref{fig:4.19}) and press \key{F1}.
+
+\item The analyzer waits for the start of a transaction, captures it with 10 \% of history,
+searches the frames and repeats until one matches. On a match you see the frame
+(figure~\ref{fig:4.20}). \key{F3} on \ui{List} lists the frames of that transaction.
+
+\end{enumerate}
+
+\subsection{Measuring the duty cycle of a PWM signal}\label{sec:4.13.3}
+
+Connect the PWM output to C. Choose \ui{Dec} = \ui{Pulse} and \ui{Pulses high pulses} (setup page).
+Choose the rate so that a period has at least a few hundred samples (for 1 kHz: 300 kS/s),
+\ui{Trig C rise}, press \key{F1}. The status shows the mean frequency and duty cycle of the complete
+periods (figure~\ref{fig:4.28}); each pulse box shows its width, the list shows the period and frequency of each pulse. The cursors give an independent check: put X1 on the rising and X2
+on the falling edge (\key{F3} on \ui{X1} / \ui{X2} jumps to the edges): \ui{dX} is the pulse width.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s120.png}
+\caption{PWM 1 kHz: the status \ui{1.00kHz duty 25.0\%}, the boxes show the widths of the pulses.}\label{fig:4.28}
+\end{figure}
+
+\chapter{Frequency over time (\file{ftime})}\label{sec:5}
+
+A plot of the frequency of one input against the time, for example the start of a motor, a VCO
+or a PLL settling, a frequency modulation, or the drift of an oscillator over hours (figure~\ref{fig:5.1}).
+The program is \file{ftime.elf} (tile \ui{Freq vs time}); its texts are English. The frequency is taken
+from the rising edges: analog channels with a threshold in the middle of the signal (min
+…max of the capture) and a hysteresis of 1/8 of the signal, the time of an edge interpolated
+between two samples; digital channels at the middle between two samples. The input and
+its V/div are shown in the title.
+
+\section{Keys and items}\label{sec:5.1}
+
+\key{Up} / \key{Down} selects an item of the two bottom lines, \key{Left} / \key{Right} changes it. \key{F1} starts /
+stops (title \ui{RUN} / \ui{STOP}), \key{F3} takes one capture (Capture) or clears the log (Log), \key{F4} saves
+\file{FTnnn.CSV}, \key{F2} leaves the program.
+
+\begin{description}
+
+\item[\ui{Capture} / \ui{Log}] the mode (a change clears the data).
+
+\item[\ui{CH1} … \ui{CH4}] the input; CH1 / CH2 analog, CH3 / CH4 digital.
+
+\item[\ui{AC} / \ui{DC}] the coupling of an analog input.
+
+\item[\ui{Auto}, \ui{50mV} … \ui{10V}] V/div of an analog input (with the probe ×1). \ui{Auto} (from 1 V/div) takes
+a lower range when the signal is smaller than 40 ADC steps (about 1.25 divisions) and
+not at the edge of the scale, a higher one when all samples are at one end of the scale;
+every change needs a new capture. A clipped signal still gives the frequency (the
+threshold is between its min and max); at least 6 ADC steps of signal are needed
+(about 10 mV at 50 mV/div). A fixed V/div keeps a noisy signal from changing the
+range. The zero is in the middle of the scale.
+
+\item[\ui{Span}] Capture: the length of one capture (3896 samples, 54 µs … 130 s). Log: \ui{Max} shows
+the longest record, 4000 points × the step (with a step of 1 s 1 h 06 min), calculated
+from the step.
+
+\item[\ui{Step}] the step between the moments of the frequency: Capture 100 ns … 10 s (at least one
+sample), Log 0.1 s … 10 min.
+
+\item[\ui{FPGA} / \ui{ADC}] Log: how the frequency is measured (section~\ref{sec:5.3.1}); \ui{ADC!}: \ui{FPGA} chosen, but
+the FPGA has no counters for this input, the ADC is used. Capture: always the ADC.
+
+\item[\ui{Zoom}] \ui{all}, \ui{fit}, ×2, ×4 … (at least 8 points on the screen). \ui{all}: the whole axis (Log: the
+whole record 0 … \ui{Max}); \ui{fit}: the recorded points from the first to the last, growing
+with the log (figure~\ref{fig:5.4}; in Capture the same as \ui{all}); ×n: a part of the axis around the
+cursor (in a log that follows the last point: the last point at the right), as the window
+of the oscilloscope over its whole buffer. The bar above the plot shows the whole axis,
+the recorded part (olive), the window on the screen (frame) and the cursor (red); the
+zoom is also written at its left.
+
+\item[\ui{Move}] with a zoom of ×2 and more: \key{Left} / \key{Right} moves the window by one division (1/10
+of the screen); the cursor keeps its place on the screen. In a log the window leaves
+the last point; moved back until the cursor is on the last point, it follows the log again
+(figure~\ref{fig:5.6}).
+
+\item[\ui{Cursor}] \key{Left} / \key{Right} moves the cursor (red) over the points, one pixel of the screen per
+press (at least one point); the window follows the cursor. The line under the plot
+shows its time and frequency, the mean (\ui{avg}) and the peak to peak (\ui{pp}) of the points
+on the screen.
+
+\end{description}
+
+The frequency axis is chosen from the points on the screen (8 divisions, 1-2-5 steps). When
+the labels would be longer than 7 characters, they show the difference to the middle line,
+which is written at the top (\ui{Hz +10.0123M}).
+
+\section{Capture}\label{sec:5.2}
+
+One capture of 4096 samples (the first 200 are skipped: stale samples of the FPGA) is
+cut into windows of the step. With two or more edges in a window its frequency is the
+whole periods between the first and the last edge; with fewer (a step shorter than a period)
+the period around the middle of the window, so the curve becomes steps of one period
+(figure~\ref{fig:5.2}). While running the capture repeats. The status line warns: \ui{no signal: longer}
+\ui{span} (less than 2 edges), \ui{< 4 samples/period} (a shorter span is needed), \ui{step > span}.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s121.png}
+\caption{Capture, span 26 ms, step 500 µs: the start of a motor (2 kHz →5 kHz).}\label{fig:5.1}
+\end{figure}
+
+\section{Log}\label{sec:5.3}
+
+As a chart recorder: the time axis is the whole record (0 … \ui{Max}) and every new point
+appears at once; while the cursor is on the last point (it follows it until it is moved; back at
+the last point it follows again) the line under the plot shows the value now in yellow, and
+with a zoom the window moves with the last point (figure~\ref{fig:5.5}). Every step one frequency:
+captures at a sampling rate that follows the signal (16 … 64 samples per period, at least
+3 edges, one capture at most 80 \% of the step and 20 s), then more captures at the same
+rate until half of the step after its planned start; the result is the mean of all whole periods.
+One capture resolves about 1/3900 of the frequency (an edge is known to ± half a sample),
+more captures improve it. The buffer has 4000 points: the record stops when it is full (\ui{full}
+\ui{1h06m}), \key{F1} starts a new one. A log that is not saved is not lost by one key: \key{F1} (a new log),
+\key{F3} (clear), a new \ui{Step} or the mode ask to press the key again within 3 s (\ui{F3 again: clear});
+after \key{F4} (saved) they act at once. The measured points are joined by lines (in both modes),
+also over a step without a frequency (a missed step: a capture longer than the step, or no
+signal); such a step is empty in the CSV. A change of the step starts a new log.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s122.png}
+\caption{Capture, span 6.5 ms, step 200 µs: a frequency modulation of 10 kHz ± 2 kHz at 250 Hz.}\label{fig:5.2}
+\end{figure}
+
+\subsection{FPGA counters or ADC}\label{sec:5.3.1}
+
+\ui{FPGA} (the default) uses the edge counters of the FPGA of this fork: CH3 / CH4 with FPGA
+2.62 and later, CH1 / CH2 with 2.66 and later. The FPGA counts every edge at 36 MS/s
+(exact up to 18 MHz) all the time; the program only reads the counter at the step boundaries,
+so the CPU is almost free and no edge is lost between the steps. At the start of a step it
+waits for the next edge (at most 2.5 periods of the last frequency, at most 20 \% of the step)
+and dates it by the 72 MHz cycle counter of the CPU between two reads of the counter
+(some tens of µs), so the frequency is the whole periods between two dated edges: its
+resolution is that read time divided by the step (with 1 s about $3\cdot10^{-5}$, with 10 s $3\cdot10^{-6}$; one
+ADC capture: $2.6\cdot10^{-4}$). The first step and a step without edges measure with the ADC:
+that capture sets the V/div and, for CH1 / CH2, the threshold of the FPGA comparator (the
+middle of the signal, hysteresis 1/8). A change of the input, the coupling or V/div starts this
+again.
+
+\ui{ADC} measures every step with captures as described above; use it with the original FPGA
+(2.61 and older) or to compare.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s123.png}
+\caption{Log, CH3, step 1 s, \ui{Zoom all}: the first 5 minutes of a record of at most 1 h 06 min (the drift of a 1 kHz oscillator).}\label{fig:5.3}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s124.png}
+\caption{The same log with \ui{Zoom fit}: the recorded 5 min over the whole width.}\label{fig:5.4}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s125.png}
+\caption{The same log with \ui{Zoom} ×8: the window (frame in the bar above) follows the last point.}\label{fig:5.5}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s126.png}
+\caption{\ui{Zoom} ×16 and \ui{Move} \key{Left} three times: an earlier part of the log; the frame in the bar above shows where.}\label{fig:5.6}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s127.png}
+\caption{Capture with \ui{Zoom} ×8 and the cursor in the middle of the start of figure~\ref{fig:5.1} (step 100 µs).}\label{fig:5.7}
+\end{figure}
+
+\chapter{The programs in the browser (WebUSB)}\label{sec:6}
+
+The usual programs \file{miniosc.elf}, \file{logic.elf}, \file{freq.elf} and \file{ftime.elf} also have a web page;
+there are no separate web programs. The WebUSB link is a part of the OS (flash the
+\file{system\_ds203.hex} of this release): a program opens it at its start and the computer sees the
+device 1209:db42 instead of the USB disk; at the exit of the program (\key{F2}) the disk comes
+back. One site in the folder \file{web/} of the release shows the page of the program that runs,
+in Chrome or Edge, without a driver.
+
+\section{Start}\label{sec:6.1}
+
+\begin{enumerate}
+
+\item On the computer run \file{web/serve.sh} (Linux, macOS) or \file{serve.bat} (Windows, Python 3
+needed) and open \file{http://localhost:8203/} (figure~\ref{fig:6.1}). WebUSB works only on \file{https}
+or \file{localhost}.
+
+\item Start one of the four programs on the device and connect the USB cable. The first
+time press \ui{Connect} and choose the device 1209:db42; later the page finds it by itself.
+
+\item The start page asks the device which program runs and opens its page. When another
+program is started, the device disconnects and connects again, and the site goes to
+the page of the new program.
+
+\end{enumerate}
+
+Linux needs the access to the device: a file \file{/etc/udev/rules.d/70-ds203-webusb.rules}:
+
+\begin{verbatim}
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="db42", MODE="0666"
+\end{verbatim}
+
+On Windows 8.1 and newer the WinUSB driver is bound by itself (the OS answers the
+Microsoft OS 2.0 descriptors); a device plugged in before with an older OS and still without
+a driver: Device Manager, \ui{Uninstall device}, plug it in again. The device keeps its own
+screen and keys in every program: a change on the device shows on the page within about
+a second, a change on the page shows on the device.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.750]{figs/en/s128.png}
+\caption{The start page waits for a program of the device and opens its page.}\label{fig:6.1}
+\end{figure}
+
+\section{Oscilloscope (\file{osc/})}\label{sec:6.2}
+
+The page of \file{miniosc.elf} is the bench oscilloscope page of the former \file{webusb.elf} (figure~\ref{fig:6.2}). The DS203 stays an oscilloscope: the settings of the page (inputs, time base,
+trigger, \ui{RUN / STOP}, \ui{Peak}, the generator) go into the settings of \file{miniosc}, so its screen
+shows the signals, the menus and the values set by the page; the page reads the samples of
+the acquisitions of \file{miniosc}. A setting changed with the keys of the device (channels, V/div,
+coupling, probe, position, time base, trigger, run / stop) comes to the page within a second.
+At connect the page sends its own settings to the device.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.990]{figs/en/s129.png}
+\caption{The oscilloscope page (\ui{Demo}): the screen with the \ui{Inputs} menu, the front panel with keys and knobs.}\label{fig:6.2}
+\end{figure}
+
+\emph{Screen.} The status bar on top: RUN / STOP / WAIT (AUTO, ROLL), the time base, the
+sample rate and the number of points, \ui{Peak}, the messages, the trigger (source, edge, level,
+mode) and the connection. Above the plot: the whole buffer (4050 samples) with the part
+on the screen; drag it to move. In the plot: drag to move, mouse wheel to zoom, double
+click: 10 divisions as on the device. Drag the markers of the channels (left) to move them,
+the trigger marker (right) to change the level. The channel bar under the plot: CH1..CH4
+with V/div and coupling, M, R1..R4 and W (Wave Out); a click selects the channel, a click
+on the selected one hides it. The bar below has the measurements, the decoder, the mask
+counters and the FFT. The menu of the pressed key is on the right of the screen; \ui{×} or the
+same key again closes it.
+
+\emph{Front panel.} \ui{Connect}, \ui{Demo}; the menu keys (\ui{Measure}, \ui{Cursors}, \ui{Decoder}, \ui{Math}, \ui{References},
+\ui{Mask}, \ui{FFT}, \ui{Gen.}, \ui{Setup}, \ui{Menu} on / off); \ui{RUN / STOP} (also on the device), \ui{SINGLE}, \ui{AUTO SET}
+(key \key{A}): the auto setup of the page in a few captures (V/div and position of CH1 and CH2
+from the widest V/div down, the time base for about 3 periods, the trigger on the first channel with a signal, rising edge, \ui{AUTO}, the level at the middle). \ui{VERTICAL}: CH1..CH4 and
+MATH (on, select, off), the knobs POSITION and SCALE of the selected channel. \ui{HORIZONTAL}: POSITION, SCALE (time base), \ui{Menu}, \ui{Whole buffer}. \ui{TRIGGER}: LEVEL, \ui{Menu}, the mode
+(AUTO / NORMAL / FREE RUN), \ui{FORCE}. \ui{WAVE OUT}: FREQUENCY, AMPLITUDE, \ui{OUTPUT}
+\ui{ON / OFF}, \ui{Menu}. A knob turns with the mouse wheel or by dragging; a click is its push.
+Keys: \key{Space} run / stop, \key{S} single, \key{A} auto setup, \key{1} – \key{4} channels, \key{Left} / \key{Right} move, \key{+} / \key{−}
+zoom.
+
+\emph{Menus.} \ui{Inputs}: CH1 and CH2 (DC / AC, V/div, probe, position), CH3 and CH4 (position),
+the time base; \ui{Buffer Full} (4050 samples), \ui{Screen} (450 samples, one screen as \ui{Buf:Scr} of the
+device: quicker captures) or \ui{Peak} (\ui{Buf:Peak} of the device, FPGA 2.68, 5 µs/div and slower:
+CH1 and CH2 as min / max bands). \ui{Trigger}: Auto, Normal, free run, single; the 8 types
+of the FPGA; source CH1..CH4. \ui{Cursors}: X1, X2, Y1, Y2. \ui{Measure}: up to 12 values (Vpp,
+Vmax, Vmin, Vavg, Vrms, frequency, period, duty, widths, rise, fall, delay, phase, count), a
+plot of a measurement against time with statistics and CSV (FreqHW of the device is not on
+the page). \ui{Decoder}: the decoders of the device built for the browser (UART, LIN, I2C, SPI,
+1-Wire, CAN, WS2812, NEC, PS/2, Pulse, Counter, Encoder, USB), band, list, CSV, a plot
+of the decoded values. \ui{Math} (13 operators, FIR filter of \file{FILTER.TXT}), \ui{References} R1..R4,
+\ui{Mask} test, \ui{FFT} with H2..H9 and THD. \ui{Gen.}: the generator of the device (the same code):
+the waves, a custom wave, frequency, amplitude, offset, AM, FM, sweep (the slow software
+AM is not in \file{miniosc.elf}), the PID regulator. \ui{Setup}: language, CSV, PNG, the settings;
+the calibration \file{MINICAL.CFG} of the device is read at connect, so the volts are those of the
+oscilloscope.
+
+\section{Logic analyzer and generator (\file{la/})}\label{sec:6.3}
+
+The page of \file{logic.elf} (figure~\ref{fig:6.3}) has the controls of a bench logic analyzer, the decoders
+of \file{logic.elf} and a protocol generator. \file{LAFPGA.BIN} is loaded by \file{logic.elf} at its start; the
+page reads \file{MINICAL.CFG} (thresholds of A and B). While the page captures, the status line
+of the device shows \file{web}; a key of the device gives the analyzer back to the device. When it
+connects the page takes the settings of the device (channels, thresholds, sample rate, trigger, pretrigger, repeat, gated counters, and its first decoder is the decoder of the device);
+its changes go to the device and the keys of the device show on the page within about a
+second. \ui{Demo} works without a device: I2C on A / B, UART on C, a PWM or the signal of
+the generator on D.
+
+\emph{Capture.} Lanes A and B are the analog inputs against a threshold (in volts, hysteresis
+about 0.1 V), C and D the digital inputs; 72 MS/s takes only C and D. The FPGA writes a
+word only when a lane changes: 4095 changes per capture at 72 MS/s …30 S/s, a quiet line
+costs nothing, lanes that are off take no words. Trigger: none or an edge of A..D, pretrigger
+10..90 \%. \ui{RUN / STOP} repeats, \ui{SINGLE} takes one capture; stopped, the words written up
+to then are read. The \emph{protocol trigger} (\ui{PROTO}) captures again until a decoder finds its
+condition (data, address, command, ID, pulse width …, value and mask, occurrence, the
+next frame), and shows the frame in the middle.
+
+\emph{Screen and front panel.} The ruler shows the time from the trigger; under it the whole
+capture with the shown part (click or drag). In the waveform: drag to move, wheel to
+zoom, double click: all; X1 and X2 are dragged (they snap to edges), \key{Alt} / \key{Shift} + click
+sets them. The bar under it: X1, X2 with the levels of the lanes, ∆X, 1/∆X, frequency
+and duty of every lane. Front panel: \ui{CAPTURE} (lanes A..D on / off, RATE, PRE-TRIG), \ui{VIEW}
+(POSITION, ZOOM; push: the trigger to the middle, the whole capture; previous / next
+edge, zoom to X1..X2), \ui{TRIGGER} (source, edge, \ui{PROTO}), \ui{GENERATOR} (\ui{SEND}, \ui{STOP}, \ui{LOOP}).
+Keys: \key{Space} run / stop, \key{S} single, \key{G} send, \key{F} all, \key{+} / \key{−}, \key{Left} / \key{Right}.
+
+\emph{Decoders and files.} Any number of decoders, each with its own lanes and settings: UART,
+LIN, I2C, SPI, 1-Wire, CAN, WS2812, NEC IR, PS/2, pulse width, edge counter, quadrature
+encoder, USB, cam switch, GPS NMEA. They are the code of \file{logic.elf} built for the browser (\file{la\_decoder.wasm}), so
+the frames are those of the device. The frames are drawn under the lanes and listed in \ui{List}
+(a click shows the frame). \ui{File}: VCD (all or X1..X2), CSV of the frames, PNG; a VCD file
+opens as a capture.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.990]{figs/en/s130.png}
+\caption{The page \file{la/}: a CAN frame of the generator on lane D decoded, the generator menu with the frame decoded back.}\label{fig:6.3}
+\end{figure}
+
+\emph{Counters.} \ui{Enc.}: the gated counters of \file{LAFPGA.BIN} 9.06 (section~\ref{sec:4.10}): lanes and edges of
+X and Y, the gate and its edge, start / stop or continuous, the count (edges or quadrature),
+the sample rate, the filter; the window now and the list of the closed windows (number, X,
+Y, time, X/Y; in quadrature the signed steps, lines and errors), CSV.
+
+\emph{Generator.} Wave Out (3.3 V push-pull, one line) sends: UART (5..9 bits, parity, stop bits,
+inverted, text or hex), DMX512, LIN (break, PID, classic / enhanced checksum), CAN 2.0A /
+2.0B (stuffing, CRC15, ACK slot, remote frames), 1-Wire (reset, simulated presence, bytes),
+NEC IR (repeat codes; receiver output or 38 kHz carrier for an IR LED), WS2812, Manchester, pulses, the hardware square wave (TIM4, up to 18 MHz), bits or levels with times,
+and a captured lane between X1 and X2 (\ui{File}, \ui{Replay}). Once, n times or endless, with a
+gap; optionally with every capture (Wave Out to an input: a loopback test). Before it is sent
+every signal is decoded back by the same decoders; the preview shows the frames and ✓
+when they are the expected values. The page sends the signal as runs of ticks (72 MHz /
+div, at most 4 MHz, up to 8192 runs); DMA writes them to the port from a circular table
+that an interrupt refills, so a sequence may be long and repeated while USB commands go
+on. I2C, SPI and PS/2 need more output lines than the DS203 has.
+
+\section{Frequency response (\file{fra/})}\label{sec:6.4}
+
+The page of \file{freq.elf} (figure~\ref{fig:6.4}): the gain (yellow, dB or dBV) and in mode A/B the phase
+(blue) against the frequency on a logarithmic axis, the gain axis fitted to the points; the
+points with a clipped input are red. The mouse over the plot moves the cursor: frequency,
+gain, phase, the amplitudes of A and B. The panel: \ui{Run sweep}, \ui{Calibrate} (both inputs on
+Wave Out), \ui{Stop}; the start and stop frequency, the points, the mode (A in dBV or A/B), the
+coupling, the amplitude of the generator (the items of the device, changed only while no
+sweep runs); \ui{Save CSV}.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.990]{figs/en/s131.png}
+\caption{The frequency response page: a second order low pass, the cursor at the corner frequency.}\label{fig:6.4}
+\end{figure}
+
+\section{Frequency over time (\file{ftime/})}\label{sec:6.5}
+
+The page of \file{ftime.elf}: the frequency against the time (the capture with the step, or the
+log), the axis fitted to the values, mean, minimum and maximum, the cursor under the
+mouse. The panel: \ui{Run} / \ui{Stop}, \ui{One capture} (capture) or \ui{Clear} (log), the mode, the source,
+the coupling and V/div (analog inputs), the span (capture), the step, the method of the log
+(ADC or the counters of the FPGA); \ui{Save CSV}. A change that loses a log not saved is asked
+on the page.
+
+\chapter{Troubleshooting and FAQ}\label{sec:7}
+
+\begin{description}
+
+\item[The device starts the oscilloscope and I want the application list.] Press and hold
+\key{F2} (or \key{F3}) when the start screen appears, not before switching on (section~\ref{sec:2.6},
+chapter~\ref{sec:2}).
+
+\item[The oscilloscope shows no trace.] Check \ui{Enabled} of the channel, the position of the
+trace (\ui{V. Position}) and the V/div; press \key{F3} for the automatic setup; \ui{Trig Norm} without
+a trigger shows nothing (use \ui{Auto}).
+
+\item[\ui{AUTO: no signal}.] The signal is too small or missing; connect the probe, check the coupling
+(not \ui{GND}).
+
+\item[Voltages are shifted.] Run \ui{Zero cal} (probes disconnected) and, if the gain is wrong,
+\file{minical.elf}.
+
+\item[The decoder shows nothing or wrong data.] Check the lane assignment (\ui{Setup}), the polarity and the rate (\ui{Auto} or the right one), and that there are enough samples per bit
+(the oscilloscope: \ui{fs}; the logic analyzer: \ui{rate too low} warns at less than 3). The oscilloscope decodes only the samples of the buffer.
+
+\item[\ui{LAFPGA.BIN missing or not the logic analyzer image}.] Copy \file{LAFPGA.BIN} to the root of
+the disk, next to \file{logic.elf}.
+
+\item[The logic analyzer shows \ui{no trigger}.] No edge came for the chosen trigger source;
+check the source and the threshold of A / B, or use \ui{Trig none}.
+
+\item[\ui{no match \#n} again and again.] The condition is never met in a capture: check the value
+and the mask (for I2C the 7-bit address, not the byte 0xA0), the lanes and the occurrence; stop with \key{F1}.
+
+\item[\ui{1024 frames max}.] The capture has more frames than the decoder stores; zoom in to a
+shorter part or lower the rate.
+
+\item[The channels C and D read wrong levels.] Their threshold is about 1.6 V and the protection is weak; do not apply more than 5 V.
+
+\item[A file was not saved.] The disk may be full or write protected; the status shows \ui{Error} /
+\ui{save error}.
+
+\item[The device was switched off while the logic analyzer ran.] Nothing to do: the oscilloscope FPGA image is loaded again at the next power up.
+
+\end{description}
+
+\appendix
+
+\chapter{Files on the disk}\label{sec:A}
+
+{\tablefont
+\begin{tabular}{@{}p{206.0pt}p{240.8pt}@{}}
+\toprule
+\file{File} & Description \\
+\midrule
+\file{shell.elf} & application list; started at power up when \file{LASTAPP.CFG} is absent or \key{F2} / \key{F3} is held \\
+\file{miniosc.elf} & oscilloscope and generator (gabmini) \\
+\file{minical.elf} & manual calibration of CH1 / CH2 (MiniCal) \\
+\file{logic.elf} & logic analyzer \\
+\file{LAFPGA.BIN} & FPGA image of the logic analyzer (30000 to 140000 bytes, version 9.01 .. 9.06) \\
+\file{fpgatest.elf} & tester of the FPGA 2.67 / 2.68 \\
+\file{fpgaload.elf} & FPGA loader from the disk (test load, backup \file{FPGABAK.BIN}, flash write) \\
+\file{freq.elf} & frequency response analyzer, Bode plot \\
+\file{ftime.elf} & frequency over time (capture and log) \\
+\file{V267FPGA.BIN, V268FPGA.BIN, CFG\_FPGA.ADR} & FPGA 2.67 / 2.68 (68088 bytes), flashed via DFU \\
+\file{MINIOSC.CFG} & settings of the oscilloscope \\
+\file{GENWAVE.DAT} & custom wave of the generator (Edit: \ui{Save} / \ui{Load}) \\
+\file{MINICAL.CFG} & calibration: for CH1 and CH2 and ranges 50 mV …10 V zero and gain (one sector, magic \file{GMCA}, version 3) \\
+\file{LOGICDEC.CFG} & decoder setup of the logic analyzer (one sector) \\
+\file{LASTAPP.CFG} & name of the last started application \\
+\file{SHELL.CFG} & mode of the application list: \file{A} programs (tiles), \file{F} file manager \\
+\file{SYSTEM.CFG} & brightness, volume and sleep of the display (tab System) \\
+\file{LANG.CFG} & language code of the interface (\file{UK}; absent or \file{EN}: English) \\
+\file{LANG/UK/OSC.TXT, LOGIC.TXT} & translations of the oscilloscope and the logic analyzer (UTF-8, \file{"English" = "translation"}) \\
+\file{WAV000.CSV …} & oscilloscope samples: \file{sample,CH1\_V,CH2\_V,CH3,CH4} \\
+\file{SCR000.BMP …} & oscilloscope screenshots \\
+\file{LA000.VCD …} & logic analyzer capture (Value Change Dump, 1 ps) \\
+\file{LA000.CSV …} & decoded frames: \file{time\_ns,lane,role,frame} \\
+\file{LA000.BMP …} & logic analyzer screenshots \\
+\file{FT000.CSV …} & frequency over time: \file{t\_s;f\_Hz} (time in s, frequency in Hz with 3 decimals; empty: no frequency) \\
+\bottomrule
+\end{tabular}}
+
+\chapter{Limits}\label{sec:B}
+
+{\tablefont
+\begin{tabular}{@{}p{161.0pt}p{285.8pt}@{}}
+\toprule
+\multicolumn{2}{@{}l}{\textbf{Oscilloscope}} \\
+\midrule
+Time base & 417 ns …1 s per division, 21 values, 30 samples per division \\
+Sampling rate & 72 MS/s …30 S/s \\
+Sample buffer & 4096 samples (\ui{Buf:Full}), one screen (\ui{Buf:Scr}) or 2048 min / max pairs (\ui{Buf:Peak}, FPGA 2.68, 5 µs/div and slower) \\
+Sensitivity & 50 mV …10 V per division × probe (1, 10, 100, 1000) \\
+Trigger level, \ui{Pulse dT}, \ui{HoldOff ms} & 0 …255; 0 …4096; 0 …4096 ms \\
+Measurements & 4 at a time, 15 types, statistics of up to 9999 values \\
+FFT & 1024 samples (512 / 256 if shorter, 256 with \ui{Buf:Scr}), Hann, harmonics H2 …H9, 80 dB range \\
+Reference trace & 150 points \\
+Decoders & 12 protocols; the buffer holds about 170 decoded items \\
+Generator & from 0.1 Hz, square wave up to 12 MHz; AM / FM rate 0.1 …100000 Hz; sweep time 0.1 …999.9 s \\
+PID & \ui{Set point} 0 …30 V, \ui{Kp} 0 …100, \ui{Ki} 0 …1000 /s, \ui{Kd} 0 …10 s, \ui{Period} 10 …5000 ms \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Logic analyzer}} \\
+\midrule
+Channels & A, B (threshold −0.5 …30 V, step 50 mV), C, D (digital, ≤5 V) \\
+Sampling rate & 72 MS/s …30 S/s, 21 values \\
+Capture & 4095 changes; one word covers up to 16384 samples \\
+Pretrigger & 10, 25, 50, 75, 90 \% (protocol trigger: 10 \%) \\
+Trigger accepted & after the pretrigger words or 0.2 s at the latest \\
+Zoom & down to 8 columns per sample \\
+Decoded frames & at most 1024 per capture \\
+Samples per bit & at least 3, better 8 or more \\
+Trigger \ui{Occurrence} & 1 …99 \\
+Value / mask & 8 hexadecimal digits; \ui{Time us} and \ui{Number}: up to 9999999 \\
+Files & \file{LAnnn.VCD}, \file{.CSV}, \file{.BMP}, nnn = 000 …999; \file{LOGICDEC.CFG} \\
+\bottomrule
+\end{tabular}}
+
+\end{document}
