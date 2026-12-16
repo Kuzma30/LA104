@@ -29,6 +29,7 @@ class CWndUserManager : public CWnd, CFolder
 	CFolder			m_folder;
 	bool m_bApps{true};         // programs as tiles (only *.ELF of the root)
 	bool m_bUk{false};          // LANG.CFG: UK
+	char m_strLang[4];          // LANG.CFG: EN, UK, ... (the directories of LANG/)
 	int m_nApp{0};              // selected tile
 	int m_nAppRow{0};           // first row shown
 
@@ -62,5 +63,7 @@ private:
 	void PaintHint(const char* strHint);
 	void DrawTile(int i, bool bSelected);
 	void OnKeyApps(int nKey);
+	void NextLanguage();
+	const char* AppsHint();
 	static int CompareApp( BIOS::FAT::TFindFile& fA, BIOS::FAT::TFindFile& fB );
 };

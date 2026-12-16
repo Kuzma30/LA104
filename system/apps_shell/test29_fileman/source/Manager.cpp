@@ -138,8 +138,9 @@ static const TApp arrApps[] = {
 	{ "FPGATEST.ELF", "FPGA test",    "Тест FPGA",    4, RGB565(ff60ff) },
 	{ "FPGALOAD.ELF", "FPGA load",    "FPGA завант.", 5, RGB565(60a0ff) },
 	{ "FTIME.ELF",    "Freq vs time", "Частота(t)",   6, RGB565(ff8080) },
+	{ "DMM.ELF",      "Multimeter",   "Мультиметр",   7, RGB565(ffd040) },
 };
-static const int OtherIcon = 7;
+static const int OtherIcon = 8;
 
 static bool SameName(const char* a, const char* b)
 {
@@ -211,11 +212,26 @@ static int TextWidth(const char* str)
 	return n * 8;
 }
 
+// the code of a language: up to 3 letters, upper case ("" -> EN)
+static void LangCode(char* code, const char* str)
+{
+	int n = 0;
+	while (n < 3 && ((str[n] >= 'a' && str[n] <= 'z') || (str[n] >= 'A' && str[n] <= 'Z')))
+	{
+		code[n] = str[n] >= 'a' ? str[n] - 32 : str[n];
+		n++;
+	}
+	code[n] = 0;
+	if (n < 2)
+		strcpy(code, "EN");
+}
+
 void CWndUserManager::ReadConfig()
 {
 	char str[16];
 	ReadLine("LANG.CFG", str, sizeof(str));
-	m_bUk = SameName(str, "UK");
+	LangCode(m_strLang, str);
+	m_bUk = strcmp(m_strLang, "UK") == 0;
 	// SHELL.CFG: F = the file list, otherwise the programs
 	ReadLine("SHELL.CFG", str, sizeof(str));
 	m_bApps = !(str[0] == 'F' || str[0] == 'f');
@@ -249,6 +265,68 @@ void CWndUserManager::SetMode(bool bApps)
 	m_nApp = m_nAppRow = 0;
 	Reload();
 	Invalidate();
+}
+
+// the language of the programs (LANG.CFG, as the System menu of the
+// oscilloscope): EN and the directories of LANG/ in turn; the shell itself
+// is in English or Ukrainian, the programs take the file at their start
+void CWndUserManager::NextLanguage()
+{
+	enum { MaxLang = 8 };
+	char codes[MaxLang][4];
+	int n = 1;
+	strcpy(codes[0], "EN");
+	char path[8];
+	strcpy(path, "LANG");
+	if (BIOS::FAT::OpenDir(path) == BIOS::FAT::EOk)
+	{
+		BIOS::FAT::TFindFile f;
+		while (n < MaxLang && BIOS::FAT::FindNext(&f) == BIOS::FAT::EOk)
+		{
+			int k = strlen(f.strName);
+			if (!(f.nAtrib & BIOS::FAT::EDirectory) || f.strName[0] == '.' || k < 2 || k > 3)
+				continue;
+			char c[4];
+			LangCode(c, f.strName);
+			if (strcmp(c, "EN") != 0)
+				strcpy(codes[n++], c);
+		}
+	}
+	int i = 0;
+	while (i < n && strcmp(codes[i], m_strLang) != 0)
+		i++;
+	const char* next = codes[(i + 1) % n];       // an unknown code: the first after EN
+	if (n == 1)
+	{
+		BIOS::SYS::Beep(100);                    // no LANG/ directory: English only
+		PaintHint(m_bUk ? "Немає теки LANG/" : "No LANG/ directory");
+		return;
+	}
+	uint8_t sector[BIOS::FAT::SectorSize];
+	memset(sector, 0, sizeof(sector));
+	int len = strlen(next);
+	memcpy(sector, next, len);
+	sector[len++] = '\r';
+	sector[len++] = '\n';
+	if (BIOS::FAT::Open("LANG.CFG", BIOS::FAT::IoWrite) != BIOS::FAT::EOk)
+	{
+		PaintHint(m_bUk ? "Помилка запису LANG.CFG" : "LANG.CFG: write error");
+		return;
+	}
+	BIOS::FAT::Write(sector);
+	BIOS::FAT::Close(len);
+	strcpy(m_strLang, next);
+	m_bUk = strcmp(m_strLang, "UK") == 0;
+	Reload();
+	Invalidate();
+}
+
+const char* CWndUserManager::AppsHint()
+{
+	static char str[48];
+	strcpy(str, m_bUk ? "F1 запуск  F3 файли  F4 мова " : "F1 run  F3 files  F4 language ");
+	strcat(str, m_strLang);
+	return str;
 }
 
 // tiles: columns of at least 100 pixels, rows between the title and the hint
@@ -358,15 +436,20 @@ void CWndUserManager::PaintApps()
 	else
 		for (int i = m_nAppRow * AppCols; i < (m_nAppRow + AppRows) * AppCols; i++)
 			DrawTile(i, i == m_nApp);
-	PaintHint(m_bUk ? "F1 запуск   F3 файли" : "F1 run   F3 files");
+	PaintHint(AppsHint());
 }
 
 void CWndUserManager::OnKeyApps(int nKey)
 {
+	if (nKey == BIOS::KEY::F4)
+	{
+		NextLanguage();
+		return;
+	}
 	int nCount = m_arrFiles.GetSize();
 	if (nCount == 0)
 		return;
-	if (nKey == BIOS::KEY::Enter || nKey == BIOS::KEY::F4)
+	if (nKey == BIOS::KEY::Enter)
 	{
 		static char strRoot[1] = "";
 		Exec(strRoot, m_arrFiles[m_nApp].strName);
@@ -392,7 +475,7 @@ void CWndUserManager::OnKeyApps(int nKey)
 	}
 	DrawTile(nOld, false);
 	DrawTile(m_nApp, true);
-	PaintHint(m_bUk ? "F1 запуск   F3 файли" : "F1 run   F3 files");
+	PaintHint(AppsHint());
 }
 
 void CWndUserManager::InitFileList()
@@ -457,6 +540,7 @@ void CWndUserManager::SortFileList()
 CWndUserManager::CWndUserManager()
 {
 	strcpy( m_strCurrentPath, "" );
+	strcpy( m_strLang, "EN" );
 }
 
 void CWndUserManager::Create(CWnd *pParent, ui16 dwFlags)
