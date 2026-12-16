@@ -68,6 +68,7 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
   ok(reg[0x16] === 15 && p.arm === Math.min(0x7fff, Math.trunc(24e6 * 0.2 / 1024) + 1), 'plan lanes / arm');
   ok(LA.plan(Object.assign({}, s, { rate: 0, lanes: 4 | 8 }), 902).lanes === 3, '72 MS/s: only C, D');
   ok(!LA.plan(s, 901).regs.some(r => r[0] === 0x16), 'LAFPGA 9.01: no lane register');
+  ok(LA.lanesOn(12, 0) === 3 && LA.lanesOn(13, 0) === 1 && LA.lanesOn(12, 1) === 12 && LA.lanesOn(0, 3) === 15, 'lanesOn: 72 MS/s without A, B');
   const pa = LA.plan(Object.assign({}, s, { trig: { lane: 0, rise: true } }), 902);
   ok(Object.fromEntries(pa.regs)[1] === pa.a.thr && Object.fromEntries(pa.regs)[0] === 1, 'trigger on A: the threshold of A');
 

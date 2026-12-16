@@ -108,6 +108,24 @@ class FakeDev {
   await App.devSync(true);
   ok(dev.log.length === 1, 'nothing changed: only the hash read');
 
+  // 72 MS/s on the device with the setting A, B (kept for the lower rates):
+  // the device captures C, D, the page shows C, D
+  dev.v[1] = 0; dev.v[2] = 4 | 8;
+  await App.devSync(true);
+  ok(S.rate === 0 && S.lanes === 12 && App.lanesOn() === 3, '72 MS/s, setting A B: C, D captured');
+  ok(!S.show[0] && !S.show[1] && S.show[2] && S.show[3], '72 MS/s: C, D shown, A, B not');
+  ok(LA.plan(S, 902).lanes === 3, '72 MS/s: the plan of the page C, D');
+  App.changed = () => {};
+  App.toggleLane(0);
+  ok(S.lanes === 12, '72 MS/s: A can not be switched on');
+  App.toggleLane(3);
+  await App.devPush();
+  ok(S.lanes === 1 && dev.v[2] === 1 && S.show[2] && !S.show[3], '72 MS/s: D off, the setting C to the device');
+  // back to a lower rate: the setting of the device again
+  dev.v[1] = 6; dev.v[2] = 12;
+  await App.devSync(true);
+  ok(App.lanesOn() === 12 && S.show[0] && S.show[1] && !S.show[2], '24 MS/s: A, B again');
+
   console.log(fails ? fails + ' FAILED' : 'all ok');
   process.exit(fails ? 1 : 0);
 })();

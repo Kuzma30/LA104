@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261216a',
+  ver: '20261216b',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -21,6 +21,16 @@ const LA = {
   pres: [10, 25, 50, 75, 90],
 
   rate(i) { return this.Clock / this.divs[i]; },
+  // the lanes captured with the setting mask at rate i (logic.elf LanesOn):
+  // A, B (the ADC against a threshold) do not work at 72 MS/s, there the
+  // lanes are those of the setting without A, B (C and D when none is left);
+  // the setting itself is kept for the lower rates
+  fast(i) { return this.divs[i] === 1; },
+  lanesOn(mask, i) {
+    let m = mask & 15;
+    if (this.fast(i)) { m &= 3; if (!m) m = 3; }
+    return m || 15;
+  },
   state(e) { return e >>> 28; },
   time(e) { return e & this.TimeMask; },
   ev(state, t) { return ((state << 28) | (t & this.TimeMask)) >>> 0; },
@@ -172,9 +182,7 @@ const LA = {
     const pre = src >= 0 ? Math.trunc(4094 * s.pre / 100) : 0;
     const rate = this.rate(s.rate);
     const arm = Math.min(0x7fff, Math.trunc(rate * 0.2 / 1024) + 1);
-    let lanes = s.lanes & 15;
-    if (this.divs[s.rate] === 1) { lanes &= 3; if (!lanes) lanes = 3; }   // 72 MS/s: only C, D
-    if (!lanes) lanes = 15;
+    const lanes = this.lanesOn(s.lanes, s.rate);
     const regs = [[0x00, mode], [0x01, vthr], [0x06, 4094 & 255], [0x07, 4094 >> 8], [0x08, pre & 255], [0x09, pre >> 8],
       [0x10, a.thr], [0x11, a.hys], [0x12, b.thr], [0x13, b.hys], [0x14, arm & 255], [0x15, arm >> 8]];
     if (version >= 902) regs.push([0x16, lanes]);
@@ -304,7 +312,7 @@ const LA = {
       } else if (!n || this.state(ev[n - 1]) !== st) ev.push(this.ev(st, e.t));
     }
     // the lanes that are off take no words (FPGA 9.02): their bits stay 0
-    const mask = s.lanes & 15 || 15;
+    const mask = this.lanesOn(s.lanes, s.rate);
     let evl = [];
     for (const e of ev) {
       const st2 = this.state(e) & mask;

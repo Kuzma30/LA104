@@ -92,6 +92,7 @@ button.key.runkey, button.key.singlekey, button.key.autokey { padding: 11px 4px;
 button.key.autokey { background: linear-gradient(#5a5f67, #3b4047); }
 button.key.chkey { color: var(--c); padding: 8px 2px; }
 button.key.chkey.lit-ch { background: linear-gradient(color-mix(in srgb, var(--c) 85%, #fff), color-mix(in srgb, var(--c) 70%, #000)); color: #111; box-shadow: 0 0 9px color-mix(in srgb, var(--c) 60%, transparent); }
+button.key.chkey.off { opacity: .35; }
 button.key.chkey.sel { outline: 2px solid #fff; outline-offset: 1px; }
 button.key.menukey { padding: 6px 2px; font-size: 10px; }
 

@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261216a',
+  ver: '20261216b',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -121,8 +121,8 @@ const App = {
   devApply(id, v) {
     const S = this.S, g = S.gc;
     switch (+id) {
-      case 1: if (v >= 0 && v < LA.divs.length) S.rate = v; break;
-      case 2: if (v & 15) { S.lanes = v & 15; for (let k = 0; k < 4; k++) S.show[k] = !!(S.lanes & LA.laneBit[k]); } break;
+      case 1: if (v >= 0 && v < LA.divs.length) { const f = LA.fast(S.rate); S.rate = v; if (LA.fast(v) !== f) this.showLanes(); } break;
+      case 2: if (v & 15) { S.lanes = v & 15; this.showLanes(); } break;
       case 3: S.pre = v; break;
       case 4: S.thr[0] = v; break;
       case 5: S.thr[1] = v; break;
@@ -658,9 +658,20 @@ const App = {
     this.renderTop(); this.updateFront(); View.draw(); this.renderInfo();
     if (rerun && this.demo && this.mode === 'stop') { this.mode = 'single'; this.runLoop(); }
   },
+  // the lanes captured now (at 72 MS/s only C, D: LA.lanesOn); S.lanes
+  // keeps the setting as logic.elf does
+  lanesOn() { return LA.lanesOn(this.S.lanes, this.S.rate); },
+  // the lanes shown = the lanes captured (after a change of the setting or
+  // of the rate to / from 72 MS/s)
+  showLanes() { const m = this.lanesOn(); for (let k = 0; k < 4; k++) this.S.show[k] = !!(m & LA.laneBit[k]); },
+  setRate(v) {
+    const S = this.S, f = LA.fast(S.rate);
+    S.rate = Math.max(0, Math.min(LA.divs.length - 1, v));
+    if (LA.fast(S.rate) !== f) this.showLanes();
+  },
   stepRate(d) {
     const S = this.S;
-    S.rate = Math.max(0, Math.min(LA.divs.length - 1, S.rate - d));
+    this.setRate(S.rate - d);
     this.changed(true);
     if (S.panel === 'capture') this.renderPanel();
   },
@@ -678,10 +689,17 @@ const App = {
     if (S.panel === 'trig') this.renderPanel();
   },
   toggleLane(k) {
-    const S = this.S;
-    S.lanes ^= LA.laneBit[k];
-    if (!(S.lanes & 15)) S.lanes = LA.laneBit[k];
-    S.show[k] = !!(S.lanes & LA.laneBit[k]);
+    const S = this.S, b = LA.laneBit[k];
+    if (LA.fast(S.rate)) {
+      // 72 MS/s: only C, D (as the key of logic.elf: the setting becomes
+      // the set of C, D shown)
+      if (b & ~3) { this.setStatus(t('72 MS/s: only C and D.'), 'err'); return; }
+      S.lanes = (this.lanesOn() ^ b) || b;
+    } else {
+      S.lanes ^= b;
+      if (!(S.lanes & 15)) S.lanes = b;
+    }
+    this.showLanes();
     this.changed(true);
     if (S.panel === 'capture') this.renderPanel();
   },
@@ -756,7 +774,7 @@ const App = {
     F.menuoff.className = 'key menukey' + (!S.menuOff ? ' lit' : '');
     F.run.className = 'key runkey ' + (this.mode === 'run' ? 'lit-green' : this.mode === 'stop' ? 'lit-red' : '');
     F.single.className = 'key singlekey' + (this.mode === 'single' ? ' lit-orange' : '');
-    for (let k = 0; k < 4; k++) F['lane' + k].className = 'key chkey' + ((S.lanes & LA.laneBit[k]) ? ' lit-ch' : '');
+    for (let k = 0; k < 4; k++) F['lane' + k].className = 'key chkey' + ((this.lanesOn() & LA.laneBit[k]) ? ' lit-ch' : '') + (LA.fast(S.rate) && k < 2 ? ' off' : '');
     F.tsrc.textContent = S.trig.lane < 0 ? t('NONE') : LA.laneName[S.trig.lane];
     F.tsrc.className = 'key small' + (S.trig.lane >= 0 ? ' lit' : '');
     F.tedge.textContent = S.trig.rise ? '↑ ' + t('RISE') : '↓ ' + t('FALL');
@@ -821,10 +839,10 @@ const App = {
     const ch = (fn) => v => { fn(v); this.changed(true); this.renderPanel(); };
     const span = c => this.fmtT(4095 * 16384 / LA.rate(c));
     return [
-      this.row(t('Sample rate'), this.select(LA.divs.map((d, i) => [i, this.rateText(i)]), S.rate, ch(v => { S.rate = +v; }))),
+      this.row(t('Sample rate'), this.select(LA.divs.map((d, i) => [i, this.rateText(i)]), S.rate, ch(v => { this.setRate(+v); }))),
       h('div', { class: 'hint' }, t('Run length capture: 4095 changes of the lanes that are on; a quiet line costs nothing (up to') + ' ' + span(S.rate) + '). ' +
         t('Resolution') + ' ' + this.fmtT(1 / LA.rate(S.rate)) + '.' + (LA.divs[S.rate] === 1 ? ' ' + t('72 MS/s: only C and D.') : '')),
-      this.row(t('Lanes'), h('div', { class: 'seg' }, [0, 1, 2, 3].map(k => h('button', { class: (S.lanes & LA.laneBit[k]) ? 'on' : '',
+      this.row(t('Lanes'), h('div', { class: 'seg' }, [0, 1, 2, 3].map(k => h('button', { class: (this.lanesOn() & LA.laneBit[k]) ? 'on' : '', disabled: LA.fast(S.rate) && k < 2,
         style: '--c:' + LA.laneColor[k], onclick: () => this.toggleLane(k) }, LA.laneName[k])))),
       Dev.version && Dev.version < 902 ? h('div', { class: 'hint err' }, t('LAFPGA.BIN 9.01: all lanes are captured (9.02 can switch them off)')) : null,
       this.row(t('Mode'), this.seg([[true, t('Repeat')], [false, t('Single')]], S.repeat, ch(v => { S.repeat = v; }))),
@@ -1228,7 +1246,7 @@ const App = {
       this.row(t('Mode'), this.seg([[false, t('start / stop')], [true, t('continuous')]], G.cont, set(v => { G.cont = v; }))),
       this.row(t('Count'), this.seg([[false, t('edges')], [true, t('quadrature')]], !!G.quad, set(v => { G.quad = v; }))),
       G.quad ? h('div', { class: 'hint' }, t('Quadrature: X = A, Y = B of an encoder. X counts the steps with their sign (4 per line), so a change of the direction in the window gives the net movement; Y counts the errors (A and B in one sample).')) : null,
-      this.row(t('Sample rate'), this.select(LA.divs.map((d, i) => [i, this.rateText(i)]).slice(1), S.rate, set(v => { S.rate = +v; }))),
+      this.row(t('Sample rate'), this.select(LA.divs.map((d, i) => [i, this.rateText(i)]).slice(1), S.rate, set(v => { this.setRate(+v); }))),
       this.row(t('Filter'), this.select(LA.gcFilters.map(f => [f, f + ' = ' + this.fmtT((f + 1) / rate)]), G.flt, set(v => { G.flt = +v; }))),
       h('div', { class: 'rowbtn' },
         h('button', { class: 'primary', onclick: () => this.encStart() }, this.encOn ? t('Clear') : t('Start')),

@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261216a',
+  ver: '20261216b',
   lang: 'en',
   uk: {
     'Chip': 'Мікросхема',
