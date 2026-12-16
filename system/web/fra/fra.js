@@ -3,7 +3,7 @@
 // calibration as on the screen of the device), |A|, |B|, ok.
 
 const Fra = {
-  ver: '20261208a',
+  ver: '20261216a',
   freq: [1, 2, 5, 10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 10e3, 20e3, 50e3, 100e3, 200e3],
   points: [10, 20, 50, 100],
   amp: [25, 50, 75, 100],

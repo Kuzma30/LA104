@@ -42,6 +42,7 @@ connects by itself when it is opened directly.
 | logic.elf | 2 | `la/` | logic analyzer, protocol decoders (those of logic.elf and, only on the page, those of sigrok in Python: more protocols and the chip decoders over I2C, SPI, UART, 1-Wire, USB in the menu Decode, `la/sigrok/README.md`), protocol generator, encoder counters (`LAFPGA.BIN` loaded by logic.elf) |
 | freq.elf | 3 | `fra/` | frequency response: the items of the device, sweep / calibration, gain and phase, cursor, CSV |
 | ftime.elf | 4 | `ftime/` | frequency over time: the items, run / stop, one capture or clear the log, the curve with the cursor, CSV |
+| dmm.elf | 5 | `dmm/` | multimeter: the reading, min / max / mean, all values of the input, the trend of the device, hold, rel, the settings, CSV |
 
 The device keeps its own screen and keys in every program: what is changed
 on the device shows on the page (the settings are read again about once a
@@ -71,7 +72,7 @@ Text commands `NS::Func(args);` one at a time (at most 63 bytes), answer
 `{ret:N}`; bulk answers `{bulk:N,bps:24}`, N bytes, `{ret:0}`. Arguments:
 up to 6 integers (decimal, negative, 0x hex) or "strings".
 
-- OS (all programs): `SYS::App()` (1 osc, 2 la, 3 fra, 4 ftime),
+- OS (all programs): `SYS::App()` (1 osc, 2 la, 3 fra, 4 ftime, 5 dmm),
   `SYS::Web()` (version 1), `MEM::Read32 / Write32`, `MEM::GetBufferSize()`
   (2048: the page checks that the answers are in step), `CAL::Load()`
   (MINICAL.CFG in the RAM, its address).
@@ -99,6 +100,9 @@ up to 6 integers (decimal, negative, 0x hex) or "strings".
   `FRA::Read()` (6 floats per point).
 - ftime.elf: `FT::Get(id) / Set(id, v)`, `FT::Run(on)`, `FT::Clear()`,
   `FT::Read(from, n)` (floats in Hz).
+- dmm.elf: `DMM::Get(id) / Set(id, v)`, `DMM::Meas()` (16 floats: the
+  values, the valid functions, min / max / mean / count, the value shown),
+  `DMM::Read(from, n)` (the trend, floats, NaN: none), `DMM::Clear()`.
 
 ## Files
 
@@ -106,9 +110,9 @@ up to 6 integers (decimal, negative, 0x hex) or "strings".
 index.html, start.js     the start page
 common/link.js           UsbLink: commands, bulk answers, raw upload
 common/route.js          SYS::App -> page, connect without a click, back on loss
-common/ui.js, site.css   the common part of the start page, fra, ftime
+common/ui.js, site.css   the common part of the start page, fra, ftime, dmm
 osc/                     the oscilloscope page (osc/README.md, osc/wasm: decoder.wasm from 58_gabmini)
-fra/ ftime/              the pages (data in fra.js / ftime.js, DOM in page.js)
+fra/ ftime/ dmm/         the pages (data in fra.js / ftime.js / dmm.js, DOM in page.js)
 la/                      the logic analyzer page (la/wasm: la_decoder.wasm from 66_logic decode.h)
 la/sigrok/               the sigrok decoders (GPL-3.0-or-later): decoders.zip, decoders.json, the Pyodide worker
 serve.py / .sh / .bat    http://localhost:8203/ without caching
@@ -117,7 +121,7 @@ serve.py / .sh / .bat    http://localhost:8203/ without caching
 ## Tests
 
 ```
-node test/test_pages.js        fra / ftime data, routing, the link with a simulated program
+node test/test_pages.js        fra / ftime / dmm data, routing, the link with a simulated program
 node osc/test/test_usb.js      (and test_dsp, test_gen, test_decoder) the oscilloscope page
 node la/test/test_la.js        the logic analyzer page against the C++ of the device
 node la/test/test_usb.js       RPC, bulk, upload of the generator

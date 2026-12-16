@@ -1,9 +1,9 @@
-// The common part of the pages osc, fra, ftime and the start page: the
+// The common part of the pages osc, fra, ftime, dmm and the start page: the
 // element builder, the translation (English / Ukrainian) and the life of a
 // page with its program on the DS203 (common/route.js).
 
 const Ui = {
-  ver: '20261208a',
+  ver: '20261216a',
   lang: 'en',
   dict: {},
 

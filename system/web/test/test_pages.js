@@ -1,4 +1,4 @@
-// node test/test_pages.js: the data of the pages fra, ftime (decoding
+// node test/test_pages.js: the data of the pages fra, ftime, dmm (decoding
 // of the bulk answers, measurements, time axis, CSV), the routing table and
 // the link (common/link.js) against a simulated device with the commands of
 // the programs (FRA::Read, FT::Read, SYS::App). The page osc/ has its own
@@ -8,17 +8,17 @@ global.UsbLink = require('../common/link.js');
 global.Route = require('../common/route.js');
 const { Ui } = require('../common/ui.js');
 global.Ui = Ui;
-const Fra = require('../fra/fra.js'), Ft = require('../ftime/ftime.js');
+const Fra = require('../fra/fra.js'), Ft = require('../ftime/ftime.js'), Dmm = require('../dmm/dmm.js');
 let fails = 0, checks = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log('FAIL', m); } };
 const near = (a, b, e, m) => ok(Math.abs(a - b) <= e, m + ': ' + a + ' vs ' + b);
 
 // versions in step (the pages refuse old files of the cache)
-for (const o of [Fra, Ft, Route]) ok(o.ver === Ui.ver, 'version ' + o.ver);
+for (const o of [Fra, Ft, Dmm, Route]) ok(o.ver === Ui.ver, 'version ' + o.ver);
 
 // ------------------------------------------------------------ routing
 ok(Route.url(1, false) === '../osc/' && Route.url(2, true) === 'la/' && Route.url(0, false) === '../index.html', 'urls');
-ok(Object.keys(Route.pages).length === 4, 'four programs');
+ok(Object.keys(Route.pages).length === 5 && Route.url(5, true) === 'dmm/' && Route.elf[5] === 'dmm.elf', 'five programs');
 
 // ------------------------------------------------------------ fra
 {
@@ -55,6 +55,19 @@ ok(Object.keys(Route.pages).length === 4, 'four programs');
   ok(Ft.step.length === 25 && Ft.logStep.length === 13 && Ft.rateDiv.length === 21, 'ft tables as ftime.elf');
 }
 
+// ------------------------------------------------------------ dmm
+{
+  const f = Float32Array.from([3.3021, 0.0117, 3.3021, 0.031, 1000.04, 0.00099996, 50.1, 3.29, 3.32, 0b1111111 | (6 << 8) | (5 << 12), 0, 3.30, 3.31, 3.305, 12, 3.3021]);
+  const m = Dmm.meas(f);
+  ok(m.ok.every(x => x) && m.fdig === 6 && m.vres === -3 && !m.over && m.stat.n === 12 && Math.abs(m.v[4] - 1000.04) < 1e-2, 'dmm meas');
+  ok(!Dmm.meas(Float32Array.from({ length: 16 }, (_, i) => i === 9 ? 1 : 0)).ok[4], 'dmm meas: valid bits');
+  ok(Dmm.text(3.3021, 0, 0, -3) === '3.302 V' && Dmm.text(0.01234, 0, 0, -4) === '12.3 mV' && Dmm.text(-0.0001, 0, 0, -3) === '0.000 V' && Dmm.text(3.3021, 0) === '3.302 V' && Dmm.text(1000.04, 4) === '1.00004 kHz' && Dmm.text(50.06, 6) === '50.1 %', 'dmm text ' + Dmm.text(1000.04, 4));
+  ok(Dmm.vdiv(4, 1) === '10V/div' && Dmm.vdiv(0, 0) === '50mV/div' && Dmm.vdiv(7, 1) === '100V/div', 'dmm V/div ' + Dmm.vdiv(0, 0));
+  const csv = Dmm.csv(Float32Array.from([1, NaN, 2]), 10, 0.5, 1, 0, true).split('\n');
+  ok(csv[0] === 't_s;B_DC_V_rel' && csv[2] === '1.050000e+1;' && csv[3].startsWith('1.100000e+1;2'), 'dmm csv ' + csv.slice(0, 4).join('|'));
+  ok(Dmm.logStep.length === 7 && Dmm.funcs.length === 7 && Dmm.Fields === 14, 'dmm tables as dmm.elf');
+}
+
 // ------------------------------------------------------------ the link with a simulated program
 class FakeDev {
   constructor(app) { this.app = app; this.inq = []; this.wait = null; this.log = []; }
@@ -78,6 +91,7 @@ class FakeDev {
       else if (/MEM::GetBufferSize/.test(cmd)) text('{ret:2048}');
       else if ((m = /FT::Read\((\d+),(\d+)\)/.exec(cmd))) bulk(new Uint8Array(Float32Array.from({ length: +m[2] }, (_, i) => 1000 + +m[1] + i).buffer));
       else if (/FRA::Read/.test(cmd)) bulk(new Uint8Array(Float32Array.from([50, 1, 0, 1, 1, 1]).buffer));
+      else if (/DMM::Meas/.test(cmd)) bulk(new Uint8Array(Float32Array.from({ length: 16 }, (_, i) => i).buffer));
       else text('{ret:-1}');
     }, 1);
     return {};
@@ -94,6 +108,8 @@ class FakeDev {
   ok(f.length === 1000 && f[0] === 1005 && f[999] === 2004, 'FT::Read through the link (4000 bytes)');
   const p = Fra.decode(await l.bulk('FRA::Read();'), 1);
   ok(p.length === 1 && p[0].f === 50, 'FRA::Read through the link');
+  const dm = Dmm.meas(Dmm.floats(await l.bulk('DMM::Meas();')));
+  ok(dm && dm.vmin === 7 && dm.stat.n === 14 && dm.shown === 15, 'DMM::Meas through the link');
   ok(d.log.every(c => c.length <= 63), 'commands fit in a packet');
   console.log(fails ? fails + ' failed of ' + checks : 'all ok (' + checks + ')');
   process.exit(fails ? 1 : 0);

@@ -130,6 +130,7 @@ After the installation the USB disk of the device contains (see also appendix~\r
 \file{minical.elf} & manual calibration of CH1 / CH2 \\
 \file{logic.elf} & logic analyzer \\
 \file{ftime.elf} & frequency over time (chapter~\ref{sec:5}) \\
+\file{dmm.elf} & multimeter (chapter~\ref{sec:dmm}) \\
 \file{LAFPGA.BIN} & FPGA image of the logic analyzer, loaded while \file{logic.elf} runs \\
 \file{fpgatest.elf, fpgaload.elf, freq.elf} & FPGA tester, FPGA loader, frequency response analyzer (not described here) \\
 \file{MINIOSC.CFG} & settings of the oscilloscope (written by the application) \\
@@ -140,6 +141,7 @@ After the installation the USB disk of the device contains (see also appendix~\r
 \file{WAVnnn.CSV, SCRnnn.BMP} & files saved by the oscilloscope \\
 \file{LAnnn.VCD, LAnnn.CSV, LAnnn.BMP} & files saved by the logic analyzer \\
 \file{FTnnn.CSV} & frequency over time: \file{t\_s;f\_Hz} \\
+\file{DMM.CFG, DMMnnn.CSV} & settings and the trend of the multimeter \\
 \bottomrule
 \end{tabular}}
 
@@ -206,7 +208,7 @@ USB disk: \file{shell.elf}, \file{miniosc.elf}, \file{minical.elf}, \file{logic.
 After a power cycle the OS starts \file{shell.elf}, the list of applications: choose one with the
 keys and start it. The list shows the programs (\file{*.ELF} in the root of the disk) as tiles with
 icons (figure~\ref{fig:2.1}); the other files are hidden there. \key{Left} / \key{Right} and \key{Up} / \key{Down} select a
-program, \key{F1} (or \key{F4}) starts it, the program started last is selected. \key{F3} switches to the file
+program, \key{F1} starts it, the program started last is selected; \key{F4} switches the language (below). \key{F3} switches to the file
 manager with all files and folders and back; the choice is kept in \file{SHELL.CFG}. The names are
 in Ukrainian with \file{LANG.CFG} (\ui{UK}).
 
@@ -233,9 +235,9 @@ screen and beeps). Leaving an application with \key{F2} also returns to the list
 
 The oscilloscope and the logic analyzer can show their texts in Ukrainian (figures~\ref{fig:2.2}
 and \ref{fig:2.3}). The language is chosen in the oscilloscope, tab System, row \ui{Language}; it is kept
-in the file \file{LANG.CFG} in the root of the disk: its first word is the language code (\file{UK}). Without
+in the file \file{LANG.CFG} in the root of the disk (the application list switches it too: \key{F4} takes \ui{EN} and the directories of \file{LANG/} in turn, the hint at the bottom shows the language now; the programs take it at their start): its first word is the language code (\file{UK}). Without
 the file, or with \file{EN}, the texts are English (built in). The translations are plain UTF-8 text
-files on the disk, one per application: \file{LANG/UK/OSC.TXT} and \file{LANG/UK/LOGIC.TXT}. Each line
+files on the disk, one per application: \file{LANG/UK/OSC.TXT}, \file{LANG/UK/LOGIC.TXT} and \file{LANG/UK/DMM.TXT}. Each line
 reads \file{"English" = "translation"}; a string without a translation stays English, so a file can
 be edited and completed on the PC. The OS of this release is needed (it draws UTF-8 and
 Cyrillic).
@@ -2135,9 +2137,96 @@ again.
 \caption{Capture with \ui{Zoom} ×8 and the cursor in the middle of the start of figure~\ref{fig:5.1} (step 100 µs).}\label{fig:5.7}
 \end{figure}
 
+\chapter{Multimeter (\file{dmm})}\label{sec:dmm}
+
+A meter on the inputs of the oscilloscope: DC and AC voltage, true RMS and peak to peak of
+CH A / CH B (through the probes, with the calibration of \file{MINICAL.CFG}), frequency, period
+and duty of CH A … CH D, with hold, a relative reading, the minimum, maximum and mean of
+the readings, a trend of the readings on the screen and a log in a CSV file (figure~\ref{fig:dmm.1}).
+The program is \file{dmm.elf} (tile \ui{Multimeter}); its texts are Ukrainian with \file{LANG/UK/DMM.TXT}.
+The colour of the reading is the colour of the input in the oscilloscope.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s133.png}
+\caption{DC voltage of CH A: the reading with the resolution of the range, min / max / mean of 411 readings, all values of the input and the trend (step 0.5 s).}\label{fig:dmm.1}
+\end{figure}
+
+\section{Keys and items}\label{sec:dmm.1}
+
+\key{Up} / \key{Down} selects an item of the two bottom lines, \key{Left} / \key{Right} changes it. \key{F1} holds the reading
+(\ui{HOLD} in the title; no captures, no points of the trend), \key{F3} clears the min / max / mean and the
+trend, \key{F4} saves the trend as \file{DMMnnn.CSV}, \key{F2} leaves the program.
+
+\begin{description}
+
+\item[\ui{CH A} … \ui{CH D}] the input; CH A / CH B analog, CH C / CH D digital (frequency, period and duty only).
+
+\item[Function] \ui{DC V} (the mean), \ui{AC V} (the RMS of the AC part), \ui{True RMS} (of DC and AC together),
+\ui{Vpp}, \ui{Frequency}, \ui{Period}, \ui{Duty} (the part of the period above the middle of the signal). A
+change clears the statistics and the trend.
+
+\item[\ui{Auto}, \ui{50mV/div} … \ui{10V/div}] the range of an analog input (with the probe: ×10 shows
+\ui{500mV/div} … \ui{100V/div}). \ui{Auto} follows the signal: a higher range when the signal reaches the
+end of the scale, a lower one when it fits with margin, and the position that keeps the
+mean in the middle of the scale, so a small ripple on a large DC voltage is seen with
+the lowest range possible. A fixed range has 0 V in the middle; a signal beyond the scale is
+\ui{OL}.
+
+\item[\ui{DC} / \ui{AC}] the coupling of the analog input (AC: the DC part is removed in front of the ADC).
+
+\item[\ui{x1} / \ui{x10}] the probe of the analog input.
+
+\item[\ui{Rel}] \key{Right}: the reading now becomes the reference, the reading shown is the difference
+(\ui{REL} in the title; again \key{Right}: a new reference); \key{Left}: off.
+
+\item[\ui{Step}] the step of the trend and of the log: 0.5 s … 60 s.
+
+\end{description}
+
+\section{Measurement}\label{sec:dmm.2}
+
+A reading is one capture of 4096 samples (the first 200 skipped). Before the first reading,
+and when the signal changes, the sample rate is searched from 72 MS/s down: the first rate
+with three rising edges gives the frequency without aliasing. Then the rate follows the
+signal (16 … 64 samples per period, a capture of at most 0.27 s from 20 Hz; for the duty
+8 times more samples per period). The mean and the RMS are taken over the whole periods
+between the first and the last rising edge, so they do not depend on where the capture
+cut the signal; without edges (DC) over 0.27 s (13.5 periods of 50 Hz).
+
+The volts are shown with the resolution of the range, as on a meter: four digits of the full
+scale (5 divisions), for example 1 mV at 1 V/div, 0.1 mV at 50 mV/div, 0.1 V at 10 V/div with a
+×10 probe. The 8-bit ADC is averaged over the capture, so the DC voltage is finer than one ADC
+step (about 1/25 of a division), but its accuracy is that of the calibration (\file{minical.elf}).
+
+The frequency is the whole periods between the first and the last edge: analog inputs with
+the threshold in the middle of the signal and a hysteresis of 1/8 of it, the time of an edge
+interpolated between two samples, digital inputs at the sample. The digits shown are those
+that the edges resolve: at most 6 for an analog input with many periods, 4 for a digital
+input at 15 kS/s (50 Hz: ±0.013 Hz). Frequencies below about 5 Hz are not measured (fewer than
+3 periods in 0.68 s); the volts are measured at any frequency.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s134.png}
+\caption{Frequency of a sine of 1 kHz on CH B: the frequency changed three times during the trend; the values of the input in the table (DC, AC, RMS, peak to peak, min, max, frequency, duty).}\label{fig:dmm.2}
+\end{figure}
+
+\section{Trend and CSV}\label{sec:dmm.3}
+
+Every step a point of the function shown (with \ui{Rel}: the difference) is added to the trend
+(none while the reading is held); 2000 points, a full trend drops its older half and goes on.
+The plot shows all points (at least 344 steps wide), the axis fitted to the values (labels longer
+than 6 characters: relative to the middle line, its value in the title of the plot). \key{F4} saves
+\file{DMMnnn.CSV}: \file{t\_s;A\_DC\_V} (the input and the function in the head, \file{\_rel} with \ui{Rel};
+the time from the start of the trend; empty: no reading).
+
+The settings are kept in \file{DMM.CFG}. While the program runs, its web page shows the
+reading in the browser (section~\ref{sec:6.6}).
+
 \chapter{The programs in the browser (WebUSB)}\label{sec:6}
 
-The usual programs \file{miniosc.elf}, \file{logic.elf}, \file{freq.elf} and \file{ftime.elf} also have a web page;
+The usual programs \file{miniosc.elf}, \file{logic.elf}, \file{freq.elf}, \file{ftime.elf} and \file{dmm.elf} also have a web page;
 there are no separate web programs. The WebUSB link is a part of the OS (flash the
 \file{system\_ds203.hex} of this release): a program opens it at its start and the computer sees the
 device 1209:db42 instead of the USB disk; at the exit of the program (\key{F2}) the disk comes
@@ -2342,6 +2431,20 @@ the coupling and V/div (analog inputs), the span (capture), the step, the method
 (ADC or the counters of the FPGA); \ui{Save CSV}. A change that loses a log not saved is asked
 on the page.
 
+\section{Multimeter (\file{dmm/})}\label{sec:6.6}
+
+The page of \file{dmm.elf} (figure~\ref{fig:6.6}): the reading in large digits with the resolution of the
+device, min / max / mean of the readings, all values of the input and the trend of the
+device (its log, saved as CSV in the browser). The panel: \ui{Hold} / \ui{Release}, \ui{Rel} (the reading
+now is the reference), \ui{Rel off}, \ui{Clear}, the input, the function, the range, the coupling, the
+probe and the step; the device shows the same settings at once.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.990]{figs/en/s135.png}
+\caption{The multimeter page: DC voltage of CH A and its trend.}\label{fig:6.6}
+\end{figure}
+
 \chapter{Troubleshooting and FAQ}\label{sec:7}
 
 \begin{description}
@@ -2402,7 +2505,14 @@ shorter part or lower the rate.
 \file{fpgaload.elf} & FPGA loader from the disk (test load, backup \file{FPGABAK.BIN}, flash write) \\
 \file{freq.elf} & frequency response analyzer, Bode plot \\
 \file{ftime.elf} & frequency over time (capture and log) \\
+\file{dmm.elf} & multimeter (voltage, frequency, duty; trend and CSV) \\
 \file{V267FPGA.BIN, V268FPGA.BIN, CFG\_FPGA.ADR} & FPGA 2.67 / 2.68 (68088 bytes), flashed via DFU \\
+\bottomrule
+\end{tabular}}
+
+{\tablefont
+\begin{tabular}{@{}p{206.0pt}p{240.8pt}@{}}
+\toprule
 \file{MINIOSC.CFG} & settings of the oscilloscope \\
 \file{GENWAVE.DAT} & custom wave of the generator (Edit: \ui{Save} / \ui{Load}) \\
 \file{MINICAL.CFG} & calibration: for CH1 and CH2 and ranges 50 mV …10 V zero and gain (one sector, magic \file{GMCA}, version 3) \\
@@ -2411,12 +2521,14 @@ shorter part or lower the rate.
 \file{SHELL.CFG} & mode of the application list: \file{A} programs (tiles), \file{F} file manager \\
 \file{SYSTEM.CFG} & brightness, volume and sleep of the display (tab System) \\
 \file{LANG.CFG} & language code of the interface (\file{UK}; absent or \file{EN}: English) \\
-\file{LANG/UK/OSC.TXT, LOGIC.TXT} & translations of the oscilloscope and the logic analyzer (UTF-8, \file{"English" = "translation"}) \\
+\file{LANG/UK/OSC.TXT, LOGIC.TXT, DMM.TXT} & translations of the oscilloscope, the logic analyzer and the multimeter (UTF-8, \file{"English" = "translation"}) \\
 \file{WAV000.CSV …} & oscilloscope samples: \file{sample,CH1\_V,CH2\_V,CH3,CH4} \\
 \file{SCR000.BMP …} & oscilloscope screenshots \\
 \file{LA000.VCD …} & logic analyzer capture (Value Change Dump, 1 ps) \\
 \file{LA000.CSV …} & decoded frames: \file{time\_ns,lane,role,frame} \\
 \file{LA000.BMP …} & logic analyzer screenshots \\
+\file{DMM.CFG} & settings of the multimeter (one sector, magic \file{DMM1}) \\
+\file{DMM000.CSV …} & trend of the multimeter: \file{t\_s;A\_DC\_V} (time in s, value; empty: no reading) \\
 \file{FT000.CSV …} & frequency over time: \file{t\_s;f\_Hz} (time in s, frequency in Hz with 3 decimals; empty: no frequency) \\
 \bottomrule
 \end{tabular}}
@@ -2453,6 +2565,19 @@ Samples per bit & at least 3, better 8 or more \\
 Trigger \ui{Occurrence} & 1 …99 \\
 Value / mask & 8 hexadecimal digits; \ui{Time us} and \ui{Number}: up to 9999999 \\
 Files & \file{LAnnn.VCD}, \file{.CSV}, \file{.BMP}, nnn = 000 …999; \file{LOGICDEC.CFG} \\
+\bottomrule
+\end{tabular}}
+
+\bigskip
+{\tablefont
+\begin{tabular}{@{}p{161.0pt}p{285.8pt}@{}}
+\toprule
+\multicolumn{2}{@{}l}{\textbf{Multimeter}} \\
+\midrule
+Voltage & CH A, CH B, 50 mV …10 V per division × probe (1, 10); resolution 4 digits of 5 divisions \\
+Frequency & CH A …CH D, about 5 Hz …9 MHz (at least 8 samples per period at 72 MS/s; the analog bandwidth of the inputs is lower) \\
+Reading & one capture of 3896 samples, at most 0.27 s from 20 Hz (0.68 s below) \\
+Trend & 2000 points, step 0.5 …60 s; \file{DMMnnn.CSV}, nnn = 000 …999 \\
 \bottomrule
 \end{tabular}}
 

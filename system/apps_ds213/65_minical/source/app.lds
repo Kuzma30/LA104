@@ -1,7 +1,7 @@
 MEMORY
 {
 /*  rom (rx)  : ORIGIN = 0x0801ed00, LENGTH = 60K*/
-  rom (rx) : ORIGIN = 0x0801c000, LENGTH = 24K
+  rom (rx) : ORIGIN = 0x0801c000, LENGTH = 16K   /* 0x08020000: the multimeter (69_dmm) */
 
   ram (rwx) : ORIGIN = 0x20004800, LENGTH = 16K
   null (rwx): ORIGIN = 0x00001000, LENGTH = 4K

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DS203 multimeter (WebUSB)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../common/site.css?v=20261216a">
+<style>
+.dmm { flex: none; display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 10px 14px 6px; align-items: end; }
+.dmm .fn { grid-column: 1 / 3; font: 600 14px system-ui, sans-serif; color: var(--c, var(--c1)); }
+.dmm .big { font: 600 clamp(40px, 9vw, 96px)/1 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--c, var(--c1)); text-align: right; white-space: nowrap; }
+.dmm .big small { font-size: .38em; margin-left: .2em; }
+.dmm .big.hold { color: #ff9020; }
+.dmm .stat { font: 12px/18px ui-monospace, monospace; color: var(--dim); white-space: nowrap; }
+.vals { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px 12px; padding: 4px 14px 8px; font: 13px/20px ui-monospace, monospace; color: var(--dim); }
+.vals .sel { color: var(--c, var(--c1)); font-weight: 600; }
+.flag { padding: 2px 6px; border-radius: 3px; color: #000; font-weight: 700; }
+.flag.hold { background: #ff9020; } .flag.rel { background: #40e0ff; }
+</style>
+</head>
+<body>
+<div class="instrument">
+  <div class="bezel">
+    <div class="screen">
+      <div class="top"><span id="tb"></span><span id="flags"></span><span id="msg" class="msg"></span><span id="conn" class="conn off"></span></div>
+      <div id="dmm" class="dmm"></div>
+      <div id="vals" class="vals"></div>
+      <div class="plotbox"><canvas id="plot"></canvas></div>
+      <div id="info" class="info"></div>
+    </div>
+    <div class="maker"><b>DS203</b> <span>Multimeter · LA104 OS · WebUSB</span></div>
+  </div>
+  <div id="panel" class="panel"></div>
+</div>
+<script src="../common/link.js?v=20261216a"></script>
+<script src="../common/route.js?v=20261216a"></script>
+<script src="../common/ui.js?v=20261216a"></script>
+<script src="dmm.js?v=20261216a"></script>
+<script src="page.js?v=20261216a"></script>
+</body>
+</html>
