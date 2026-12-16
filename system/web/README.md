@@ -39,7 +39,7 @@ connects by itself when it is opened directly.
 | program on the DS203 | app | page | what the page does |
 |---|---|---|---|
 | miniosc.elf | 1 | `osc/` | the bench oscilloscope page (page v4 of webusb.elf): front panel, CH1..CH4, triggers, cursors, measurements, decoders, math, references, mask, FFT, peak detection, the generator with the PID regulator; its settings go into miniosc, whose screen shows the signals and the menus (`osc/README.md`) |
-| logic.elf | 2 | `la/` | logic analyzer, protocol decoders (those of logic.elf and, only on the page, the 131 decoders of sigrok in Python: menu **sigrok**, `la/sigrok/README.md`), protocol generator, encoder counters (`LAFPGA.BIN` loaded by logic.elf) |
+| logic.elf | 2 | `la/` | logic analyzer, protocol decoders (those of logic.elf and, only on the page, those of sigrok in Python: more protocols and the chip decoders over I2C, SPI, UART, 1-Wire, USB in the menu Decode, `la/sigrok/README.md`), protocol generator, encoder counters (`LAFPGA.BIN` loaded by logic.elf) |
 | freq.elf | 3 | `fra/` | frequency response: the items of the device, sweep / calibration, gain and phase, cursor, CSV |
 | ftime.elf | 4 | `ftime/` | frequency over time: the items, run / stop, one capture or clear the log, the curve with the cursor, CSV |
 

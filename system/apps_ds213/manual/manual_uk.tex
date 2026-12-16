@@ -2344,22 +2344,29 @@ CH1 і CH2 від найширшого В/под, розгортка прибл�
 під лініями і є в \ui{Список} (клік показує кадр). \ui{Файл}: VCD (усе або X1..X2), CSV кадрів,
 PNG; файл VCD відкривається як захоплення.
 
-\emph{Декодери sigrok.} Лише на сторінці (у \file{logic.elf} для них немає місця): 131
-декодер протоколів sigrok (libsigrokdecode, Python, GPL-3.0-or-later; список на
-\url{https://sigrok.org/wiki/Protocol_decoders}) на Python у браузері (Pyodide, рис.~\ref{fig:sigrok}). \ui{sigrok}: пошук,
-\ui{+ Декодер}; канали на лініях A–D, параметри декодера; \ui{Поверх} ставить декодер на вихід
-нижнього (I2C → EEPROM 24xx, LM75, …; UART → MIDI, Modbus, …; SPI → SPI flash,
-SD-карта, …). Кожен рядок анотацій — рядок під лініями (S1, S2, …; порожні рядки не
-показуються, \ui{Рядки} ховає інші), він потрапляє в \ui{Список} і CSV; двійкові виходи можна
+\emph{Декодери sigrok.} Лише на сторінці (у \file{logic.elf} для них немає місця):
+декодери sigrok (libsigrokdecode, Python, GPL-3.0-or-later; список на
+\url{https://sigrok.org/wiki/Protocol_decoders}) на Python у браузері (Pyodide), у меню \ui{Decode}
+(рис.~\ref{fig:sigrok}). \ui{Protocol} після протоколів \file{logic.elf} показує 50 протоколів sigrok, яких
+у ньому немає, з позначкою (sigrok): DCF77, I2S, JTAG, SWD, MDIO, Manchester, RC5, Wiegand,
+SD-карта, CEC, DALI, Timing, \ldots; їхні канали на лініях A–D і параметри. Під протоколом
+\ui{Chip} пропонує декодери мікросхем sigrok, які працюють на ньому, і лише їх: I2C (ATSHA204A,
+EEPROM 24xx, LM75, DS1307, EDID, MCP230xx, \ldots), SPI (SPI flash, SD-карта, nRF24L01,
+CC1101, ENC28J60, \ldots), UART (MIDI, Modbus, DMX512, S.BUS, \ldots), 1-Wire (DS2408,
+DS28EA00, \ldots), USB (запити) і мікросхеми протоколів sigrok (JTAG → STM32, MDIO → CFP,
+\ldots). Під протоколом \file{logic.elf} мікросхема працює на декодері sigrok того самого протоколу з
+налаштуваннями декодера \file{logic.elf} (швидкість «авто» — та, яку знайшов \file{logic.elf}). Кожен
+рядок анотацій мікросхеми — рядок під лініями з номером її декодера (порожні рядки не
+показуються, \ui{Rows} ховає інші), він потрапляє в \ui{List} і CSV; двійкові виходи можна
 зберегти. Перший декодер завантажує Python (близько 10 МБ з CDN або з теки
 \file{la/sigrok/pyodide}, яку створює \file{get\_pyodide.sh}: тоді сторінка працює без інтернету).
-Недоступні декодери, яким треба більше 4 каналів (Z80, MCS-48, LPC, IEEE-488, AUD,
-7-сегментний індикатор), і IRMP.
+Не показуються декодери, які вже є в \file{logic.elf}, ті, яким треба більше 4 каналів (Z80,
+MCS-48, LPC, IEEE-488, AUD, 7-сегментний індикатор), і IRMP.
 
 \begin{figure}[htbp]
 \centering
 \shot[0.990]{figs/uk/s132.png}
-\caption{Меню \ui{sigrok} на демосигналах: UART на C, I2C на A / B з LM75 поверх, ШІМ на D.}\label{fig:sigrok}
+\caption{Меню \ui{Decode} на демосигналах: I2C з \file{logic.elf} з мікросхемою LM75 від sigrok, UART, протокол sigrok Timing на D.}\label{fig:sigrok}
 \end{figure}
 
 \emph{Лічильники.} \ui{Лічильн.}: лічильники у вікні затвора \file{LAFPGA.BIN} 9.06 (розділ~\ref{sec:4.10}): лінії і

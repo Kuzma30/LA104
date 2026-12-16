@@ -1,9 +1,13 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261215b',
+  ver: '20261216a',
   lang: 'en',
   uk: {
+    'Chip': 'Мікросхема',
+    'Chip on top': 'Ще поверх',
+    'the baud rate was not found (auto): set it': 'швидкість не визначено (авто): задайте її',
+    '(sigrok): protocols of sigrok and, under I2C, SPI, UART, 1-Wire, USB and them, the chip decoders of sigrok (libsigrokdecode, GPL-3.0-or-later). They run only on the page, in Python in the browser (Pyodide, about 10 MB at the first one, from la/sigrok/pyodide or the CDN).': '(sigrok): протоколи sigrok, а під I2C, SPI, UART, 1-Wire, USB і ними — декодери мікросхем sigrok (libsigrokdecode, GPL-3.0-or-later). Вони працюють лише на сторінці, на Python у браузері (Pyodide, близько 10 МБ при першому, з la/sigrok/pyodide або з CDN).',
     'sigrok': 'sigrok',
     'sigrok decoders': 'Декодери sigrok',
     'Loading the list of the decoders…': 'Завантаження списку декодерів…',

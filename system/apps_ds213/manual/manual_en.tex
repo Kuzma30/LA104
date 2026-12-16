@@ -2269,22 +2269,29 @@ the frames are those of the device. The frames are drawn under the lanes and lis
 (a click shows the frame). \ui{File}: VCD (all or X1..X2), CSV of the frames, PNG; a VCD file
 opens as a capture.
 
-\emph{sigrok decoders.} Only on the page (\file{logic.elf} has no room for them): the 131
-protocol decoders of sigrok (libsigrokdecode, Python, GPL-3.0-or-later; the list at
-\url{https://sigrok.org/wiki/Protocol_decoders}) in Python in the browser (Pyodide, figure~\ref{fig:sigrok}). \ui{sigrok}: search,
-\ui{+ Decoder}; the channels on the lanes A–D, the options of the decoder; \ui{On top} puts a decoder on
-the output of the one below (I2C → 24xx EEPROM, LM75, …; UART → MIDI, Modbus, …;
-SPI → SPI flash, SD card, …). Every annotation row is a row under the lanes (S1, S2, …;
-empty rows are not shown, \ui{Rows} hides others) and goes into \ui{List} and the CSV; binary
-outputs can be saved. The first decoder loads Python (about 10 MB from the CDN, or the
-folder \file{la/sigrok/pyodide} made by \file{get\_pyodide.sh}: then the page works without the
-internet). Not available: the decoders that need more than 4 channels (Z80, MCS-48,
-LPC, IEEE-488, AUD, 7-segment) and IRMP.
+\emph{sigrok decoders.} Only on the page (\file{logic.elf} has no room for them): the
+decoders of sigrok (libsigrokdecode, Python, GPL-3.0-or-later; the list at
+\url{https://sigrok.org/wiki/Protocol_decoders}) in Python in the browser (Pyodide), in the menu \ui{Decode}
+(figure~\ref{fig:sigrok}). \ui{Protocol} lists after the protocols of \file{logic.elf} the 50 protocols of sigrok
+that it does not have, marked (sigrok): DCF77, I2S, JTAG, SWD, MDIO, Manchester, RC5, Wiegand, SD card,
+CEC, DALI, Timing, \ldots; their channels on the lanes A–D and their options. Under a protocol
+\ui{Chip} offers the chip decoders of sigrok that work on it, only those: I2C (ATSHA204A, 24xx
+EEPROM, LM75, DS1307, EDID, MCP230xx, \ldots), SPI (SPI flash, SD card, nRF24L01, CC1101,
+ENC28J60, \ldots), UART (MIDI, Modbus, DMX512, S.BUS, \ldots), 1-Wire (DS2408, DS28EA00, \ldots),
+USB (requests) and the chips of the sigrok protocols (JTAG → STM32, MDIO → CFP, \ldots). Under a
+protocol of \file{logic.elf} the chip runs on the sigrok decoder of the same protocol with the settings
+of the \file{logic.elf} decoder (an auto baud rate: the one \file{logic.elf} found). Every annotation row
+of a chip is a row under the lanes with the number of its decoder (empty rows are not shown,
+\ui{Rows} hides others) and goes into \ui{List} and the CSV; binary outputs can be saved. The
+first one loads Python (about 10 MB from the CDN, or the folder \file{la/sigrok/pyodide} made by
+\file{get\_pyodide.sh}: then the page works without the internet). Left out: the decoders that
+\file{logic.elf} has, those that need more than 4 channels (Z80, MCS-48, LPC, IEEE-488, AUD,
+7-segment) and IRMP.
 
 \begin{figure}[htbp]
 \centering
 \shot[0.990]{figs/en/s132.png}
-\caption{The menu \ui{sigrok} on the demo signals: UART on C, I2C on A / B with LM75 on top, PWM on D.}\label{fig:sigrok}
+\caption{The menu \ui{Decode} on the demo signals: I2C of \file{logic.elf} with the chip LM75 of sigrok, UART, the sigrok protocol Timing on D.}\label{fig:sigrok}
 \end{figure}
 
 \begin{figure}[htbp]
