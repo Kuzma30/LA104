@@ -36,6 +36,13 @@ flashes the one started; `minical.elf` keeps 0x0801C000..0x0801FFFF.
   (float bits), 13 rate, 14 trend shown), `DMM::Meas()` (16 floats), `DMM::Read(from, n)`,
   `DMM::Clear()`.
 
+Screen without flicker: nothing is cleared before it is drawn again; a text
+field is printed with its background and only when it changed, the big
+digits redraw the changed digits (all segments, the off ones in black), the
+trend is written column by column into the LCD (`LCD::BufferWrite`). The
+renderer counts it (`FLICKER=1`: pixels written with two colors in one
+reading: 85..410, before 4900).
+
 Keys: Up / Down item, Left / Right change, F1 hold, F3 clear, F4 CSV, F2 exit.
 
 Build: `./build_ds203.sh` -> `build/69dmm3.elf` (copy as `dmm.elf`).

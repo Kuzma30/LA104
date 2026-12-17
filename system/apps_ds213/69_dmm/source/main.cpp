@@ -49,7 +49,7 @@ namespace
   // the table under it; without: the reading 84 pixels high over the whole
   // width, the statistics and the table in rows under it
   const int TableY = 88, BigTableY = 158, BigStatY = 134;
-  const int PlotX = 52, PlotW = 344, PlotY = 124, PlotH = 72;
+  const int PlotX = 52, PlotW = 344, PlotY = 124, PlotH = 65;   // 4 divisions of 16 pixels; its title under it
   const int MenuY = 208;
 
   // ------------------------------------------------------------ settings
@@ -161,30 +161,6 @@ namespace
     for (; *s; s++) w += *s == '.' ? DotW : DigW + DigGap;
     return w;
   }
-  int BigText(int x, int y, const char* s, uint16_t c)
-  {
-    for (; *s; s++)
-    {
-      if (*s == '.')
-      {
-        Bar(x + 1, y + DigH - Seg, x + 1 + Seg, y + DigH, c);
-        x += DotW;
-        continue;
-      }
-      uint8_t m = SegMask(*s);
-      int h2 = DigH / 2;
-      if (m & 0x01) Bar(x + 1, y, x + DigW - 1, y + Seg, c);
-      if (m & 0x02) Bar(x + DigW - Seg, y + 1, x + DigW, y + h2, c);
-      if (m & 0x04) Bar(x + DigW - Seg, y + h2 + 1, x + DigW, y + DigH - 1, c);
-      if (m & 0x08) Bar(x + 1, y + DigH - Seg, x + DigW - 1, y + DigH, c);
-      if (m & 0x10) Bar(x, y + h2 + 1, x + Seg, y + DigH - 1, c);
-      if (m & 0x20) Bar(x, y + 1, x + Seg, y + h2, c);
-      if (m & 0x40) Bar(x + 1, y + h2 - Seg / 2, x + DigW - 1, y + h2 - Seg / 2 + Seg, c);
-      x += DigW + DigGap;
-    }
-    return x;
-  }
-
   // ------------------------------------------------------------ the reading
   // the value shown (relative when Rel is on); false: none
   bool Shown(float& v)
@@ -194,9 +170,38 @@ namespace
     return true;
   }
 
+  // ------------------------------------------------------------ fields
+  // Without flicker: nothing is cleared before it is drawn again. A text is
+  // printed with its background and the rest of its field filled, and only
+  // when it changed; the big digits draw the changed digits with all their
+  // segments (the off ones in the background color); the trend is written
+  // column by column into the LCD.
+  enum { FTitle, FFlags, FLabel, FUnit, FStat, FTab = FStat + 4, FTrend = FTab + 8, FAxis, Fields = FAxis + 3 };
+  char gField[Fields][72];
+  uint16_t gFieldClr[Fields];
+
+  // all fields and the digits again (the screen was cleared or the layout
+  // changed)
+  void Invalidate();
+
+  // s in [x, x + w) on bg; align right: the text at the right end
+  void Field(int id, int x, int y, int w, uint16_t fg, uint16_t bg, const char* s, bool right = false)
+  {
+    if (gFieldClr[id] == fg && strncmp(gField[id], s, sizeof(gField[0]) - 1) == 0 && gField[id][0] != 1)
+      return;
+    strncpy(gField[id], s, sizeof(gField[0]) - 1);
+    gField[id][sizeof(gField[0]) - 1] = 0;
+    gFieldClr[id] = fg;
+    int tw = Lang::Width(s);
+    if (tw > w) tw = w;
+    int tx = right ? x + w - tw : x;
+    if (tx > x) Bar(x, y, tx, y + 14, bg);
+    if (*s) LCD::Print(tx, y, fg, bg, s);
+    if (tx + tw < x + w) Bar(tx + tw, y, x + w, y + 14, bg);
+  }
+
   void DrawTitle()
   {
-    Bar(0, 0, W, TitleH, clrBar);
     char s[96], *p = s;
     p = Put(p, T("Multimeter"));
     p = Put(p, "  ");
@@ -211,10 +216,74 @@ namespace
       if (bAc[ch]) p = Put(p, " AC");
       if (nProbe[ch]) p = Put(p, " x10");
     }
-    Text(4, 0, clrText, s);
-    int x = W - 4;
-    if (bRel) { x -= 8 * 3 + 6; Bar(x - 2, 1, x + 26, TitleH - 1, clrRel); Text(x + 1, 0, clrBack, "REL"); x -= 4; }
-    if (bHold) { x -= 8 * 4 + 6; Bar(x - 2, 1, x + 34, TitleH - 1, clrHold); Text(x + 1, 0, clrBack, "HOLD"); }
+    if (gField[FTitle][0] == 1)
+      Bar(0, 0, W, TitleH, clrBar);        // after a clear: the whole bar once
+    Field(FTitle, 4, 0, W - 84, clrText, clrBar, s);
+    // the flags: HOLD and REL at the right (a field of their own)
+    char f[4] = { (char)('0' + bHold), (char)('0' + bRel), 0 };
+    if (gFieldClr[FFlags] != 1 || strcmp(gField[FFlags], f) || gField[FFlags][0] == 1)
+    {
+      strcpy(gField[FFlags], f);
+      gFieldClr[FFlags] = 1;
+      Bar(W - 80, 0, W, TitleH, clrBar);
+      int x = W - 4;
+      if (bRel) { x -= 8 * 3 + 6; Bar(x - 2, 1, x + 26, TitleH - 1, clrRel); Text(x + 1, 0, clrBack, "REL"); x -= 4; }
+      if (bHold) { x -= 8 * 4 + 6; Bar(x - 2, 1, x + 34, TitleH - 1, clrHold); Text(x + 1, 0, clrBack, "HOLD"); }
+    }
+  }
+
+  // the big digits drawn: their text, color, layout and left edge
+  char gBigNum[24];
+  uint16_t gBigClr;
+  const TDigits* gBigDig;
+  int gBigX = -1;
+
+  // one character cell: all segments on or off (a dot cell: the dot)
+  void BigCell(int x, int y, char ch, uint16_t c)
+  {
+    if (ch == '.')
+    {
+      Bar(x + 1, y + DigH - Seg, x + 1 + Seg, y + DigH, c);
+      return;
+    }
+    // the segments overlap at their ends: the off ones first, then the on
+    // ones over them
+    uint8_t m = SegMask(ch);
+    int h2 = DigH / 2;
+    for (int on = 0; on < 2; on++)
+    {
+      auto seg = [&](uint8_t bit, int x1, int y1, int x2, int y2) { if (!(m & bit) == !on) Bar(x1, y1, x2, y2, on ? c : clrBack); };
+      seg(0x01, x + 1, y, x + DigW - 1, y + Seg);
+      seg(0x02, x + DigW - Seg, y + 1, x + DigW, y + h2);
+      seg(0x04, x + DigW - Seg, y + h2 + 1, x + DigW, y + DigH - 1);
+      seg(0x08, x + 1, y + DigH - Seg, x + DigW - 1, y + DigH);
+      seg(0x10, x, y + h2 + 1, x + Seg, y + DigH - 1);
+      seg(0x20, x, y + 1, x + Seg, y + h2);
+      seg(0x40, x + 1, y + h2 - Seg / 2, x + DigW - 1, y + h2 - Seg / 2 + Seg);
+    }
+  }
+
+  // the number from x: the cells that changed; a new layout (other x, the
+  // point elsewhere, another length): the field cleared once
+  void BigNumber(int x, int xr, const char* num, uint16_t c)
+  {
+    bool same = gBigDig == gDig && gBigX == x && strlen(num) == strlen(gBigNum);
+    for (int i = 0; same && num[i]; i++)
+      if ((num[i] == '.') != (gBigNum[i] == '.')) same = false;
+    if (!same)
+      Bar(BigX, BigY, xr, BigY + DigH, clrBack);
+    int cx = x;
+    for (int i = 0; num[i]; i++)
+    {
+      if (!same || num[i] != gBigNum[i] || c != gBigClr)
+        BigCell(cx, BigY, num[i], c);
+      cx += num[i] == '.' ? DotW : DigW + DigGap;
+    }
+    strncpy(gBigNum, num, sizeof(gBigNum) - 1);
+    gBigNum[sizeof(gBigNum) - 1] = 0;
+    gBigClr = c;
+    gBigDig = gDig;
+    gBigX = x;
   }
 
   int TableTop() { return bTrend ? TableY : BigTableY; }
@@ -222,12 +291,12 @@ namespace
   void DrawBig()
   {
     gDig = bTrend ? &digSmall : &digBig;
-    Bar(0, TitleH, bTrend ? StatX - 4 : W, bTrend ? TableY - 4 : BigStatY - 2, clrBack);
     uint16_t c = clrCh[nSource];
     char s[80], *p = s;
     p = Put(p, T(arrFunc[nFunc]));
     if (bRel) { p = Put(p, "  "); p = Put(p, T("relative")); }
-    Text(BigX, LabelY, c, s);
+    int right = bTrend ? StatX - 4 : W;
+    Field(FLabel, BigX, LabelY, right - BigX, c, clrBack, s);
     float v;
     char num[24], unit[8];
     if (gHave && gMeas.over && Dmm::IsVolt(nFunc))
@@ -256,21 +325,20 @@ namespace
     int w = BigWidth(num);
     int x = xr - w;
     if (x < BigX) x = BigX;
-    BigText(x, BigY, num, bHold ? clrHold : c);
-    Text(xr + 6, BigY + DigH - 14, bHold ? clrHold : c, unit);
+    uint16_t cn = bHold ? clrHold : c;
+    BigNumber(x, xr, num, cn);
+    Field(FUnit, xr, BigY + DigH - 14, right - xr, cn, clrBack, unit);
   }
 
   void DrawStat()
   {
-    // with the trend: a column at the right of the reading; without: a row
-    if (bTrend) Bar(StatX, TitleH, W, TableY - 4, clrBack);
-    else Bar(0, BigStatY - 2, W, BigTableY - 4, clrBack);
-    auto at = [](int i, const char* s) {
-      if (bTrend) Text(StatX, LabelY + 2 + i * 15, clrDim, s);
-      else Text(4 + i * 99, BigStatY, clrDim, s);
-    };
     char s[48], *p;
     const char* name[3] = { "min", "max", "avg" };
+    // with the trend: a column at the right of the reading; without: a row
+    auto at = [](int i, const char* s) {
+      if (bTrend) Field(FStat + i, StatX, LabelY + 2 + i * 15, W - StatX, clrDim, clrBack, s);
+      else Field(FStat + i, 4 + i * 112, BigStatY, i < 3 ? 112 : W - 4 - 3 * 112, clrDim, clrBack, s);   // 14, 14, 14, 7 characters
+    };
     for (int i = 0; i < 3; i++)
     {
       p = s;
@@ -294,7 +362,6 @@ namespace
   // all values of the input: 4 columns, 2 rows
   void DrawTable()
   {
-    Bar(0, TableTop() - 4, W, bTrend ? PlotY - 6 : MenuY - 1, clrBack);
     static const int8_t order[8] = { Dmm::FDc, Dmm::FAc, Dmm::FTrms, Dmm::FVpp, -1, -2, Dmm::FFreq, Dmm::FDuty };
     for (int k = 0; k < 8; k++)
     {
@@ -313,7 +380,8 @@ namespace
         else p = Dmm::PutSI(p, v, Dmm::Unit(f), f == Dmm::FFreq ? (Digits(f) < 5 ? Digits(f) : 5) : 3, f == Dmm::FDuty ? 3 : -1);
       }
       bool sel = f == nFunc || (nFunc == Dmm::FPeriod && f == Dmm::FFreq);
-      Text(4 + (k % 4) * 99, TableTop() + (k / 4) * 15, sel ? clrCh[nSource] : clrDim, s);
+      int x = 4 + (k % 4) * 99;
+      Field(FTab + k, x, TableTop() + (k / 4) * 15, k % 4 < 3 ? 99 : W - x, sel ? clrCh[nSource] : clrDim, clrBack, s);
     }
   }
 
@@ -323,7 +391,6 @@ namespace
   void DrawTrend()
   {
     if (!bTrend) return;                   // hidden (the log goes on)
-    Bar(0, PlotY - 6, W, MenuY - 1, clrBack);
     float mn = 0, mx = 0, mean = 0;
     bool any = Dmm::LogStat(gLog, 0, gLog.count, mn, mx, mean);
     // the labels: one prefix, the decimals of the step; longer than 6
@@ -342,26 +409,20 @@ namespace
         Dmm::AxisPlan(-2 * gDiv, 2 * gDiv, 2 * gDiv, e, dec);
       }
     }
-    for (int d = 0; d <= 4; d++)
+    for (int d = 0; d <= 4; d += 2)
     {
-      int y = PlotY + d * (PlotH - 1) / 4;
-      for (int x = PlotX; x < PlotX + PlotW; x += 3)
-        LCD::PutPixel(x, y, clrGrid);
-      if (any && d % 2 == 0)
+      char s[16], *q = s;
+      *q = 0;
+      if (any)
       {
-        char s[16], *q = s;
         float v = gBottom + (4 - d) * gDiv - base;
         if (base != 0 && v > gDiv * 0.5f) *q++ = '+';
         if (base != 0 && v < gDiv * 0.5f && v > -gDiv * 0.5f) v = 0;
         Dmm::PutFix(q, v, e, dec, "");
-        Text(PlotX - 2 - Lang::Width(s), y - 7, clrDim, s);
       }
-    }
-    for (int d = 0; d <= 10; d += 5)
-    {
-      int x = PlotX + d * (PlotW - 1) / 10;
-      for (int y = PlotY; y < PlotY + PlotH; y += 3)
-        LCD::PutPixel(x, y, clrGrid);
+      int y = PlotY + d * (PlotH - 1) / 4 - 7;
+      if (y + 14 > PlotY + PlotH + 6) y = PlotY + PlotH + 6 - 14;
+      Field(FAxis + d / 2, 0, y, PlotX - 2, clrDim, clrBack, s, true);
     }
     // the time of the whole width: the points so far, at least the width
     // in steps; a point a pixel or the minimum / maximum of a column
@@ -376,23 +437,34 @@ namespace
     *p++ = ' ';
     p = Dmm::PutSI(p, gLog.step, "s", 2);
     if (any && base != 0) { p = Put(p, ", 0 = "); PutVal(p, base, nFunc); }
-    Text(PlotX + 3, PlotY + 1, clrDim, s);
-    if (!any) return;
+    Field(FTrend, PlotX, PlotY + PlotH + 1, W - PlotX, clrDim, clrBack, s);
     float range = gDiv * 4;
-    auto yOf = [&](float v) { int y = PlotY + PlotH - 1 - (int)((v - gBottom) / range * (PlotH - 1) + 0.5f);
-      return y < PlotY ? PlotY : y > PlotY + PlotH - 1 ? PlotY + PlotH - 1 : y; };
-    int py = -1;
+    auto yOf = [&](float v) { int k = (int)((v - gBottom) / range * (PlotH - 1) + 0.5f);   // from the bottom
+      return k < 0 ? 0 : k > PlotH - 1 ? PlotH - 1 : k; };
+    // a column: the background, the grid, the values (index 0 at the bottom)
+    uint16_t col[PlotH];
+    int pk = -1;
     for (int x = 0; x < PlotW; x++)
     {
+      bool vline = x == 0 || x == PlotW / 2 || x == PlotW - 1;
+      for (int k = 0; k < PlotH; k++)
+      {
+        bool hline = x % 3 == 0 && (k % ((PlotH - 1) / 4) == 0);
+        col[k] = (vline && k % 3 == 0) || hline ? clrGrid : clrBack;
+      }
       int i0 = x * span / PlotW, i1 = (x + 1) * span / PlotW;
       if (i1 <= i0) i1 = i0 + 1;
-      if (i0 >= n) break;
       float a = 0, b = 0, m;
-      if (!Dmm::LogStat(gLog, i0, i1, a, b, m)) { py = -1; continue; }
-      int ya = yOf(a), yb = yOf(b);
-      if (py >= 0) { if (py < yb) yb = py; if (py > ya) ya = py; }
-      Bar(PlotX + x, yb, PlotX + x + 1, ya + 1, clrCh[nSource]);
-      py = yOf(m);
+      if (any && i0 < n && Dmm::LogStat(gLog, i0, i1, a, b, m))
+      {
+        int ka = yOf(a), kb = yOf(b);
+        if (pk >= 0) { if (pk < ka) ka = pk; if (pk > kb) kb = pk; }
+        for (int k = ka; k <= kb; k++) col[k] = clrCh[nSource];
+        pk = yOf(m);
+      }
+      else pk = -1;
+      LCD::BufferBegin(CRect(PlotX + x, PlotY, PlotX + x + 1, PlotY + PlotH));
+      LCD::BufferWrite(col, PlotH);
     }
   }
 
@@ -446,6 +518,11 @@ namespace
     DrawMenu();
   }
 
+  void Invalidate()
+  {
+    for (int i = 0; i < Fields; i++) { gField[i][0] = 1; gFieldClr[i] = 0; }
+    gBigX = -1;
+  }
   void DrawReading() { DrawTitle(); DrawBig(); DrawStat(); DrawTable(); }
   void DrawAll() { DrawReading(); DrawTrend(); DrawMenu(); }
 
@@ -847,6 +924,7 @@ namespace
         // the layout changes: all again
         bTrend = d > 0;
         LCD::Clear(clrBack);
+        Invalidate();
         break;
     }
     gDirty = true;
@@ -1011,6 +1089,7 @@ int _main(void)
   Dmm::StatClear(gStat);
   LogRestart();
   LCD::Clear(clrBack);
+  Invalidate();
   if (Lang::Status()[0]) Status(clrWarn, Lang::Status());
   DrawAll();
   ADC::Enable(true);

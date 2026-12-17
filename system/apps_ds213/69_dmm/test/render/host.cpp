@@ -21,6 +21,18 @@
 #include "../../../../os_host/source/bios/imports.h"
 
 static uint16_t fb[240][400];
+// flicker: pixels written with more than one color between two reads of
+// the keys (cleared and drawn again, or drawn over): FLICKER=1 prints them
+static uint16_t fw[240][400];
+static uint8_t fstate[240][400];     // 0 not written, 1 one color, 2 several
+static long gFlickerSum = 0, gFrames = 0;
+static void FlickerFrame()
+{
+  long n = 0;
+  for (int y = 0; y < 240; y++)
+    for (int x = 0; x < 400; x++) { if (fstate[y][x] == 2) n++; fstate[y][x] = 0; }
+  gFlickerSum += n; gFrames++;
+}
 static int bx1, by1, bx2, by2, bx, by;   // the block of the LCD (hardware y)
 
 extern "C" {
@@ -29,8 +41,14 @@ void Set_Posi(uint_fast16_t x, uint_fast16_t y) { Set_Block(x, y, 400, 240); }
 void Set_Pixel(uint_fast16_t c)
 {
   int sy = 239 - by;
-  if (bx >= 0 && bx < 400 && sy >= 0 && sy < 240) fb[sy][bx] = (uint16_t)c;
-  if (++bx >= bx2) { bx = bx1; by++; }
+  if (bx >= 0 && bx < 400 && sy >= 0 && sy < 240)
+  {
+    if (!fstate[sy][bx]) { fstate[sy][bx] = 1; fw[sy][bx] = (uint16_t)c; }
+    else if (fw[sy][bx] != (uint16_t)c) fstate[sy][bx] = 2;
+    fb[sy][bx] = (uint16_t)c;
+  }
+  // the LCD of the DS203 fills a block by columns, upwards (hardware y)
+  if (++by >= by2) { by = by1; bx++; }
 }
 void Set_Area(uint16_t, uint16_t, uint16_t, uint16_t) {}
 void ReadStart(void) {}
@@ -81,7 +99,12 @@ namespace BIOS
     {
       gTick += 5;
       gReadings++;
-      if (gPos >= gScript.size()) { exit(0); }
+      FlickerFrame();
+      if (gPos >= gScript.size())
+      {
+        if (getenv("FLICKER")) printf("flicker: %.0f pixels per reading (%ld readings)\n", (double)gFlickerSum / gFrames, gFrames);
+        exit(0);
+      }
       TStep& s = gScript[gPos];
       if (s.cmd == "shot") { SavePpm((gOut + s.arg + ".ppm").c_str()); gPos++; return None; }
       if (s.cmd == "sig") { RunScript(); return None; }
