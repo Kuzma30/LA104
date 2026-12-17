@@ -101,7 +101,59 @@ namespace
 
   // ------------------------------------------------------------ text
   const char* T(const char* s) { return Lang::T(s); }
-  int Text(int x, int y, uint16_t c, const char* s) { return LCD::Print(x, y, c, RGBTRANS, s); }
+  // the symbols of DC and AC in the texts (the font of the OS has neither),
+  // two characters wide (16 x 14): "\x01\x02" DC (a line over a dashed
+  // line), "\x03\x04" AC (a sine); a row of 16 bits from the top, bit 15 at
+  // the left
+  const char SymDc[] = "\x01\x02", SymAc[] = "\x03\x04";
+  const uint16_t glyphSym[2][14] = {
+    { 0, 0, 0, 0, 0x7ffe, 0x7ffe, 0, 0, 0x7bde, 0x7bde, 0, 0, 0, 0 },
+    { 0, 0, 0, 0x1800, 0x3c00, 0x6600, 0xc300, 0x8181, 0x00c3, 0x0066, 0x003c, 0x0018, 0, 0 } };
+  inline bool IsSym(char c) { return c >= 1 && c <= 4; }
+
+  // as LCD::Print, with the symbols; bg RGBTRANS: only the pixels of the text
+  int PrintX(int x, int y, uint16_t fg, uint16_t bg, const char* s)
+  {
+    int x0 = x;
+    char buf[80];
+    while (*s)
+    {
+      if (IsSym(*s))
+      {
+        // the half of a symbol: 8 columns
+        const uint16_t* g = glyphSym[(*s - 1) / 2];
+        int shift = (*s - 1) % 2 ? 0 : 8;
+        if (bg == RGBTRANS)
+        {
+          for (int r = 0; r < 14; r++)
+            for (int c = 0; c < 8; c++)
+              if ((g[r] >> shift) & (0x80 >> c)) LCD::PutPixel(x + c, y + r, fg);
+        } else
+        {
+          // a column from the bottom (as the glyphs of the OS)
+          LCD::BufferBegin(CRect(x, y, x + 8, y + 14));
+          for (int c = 0; c < 8; c++)
+          {
+            uint16_t col[14];
+            for (int k = 0; k < 14; k++) col[k] = ((g[13 - k] >> shift) & (0x80 >> c)) ? fg : bg;
+            LCD::BufferWrite(col, 14);
+          }
+        }
+        x += 8;
+        s++;
+        continue;
+      }
+      int n = 0;
+      while (s[n] && !IsSym(s[n]) && n < (int)sizeof(buf) - 1) n++;
+      memcpy(buf, s, n);
+      buf[n] = 0;
+      x += LCD::Print(x, y, fg, bg, buf);
+      s += n;
+    }
+    return x - x0;
+  }
+
+  int Text(int x, int y, uint16_t c, const char* s) { return PrintX(x, y, c, RGBTRANS, s); }
   void Bar(int x1, int y1, int x2, int y2, uint16_t c)
   {
     if (x1 < 0) x1 = 0;
@@ -113,8 +165,9 @@ namespace
   }
   char* Put(char* p, const char* s) { strcpy(p, s); return p + strlen(p); }
 
-  const char* const arrFunc[Dmm::Functions] = { "DC V", "AC V", "True RMS", "Vpp", "Frequency", "Period", "Duty" };
-  const char* const arrShort[Dmm::Functions] = { "DC", "AC", "RMS", "pp", "f", "T", "D" };
+  // DC and AC as their symbols
+  const char* const arrFunc[Dmm::Functions] = { "V \x01\x02", "V \x03\x04", "True RMS", "Vpp", "Frequency", "Period", "Duty" };
+  const char* const arrShort[Dmm::Functions] = { "\x01\x02", "\x03\x04", "RMS", "pp", "f", "T", "D" };
   const char* const arrSrc[4] = { "CH A", "CH B", "CH C", "CH D" };
 
   // the digits of a function now (frequency, period: what the edges resolve)
@@ -196,7 +249,7 @@ namespace
     if (tw > w) tw = w;
     int tx = right ? x + w - tw : x;
     if (tx > x) Bar(x, y, tx, y + 14, bg);
-    if (*s) LCD::Print(tx, y, fg, bg, s);
+    if (*s) PrintX(tx, y, fg, bg, s);
     if (tx + tw < x + w) Bar(tx + tw, y, x + w, y + 14, bg);
   }
 
@@ -213,7 +266,7 @@ namespace
       p = PutVdiv(p, ch, gRange[ch]);
       p = Put(p, "/div");
       if (nRange[ch] < 0) { *p++ = ' '; p = Put(p, T("auto")); }
-      if (bAc[ch]) p = Put(p, " AC");
+      if (bAc[ch]) { p = Put(p, " "); p = Put(p, SymAc); }
       if (nProbe[ch]) p = Put(p, " x10");
     }
     if (gField[FTitle][0] == 1)
@@ -288,6 +341,57 @@ namespace
 
   int TableTop() { return bTrend ? TableY : BigTableY; }
 
+  // the big symbol over the unit: 1 DC, 2 AC, 3 both (true RMS), 0 none;
+  // drawn again only when it, its color or the layout changed
+  int gSymKind = -1, gSymX = -1;
+  // one period of a sine in [x, x + w) x [y, y + h), lines t thick: two
+  // parabolas (no sinf), a column a pixel
+  void Sine(int x, int y, int w, int h, int t, uint16_t c)
+  {
+    int amp = h / 2 - t / 2 - 1, half = w / 2, py = -1;
+    for (int i = 0; i < w; i++)
+    {
+      int j = i < half ? i : i - half;           // in the half period
+      int u = 2 * j - half;                       // -half..half
+      int k = amp - amp * u * u / (half * half);  // 0 at the ends, amp in the middle
+      int yy = y + h / 2 - (i < half ? k : -k);
+      // the column from the previous point: the steep parts as thick
+      int y1 = py < 0 || py > yy ? yy : py, y2 = py < 0 || py < yy ? yy : py;
+      Bar(x + i, y1 - t / 2, x + i + (i + 1 < w ? 2 : 1), y2 - t / 2 + t, c);   // 2 pixels wide
+      py = yy;
+    }
+  }
+  uint16_t gSymClr;
+  void BigSymbol(int kind, int x, int y, int w, int h, uint16_t c)
+  {
+    if (kind == gSymKind && c == gSymClr && x == gSymX) return;
+    gSymKind = kind; gSymClr = c; gSymX = x;
+    Bar(x, y, x + w, y + h, clrBack);
+    int t = h >= 30 ? 4 : 3;                  // the thickness of the lines
+    if (kind == 3)
+    {
+      // AC over DC, each in half the height
+      int h2 = h / 2;
+      kind = 0;
+      Sine(x, y, w, h2, t, c);
+      y += h2;
+      h -= h2;
+      kind = 1;
+    }
+    if (kind == 1)
+    {
+      // a line, under it three dashes
+      int y1 = y + h / 2 - t - 1;
+      Bar(x, y1, x + w, y1 + t, c);
+      int y2 = y + h / 2 + 2;
+      int d = (w - 2 * t) / 3;
+      for (int i = 0; i < 3; i++)
+        Bar(x + i * (d + t), y2, x + i * (d + t) + d, y2 + t, c);
+    }
+    else if (kind == 2)
+      Sine(x, y, w, h, t, c);
+  }
+
   void DrawBig()
   {
     gDig = bTrend ? &digSmall : &digBig;
@@ -328,6 +432,10 @@ namespace
     uint16_t cn = bHold ? clrHold : c;
     BigNumber(x, xr, num, cn);
     Field(FUnit, xr, BigY + DigH - 14, right - xr, cn, clrBack, unit);
+    // over the unit the symbol of DC / AC / both, as on a meter
+    int kind = nFunc == Dmm::FDc ? 1 : nFunc == Dmm::FAc ? 2 : nFunc == Dmm::FTrms ? 3 : 0;
+    if (bTrend) BigSymbol(kind, xr + 4, BigY, 32, DigH - 16, cn);
+    else BigSymbol(kind, xr + 2, BigY + 10, 34, 44, cn);
   }
 
   void DrawStat()
@@ -481,7 +589,7 @@ namespace
         if (nRange[Ch()] < 0) Put(p, T("Auto"));
         else { p = PutVdiv(p, Ch(), nRange[Ch()]); Put(p, "/div"); }
         break;
-      case ItCouple: Put(p, !Analog() ? "--" : bAc[Ch()] ? "AC" : "DC"); break;
+      case ItCouple: Put(p, !Analog() ? "--" : bAc[Ch()] ? SymAc : SymDc); break;
       case ItProbe: Put(p, !Analog() ? "--" : nProbe[Ch()] ? "x10" : "x1"); break;
       case ItRel: p = Put(p, "Rel "); Put(p, bRel ? T("on") : T("off")); break;
       case ItLog: p = Put(p, T("Step")); *p++ = ' '; Dmm::PutSI(p, arrLogStep[nLogStep], "s", 2); break;
@@ -522,6 +630,7 @@ namespace
   {
     for (int i = 0; i < Fields; i++) { gField[i][0] = 1; gFieldClr[i] = 0; }
     gBigX = -1;
+    gSymKind = -1;
   }
   void DrawReading() { DrawTitle(); DrawBig(); DrawStat(); DrawTable(); }
   void DrawAll() { DrawReading(); DrawTrend(); DrawMenu(); }
@@ -1125,3 +1234,46 @@ void _HandleAssertion(const char* file, int line, const char* cond)
   BIOS::DBG::Print(" [%d]: %s\n", line, cond);
   while (1);
 }
+
+#if defined(__arm__)
+// Small versions of the string functions: those of the library are tuned
+// for speed (1.9 KB), the multimeter has 22 KB of flash
+extern "C" {
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+void* memset(void* d, int c, size_t n) { uint8_t* p = (uint8_t*)d; while (n--) *p++ = (uint8_t)c; return d; }
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+void* memcpy(void* d, const void* s, size_t n) { uint8_t* p = (uint8_t*)d; const uint8_t* q = (const uint8_t*)s; while (n--) *p++ = *q++; return d; }
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+void* memmove(void* d, const void* s, size_t n)
+{
+  uint8_t* p = (uint8_t*)d; const uint8_t* q = (const uint8_t*)s;
+  if (p < q) while (n--) *p++ = *q++;
+  else { p += n; q += n; while (n--) *--p = *--q; }
+  return d;
+}
+int memcmp(const void* a, const void* b, size_t n)
+{
+  const uint8_t* p = (const uint8_t*)a; const uint8_t* q = (const uint8_t*)b;
+  for (; n; n--, p++, q++) if (*p != *q) return *p - *q;
+  return 0;
+}
+size_t strlen(const char* s) { const char* p = s; while (*p) p++; return p - s; }
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+char* strcpy(char* d, const char* s) { char* p = d; while ((*p++ = *s++)) {} return d; }
+char* strcat(char* d, const char* s) { strcpy(d + strlen(d), s); return d; }
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
+char* strncpy(char* d, const char* s, size_t n)
+{
+  char* p = d;
+  for (; n && *s; n--) *p++ = *s++;
+  for (; n; n--) *p++ = 0;
+  return d;
+}
+int strcmp(const char* a, const char* b) { while (*a && *a == *b) { a++; b++; } return (uint8_t)*a - (uint8_t)*b; }
+int strncmp(const char* a, const char* b, size_t n)
+{
+  for (; n; n--, a++, b++) if (*a != *b || !*a) return (uint8_t)*a - (uint8_t)*b;
+  return 0;
+}
+}
+#endif

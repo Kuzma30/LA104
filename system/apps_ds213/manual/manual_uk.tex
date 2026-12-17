@@ -6,6 +6,10 @@
 \setmonofont[Scale=0.94]{DejaVu Sans Mono}
 \usepackage[a4paper,left=24mm,right=24mm,top=25mm,bottom=27mm,headsep=7mm,footskip=12mm]{geometry}
 \usepackage{graphicx}
+\usepackage{tikz}
+% the symbols of DC and AC of the multimeter (the fonts have no U+2393)
+\newcommand{\symdc}{\tikz[baseline=0ex,line width=0.13ex]{\draw (0,0.75ex)--(1.5ex,0.75ex); \draw[dash pattern=on 0.4ex off 0.15ex] (0,0.25ex)--(1.5ex,0.25ex);}}
+\newcommand{\symac}{\tikz[baseline=0ex,line width=0.13ex]{\draw (0,0.5ex) sin (0.375ex,0.95ex) cos (0.75ex,0.5ex) sin (1.125ex,0.05ex) cos (1.5ex,0.5ex);}}
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage[hidelinks]{hyperref}
@@ -2211,8 +2215,11 @@ CH A … CH D, з утриманням, відносним відліком, м�
 \begin{figure}[htbp]
 \centering
 \shot[0.740]{figs/uk/s133.png}
-\caption{Постійна напруга CH A: значення з роздільністю діапазону, мін / макс / середнє 411 вимірювань, усі значення входу і тренд (крок 0,5 с).}\label{fig:dmm.1}
+\caption{Постійна напруга CH A: значення з роздільністю діапазону, мін / макс / середнє вимірювань, усі значення входу і тренд; постійна напруга — символом над одиницею.}\label{fig:dmm.1}
 \end{figure}
+
+Постійна і змінна напруга позначаються символами, як на мультиметрі: \symdc{} постійна, \symac{} змінна, у текстах
+і великими над одиницею значення (діюче значення: \symac{} над \symdc{}).
 
 \section{Клавіші й пункти}\label{sec:dmm.1}
 
@@ -2224,7 +2231,7 @@ CH A … CH D, з утриманням, відносним відліком, м�
 
 \item[\ui{CH A} … \ui{CH D}] вхід; CH A / CH B аналогові, CH C / CH D цифрові (лише частота, період і заповнення).
 
-\item[Функція] \ui{Пост. V} (середнє), \ui{Змін. V} (діюче значення змінної складової), \ui{Діюче V} (постійної
+\item[Функція] \ui{V \symdc} (постійна: середнє), \ui{V \symac} (змінна: діюче значення змінної складової), \ui{Діюче V} (постійної
 і змінної разом), \ui{Розмах}, \ui{Частота}, \ui{Період}, \ui{Заповнення} (частка періоду над серединою
 сигналу). Зміна скидає статистику і тренд.
 
@@ -2234,7 +2241,7 @@ CH A … CH D, з утриманням, відносним відліком, м�
 малі пульсації на великій постійній напрузі видно на найнижчому можливому діапазоні.
 Фіксований діапазон має 0 В посередині; сигнал за межами шкали — \ui{OL}.
 
-\item[\ui{DC} / \ui{AC}] зв’язок аналогового входу (AC: постійна складова відсікається перед АЦП).
+\item[\ui{\symdc} / \ui{\symac}] зв’язок аналогового входу, DC / AC (AC: постійна складова відсікається перед АЦП).
 
 \item[\ui{x1} / \ui{x10}] щуп аналогового входу.
 

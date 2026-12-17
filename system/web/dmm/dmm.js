@@ -11,9 +11,11 @@ const Dmm = {
   // 11 log t0 (float bits), 12 reference (float bits), 13 sample rate,
   // 14 the trend shown (on the device and here; the log goes on)
   Fields: 15,
-  funcs: ['DC V', 'AC V', 'True RMS', 'Vpp', 'Frequency', 'Period', 'Duty'],
+  // DC and AC as their symbols, as on the device
+  funcs: ['V ⎓', 'V ∿', 'True RMS', 'Vpp', 'Frequency', 'Period', 'Duty'],
+  sym: ['⎓', '∿', '∿⎓', '', '', '', ''],
   units: ['V', 'V', 'V', 'V', 'Hz', 's', '%'],
-  short: ['DC', 'AC', 'RMS', 'pp', 'f', 'T', 'D'],
+  short: ['⎓', '∿', 'RMS', 'pp', 'f', 'T', 'D'],
   digits: [4, 4, 4, 4, 6, 6, 3],
   sources: ['CH A', 'CH B', 'CH C', 'CH D'],
   rangeMv: [50, 100, 200, 500, 1000, 2000, 5000, 10000],

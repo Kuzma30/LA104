@@ -6,6 +6,10 @@
 \setmonofont[Scale=0.94]{DejaVu Sans Mono}
 \usepackage[a4paper,left=24mm,right=24mm,top=25mm,bottom=27mm,headsep=7mm,footskip=12mm]{geometry}
 \usepackage{graphicx}
+\usepackage{tikz}
+% the symbols of DC and AC of the multimeter (the fonts have no U+2393)
+\newcommand{\symdc}{\tikz[baseline=0ex,line width=0.13ex]{\draw (0,0.75ex)--(1.5ex,0.75ex); \draw[dash pattern=on 0.4ex off 0.15ex] (0,0.25ex)--(1.5ex,0.25ex);}}
+\newcommand{\symac}{\tikz[baseline=0ex,line width=0.13ex]{\draw (0,0.5ex) sin (0.375ex,0.95ex) cos (0.75ex,0.5ex) sin (1.125ex,0.05ex) cos (1.5ex,0.5ex);}}
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage[hidelinks]{hyperref}
@@ -2149,8 +2153,11 @@ The colour of the reading is the colour of the input in the oscilloscope.
 \begin{figure}[htbp]
 \centering
 \shot[0.740]{figs/en/s133.png}
-\caption{DC voltage of CH A: the reading with the resolution of the range, min / max / mean of 411 readings, all values of the input and the trend (step 0.5 s).}\label{fig:dmm.1}
+\caption{DC voltage of CH A: the reading with the resolution of the range, min / max / mean of the readings, all values of the input and the trend; DC as its symbol over the unit.}\label{fig:dmm.1}
 \end{figure}
+
+DC and AC are shown as their symbols, as on a meter: \symdc{} DC, \symac{} AC, in the texts and large over the
+unit of the reading (true RMS: \symac{} over \symdc{}).
 
 \section{Keys and items}\label{sec:dmm.1}
 
@@ -2162,7 +2169,7 @@ trend, \key{F4} saves the trend as \file{DMMnnn.CSV}, \key{F2} leaves the progra
 
 \item[\ui{CH A} … \ui{CH D}] the input; CH A / CH B analog, CH C / CH D digital (frequency, period and duty only).
 
-\item[Function] \ui{DC V} (the mean), \ui{AC V} (the RMS of the AC part), \ui{True RMS} (of DC and AC together),
+\item[Function] \ui{V \symdc} (DC: the mean), \ui{V \symac} (AC: the RMS of the AC part), \ui{True RMS} (of DC and AC together),
 \ui{Vpp}, \ui{Frequency}, \ui{Period}, \ui{Duty} (the part of the period above the middle of the signal). A
 change clears the statistics and the trend.
 
@@ -2173,7 +2180,7 @@ mean in the middle of the scale, so a small ripple on a large DC voltage is seen
 the lowest range possible. A fixed range has 0 V in the middle; a signal beyond the scale is
 \ui{OL}.
 
-\item[\ui{DC} / \ui{AC}] the coupling of the analog input (AC: the DC part is removed in front of the ADC).
+\item[\ui{\symdc} / \ui{\symac}] the coupling of the analog input, DC / AC (AC: the DC part is removed in front of the ADC).
 
 \item[\ui{x1} / \ui{x10}] the probe of the analog input.
 

@@ -6,8 +6,6 @@
 "auto" = "авто"
 "Auto" = "Авто"
 "relative" = "відносно"
-"DC V" = "Пост. V"
-"AC V" = "Змін. V"
 "True RMS" = "Діюче V"
 "Vpp" = "Розмах"
 "Frequency" = "Частота"

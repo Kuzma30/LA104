@@ -36,6 +36,11 @@ flashes the one started; `minical.elf` keeps 0x0801C000..0x0801FFFF.
   (float bits), 13 rate, 14 trend shown), `DMM::Meas()` (16 floats), `DMM::Read(from, n)`,
   `DMM::Clear()`.
 
+DC and AC are shown as symbols (the font of the OS has none: own glyphs 16 x
+14 as two characters "\x01\x02" DC, "\x03\x04" AC in the texts, `PrintX`;
+large over the unit of the reading, AC over DC for true RMS), on the web page
+as U+2393 and U+223F.
+
 Screen without flicker: nothing is cleared before it is drawn again; a text
 field is printed with its background and only when it changed, the big
 digits redraw the changed digits (all segments, the off ones in black), the

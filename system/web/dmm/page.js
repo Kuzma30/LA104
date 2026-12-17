@@ -1,7 +1,7 @@
 // The multimeter page (DOM): the reading, all values, the trend, the panel.
 
 Ui.add({
-  'Multimeter': 'Мультиметр', 'DC V': 'Пост. V', 'AC V': 'Змін. V', 'True RMS': 'Діюче V', 'Vpp': 'Розмах',
+  'Multimeter': 'Мультиметр', 'True RMS': 'Діюче V', 'Vpp': 'Розмах',
   'Frequency': 'Частота', 'Period': 'Період', 'Duty': 'Заповнення', 'Source': 'Вхід', 'Function': 'Функція',
   'Range': 'Діапазон', 'Auto': 'Авто', 'Coupling': 'Зв’язок', 'Probe': 'Щуп', 'Log step': 'Крок журналу',
   'Hold': 'Утримати', 'Release': 'Відпустити', 'Rel': 'Відн.', 'Rel off': 'Відн. вимк', 'Clear': 'Скинути',
@@ -11,6 +11,11 @@ Ui.add({
   'Hold, Rel, the range and the step apply on the DS203 too; the trend is the log of the device (CSV).':
     'Утримання, відносний режим, діапазон і крок діють і на DS203; тренд — це журнал приладу (CSV).',
 });
+
+// a text with the symbols of DC and AC larger (span .symb)
+function symText(t) {
+  return t.split(/([⎓∿]+)/).filter(x => x).map(x => /[⎓∿]/.test(x) ? Ui.h('span', { class: 'symb' }, x) : x);
+}
 
 const Page = new (class extends DevicePage {
   constructor() {
@@ -92,7 +97,7 @@ const Page = new (class extends DevicePage {
   top() {
     const s = this.s;
     let t = T('Multimeter') + '  ' + Dmm.sources[s[0]];
-    if (s[0] < 2) t += '  ' + Dmm.vdiv(s[9], s[4]) + (s[2] < 0 ? ' ' + T('Auto').toLowerCase() : '') + (s[3] ? ' AC' : '') + (s[4] ? ' x10' : '');
+    if (s[0] < 2) t += '  ' + Dmm.vdiv(s[9], s[4]) + (s[2] < 0 ? ' ' + T('Auto').toLowerCase() : '') + (s[3] ? ' ∿' : '') + (s[4] ? ' x10' : '');
     document.getElementById('tb').textContent = t;
     const f = document.getElementById('flags'); f.textContent = '';
     if (s[7]) f.append(Ui.h('span', { class: 'flag hold' }, 'HOLD'), ' ');
@@ -109,8 +114,8 @@ const Page = new (class extends DevicePage {
       const t = Dmm.text(m.shown, f, m.fdig, m.vres), i = t.lastIndexOf(' ');
       big = t.slice(0, i); unit = t.slice(i + 1);
     }
-    box.append(h('div', { class: 'fn' }, T(Dmm.funcs[f]) + (s[5] ? '  ' + T('relative') + ' ' + Dmm.text(Dmm.bitsToFloat(s[12]), f) : '')),
-      h('div', { class: 'big' + (s[7] ? ' hold' : '') }, big, h('small', null, unit)),
+    box.append(h('div', { class: 'fn' }, ...symText(T(Dmm.funcs[f]) + (s[5] ? '  ' + T('relative') + ' ' + Dmm.text(Dmm.bitsToFloat(s[12]), f) : ''))),
+      h('div', { class: 'big' + (s[7] ? ' hold' : '') }, big, h('span', { class: 'unit' }, h('span', { class: 'sym' }, Dmm.sym[f]), h('small', null, unit))),
       h('div', { class: 'stat' }, m && m.stat.n ? [T('min') + ' ' + Dmm.text(m.stat.min, f, m.fdig, m.vres), h('br'), T('max') + ' ' + Dmm.text(m.stat.max, f, m.fdig, m.vres), h('br'),
         T('avg') + ' ' + Dmm.text(m.stat.mean, f, m.fdig, m.vres), h('br'), m.stat.n + ' ' + T('readings')] : ''));
     const vals = document.getElementById('vals'); vals.textContent = ''; vals.style.setProperty('--c', this.color());
@@ -122,7 +127,7 @@ const Page = new (class extends DevicePage {
       else if (!m || !(typeof k === 'string' ? m.ok[3] : m.ok[k])) txt = m && m.over && volt ? 'OL' : '—';
       else txt = typeof k === 'string' ? Dmm.text(k === 'min' ? m.vmin : m.vmax, 0, 0, m.vres === null ? null : m.vres + 1) : Dmm.text(m.v[k], k, m.fdig, m.vres);
       const sel = k === f || (f === 5 && k === 4);
-      vals.append(h('span', { class: sel ? 'sel' : '' }, (typeof k === 'string' ? T(k) : Dmm.short[k]) + ' ' + txt));
+      vals.append(h('span', { class: sel ? 'sel' : '' }, ...symText((typeof k === 'string' ? T(k) : Dmm.short[k]) + ' ' + txt)));
     }
     const info = document.getElementById('info'); info.textContent = '';
     const st = Dmm.stat(this.v);
@@ -187,7 +192,7 @@ const Page = new (class extends DevicePage {
       Ui.row(T('Source'), sel(Dmm.sources, s[0], 0)),
       Ui.row(T('Function'), fsel),
       Ui.row(T('Range'), rsel),
-      Ui.row(T('Coupling'), sel(['DC', 'AC'], s[3], 3, digital)),
+      Ui.row(T('Coupling'), sel(['⎓ DC', '∿ AC'], s[3], 3, digital)),
       Ui.row(T('Probe'), sel(['x1', 'x10'], s[4], 4, digital)),
       Ui.row(T('Log step'), sel(Dmm.logStep.map(t => t + ' s'), s[6], 6)),
       Ui.row(T('Trend'), sel([T('off'), T('on')], s[14] ? 1 : 0, 14))));
