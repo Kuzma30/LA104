@@ -8,8 +8,9 @@ const Dmm = {
   ver: '20261216a',
   // DMM::Get ids: 0 source, 1 function, 2 range (-1 auto), 3 AC, 4 probe x10,
   // 5 rel, 6 log step, 7 hold; 8 log points, 9 range now, 10 readings,
-  // 11 log t0 (float bits), 12 reference (float bits), 13 sample rate
-  Fields: 14,
+  // 11 log t0 (float bits), 12 reference (float bits), 13 sample rate,
+  // 14 the trend shown (on the device and here; the log goes on)
+  Fields: 15,
   funcs: ['DC V', 'AC V', 'True RMS', 'Vpp', 'Frequency', 'Period', 'Duty'],
   units: ['V', 'V', 'V', 'V', 'Hz', 's', '%'],
   short: ['DC', 'AC', 'RMS', 'pp', 'f', 'T', 'D'],

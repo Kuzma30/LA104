@@ -6,7 +6,7 @@ Ui.add({
   'Range': 'Діапазон', 'Auto': 'Авто', 'Coupling': 'Зв’язок', 'Probe': 'Щуп', 'Log step': 'Крок журналу',
   'Hold': 'Утримати', 'Release': 'Відпустити', 'Rel': 'Відн.', 'Rel off': 'Відн. вимк', 'Clear': 'Скинути',
   'relative': 'відносно', 'readings': 'вимірювань', 'trend': 'тренд', 'points': 'точок', 'min': 'мін', 'max': 'макс',
-  'avg': 'сер', 'step': 'крок',
+  'avg': 'сер', 'step': 'крок', 'Trend': 'Тренд', 'on': 'увімк', 'off': 'вимк',
   'Start dmm.elf on the DS203 and press Connect (the first time)': 'Запустіть dmm.elf на DS203 і натисніть «Підключити» (перший раз)',
   'Hold, Rel, the range and the step apply on the DS203 too; the trend is the log of the device (CSV).':
     'Утримання, відносний режим, діапазон і крок діють і на DS203; тренд — це журнал приладу (CSV).',
@@ -15,7 +15,7 @@ Ui.add({
 const Page = new (class extends DevicePage {
   constructor() {
     super(5);
-    this.s = [0, 0, -1, 0, 0, 0, 1, 0, 0, 4, 0, 0, 0, 12];   // the defaults of dmm.elf
+    this.s = [0, 0, -1, 0, 0, 0, 1, 0, 0, 4, 0, 0, 0, 12, 1];   // the defaults of dmm.elf
     this.m = null;
     this.v = new Float32Array(0);
     this.lastSettings = 0;
@@ -50,10 +50,11 @@ const Page = new (class extends DevicePage {
   }
 
   async readSettings() {
-    const old = this.s.slice(0, 8).join();
+    const old = this.s.slice(0, 8).join(), oldTrend = this.s[14];
     for (let i = 0; i < Dmm.Fields; i++) this.s[i] = await this.ret('DMM::Get(' + i + ');');
     this.lastSettings = Date.now();
     if (this.s.slice(0, 8).join() !== old) { this.build(); this.v = new Float32Array(0); }
+    else if (this.s[14] !== oldTrend) this.build();
     this.top();
   }
 
@@ -188,7 +189,11 @@ const Page = new (class extends DevicePage {
       Ui.row(T('Range'), rsel),
       Ui.row(T('Coupling'), sel(['DC', 'AC'], s[3], 3, digital)),
       Ui.row(T('Probe'), sel(['x1', 'x10'], s[4], 4, digital)),
-      Ui.row(T('Log step'), sel(Dmm.logStep.map(t => t + ' s'), s[6], 6))));
+      Ui.row(T('Log step'), sel(Dmm.logStep.map(t => t + ' s'), s[6], 6)),
+      Ui.row(T('Trend'), sel([T('off'), T('on')], s[14] ? 1 : 0, 14))));
+    // the trend hidden: the plot too (the log goes on, CSV)
+    document.querySelector('.plotbox').style.display = s[14] ? '' : 'none';
+    document.getElementById('dmm').classList.toggle('large', !s[14]);
     p.append(h('div', { class: 'group' }, h('h3', null, 'CSV'),
       h('div', { class: 'keys' },
         h('button', { class: 'wide', disabled: !this.v.length, onclick: () => Ui.download('dmm.csv', Dmm.csv(this.v, this.t0 || 0, Dmm.logStep[s[6]], s[0], s[1], s[5])) }, T('Save CSV')),

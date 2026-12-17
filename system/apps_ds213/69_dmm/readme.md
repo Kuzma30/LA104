@@ -25,12 +25,15 @@ flashes the one started; `minical.elf` keeps 0x0801C000..0x0801FFFF.
   mean of the readings (F3 clears them and the trend).
 - **Trend / log**: a point every step (0.5..60 s), 2000 points (full: the
   older half dropped), F4 `DMMnnn.CSV` (`t_s;A_DC_V`, `_rel` with Rel).
+- **Trend off** (item): the trend hidden, the reading in digits twice as
+  high over the whole width, the statistics and the table in rows under it;
+  the log goes on (F4).
 - **Settings**: `DMM.CFG` (magic `DMM1`), written at the exit when changed.
 - **Language**: `LANG/UK/DMM.TXT` (common/lang.h).
 - **Web page** (app 5, `system/web/dmm`): `DMM::Get / Set(id, v)` (0 source, 1
   function, 2 range -1 auto, 3 AC, 4 probe x10, 5 rel, 6 log step, 7 hold;
   read only 8 points, 9 range now, 10 readings, 11 log t0, 12 reference
-  (float bits), 13 rate), `DMM::Meas()` (16 floats), `DMM::Read(from, n)`,
+  (float bits), 13 rate, 14 trend shown), `DMM::Meas()` (16 floats), `DMM::Read(from, n)`,
   `DMM::Clear()`.
 
 Keys: Up / Down item, Left / Right change, F1 hold, F3 clear, F4 CSV, F2 exit.

@@ -2177,6 +2177,8 @@ the lowest range possible. A fixed range has 0 V in the middle; a signal beyond 
 
 \item[\ui{x1} / \ui{x10}] the probe of the analog input.
 
+\item[\ui{Trend on} / \ui{off}] \ui{off} hides the trend: the reading takes the whole width in digits twice as high, the min / max / mean and the table in rows under it (figure~\ref{fig:dmm.3}). The trend is still recorded (\key{F4} saves it).
+
 \item[\ui{Rel}] \key{Right}: the reading now becomes the reference, the reading shown is the difference
 (\ui{REL} in the title; again \key{Right}: a new reference); \key{Left}: off.
 
@@ -2210,6 +2212,12 @@ input at 15 kS/s (50 Hz: ±0.013 Hz). Frequencies below about 5 Hz are not measu
 \centering
 \shot[0.740]{figs/en/s134.png}
 \caption{Frequency of a sine of 1 kHz on CH B: the frequency changed three times during the trend; the values of the input in the table (DC, AC, RMS, peak to peak, min, max, frequency, duty).}\label{fig:dmm.2}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\shot[0.740]{figs/en/s136.png}
+\caption{\ui{Trend off}: the reading in large digits.}\label{fig:dmm.3}
 \end{figure}
 
 \section{Trend and CSV}\label{sec:dmm.3}
@@ -2437,7 +2445,7 @@ The page of \file{dmm.elf} (figure~\ref{fig:6.6}): the reading in large digits w
 device, min / max / mean of the readings, all values of the input and the trend of the
 device (its log, saved as CSV in the browser). The panel: \ui{Hold} / \ui{Release}, \ui{Rel} (the reading
 now is the reference), \ui{Rel off}, \ui{Clear}, the input, the function, the range, the coupling, the
-probe and the step; the device shows the same settings at once.
+probe, the step and the trend (\ui{off} hides the plot on the page too and enlarges the reading); the device shows the same settings at once.
 
 \begin{figure}[htbp]
 \centering

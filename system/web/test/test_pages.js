@@ -65,7 +65,7 @@ ok(Object.keys(Route.pages).length === 5 && Route.url(5, true) === 'dmm/' && Rou
   ok(Dmm.vdiv(4, 1) === '10V/div' && Dmm.vdiv(0, 0) === '50mV/div' && Dmm.vdiv(7, 1) === '100V/div', 'dmm V/div ' + Dmm.vdiv(0, 0));
   const csv = Dmm.csv(Float32Array.from([1, NaN, 2]), 10, 0.5, 1, 0, true).split('\n');
   ok(csv[0] === 't_s;B_DC_V_rel' && csv[2] === '1.050000e+1;' && csv[3].startsWith('1.100000e+1;2'), 'dmm csv ' + csv.slice(0, 4).join('|'));
-  ok(Dmm.logStep.length === 7 && Dmm.funcs.length === 7 && Dmm.Fields === 14, 'dmm tables as dmm.elf');
+  ok(Dmm.logStep.length === 7 && Dmm.funcs.length === 7 && Dmm.Fields === 15, 'dmm tables as dmm.elf');
 }
 
 // ------------------------------------------------------------ the link with a simulated program

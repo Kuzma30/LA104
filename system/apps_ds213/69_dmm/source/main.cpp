@@ -13,7 +13,8 @@
 // V/div and the position follow the signal (the mean in the middle).
 //
 // Keys: Up / Down item, Left / Right change, F1 hold, F3 clear (min / max,
-// the trend), F4 CSV of the trend, F2 exit.
+// the trend), F4 CSV of the trend, F2 exit. The item Trend off hides the
+// trend (the log goes on) and shows the reading in large digits.
 
 #include <library.h>
 #include "dmm.h"
@@ -42,9 +43,12 @@ namespace
 
   const int W = 400, H = 240;
   const int TitleH = 16;
-  const int LabelY = 18, BigY = 36, BigH = 44, BigX = 6;
+  const int LabelY = 18, BigX = 6;
   const int StatX = 296;
-  const int TableY = 88;
+  // with the trend: the reading 44 pixels high, the statistics at its right,
+  // the table under it; without: the reading 84 pixels high over the whole
+  // width, the statistics and the table in rows under it
+  const int TableY = 88, BigTableY = 158, BigStatY = 134;
   const int PlotX = 52, PlotW = 344, PlotY = 124, PlotH = 72;
   const int MenuY = 208;
 
@@ -60,8 +64,9 @@ namespace
   bool bHold = false;
   bool bRel = false;
   float fRel = 0;
+  bool bTrend = true;                      // the trend on the screen
 
-  enum { ItSource, ItFunc, ItRange, ItCouple, ItProbe, ItRel, ItLog, Items };
+  enum { ItSource, ItFunc, ItRange, ItCouple, ItProbe, ItTrend, ItRel, ItLog, Items };
   const int FirstRow2 = ItRel;
   int nItem = ItFunc;
 
@@ -132,7 +137,15 @@ namespace
   // ------------------------------------------------------------ big digits
   // seven segments: a top, b top right, c bottom right, d bottom, e bottom
   // left, f top left, g middle
-  const int DigW = 24, DigH = BigH, Seg = 5, DigGap = 7, DotW = 9;
+  struct TDigits { int w, h, seg, gap, dot, y; };
+  const TDigits digSmall = { 24, 44, 5, 7, 9, 36 }, digBig = { 40, 84, 8, 10, 14, 38 };
+  const TDigits* gDig = &digSmall;
+  #define DigW (gDig->w)
+  #define DigH (gDig->h)
+  #define Seg (gDig->seg)
+  #define DigGap (gDig->gap)
+  #define DotW (gDig->dot)
+  #define BigY (gDig->y)
   uint8_t SegMask(char c)
   {
     static const uint8_t num[10] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
@@ -204,9 +217,12 @@ namespace
     if (bHold) { x -= 8 * 4 + 6; Bar(x - 2, 1, x + 34, TitleH - 1, clrHold); Text(x + 1, 0, clrBack, "HOLD"); }
   }
 
+  int TableTop() { return bTrend ? TableY : BigTableY; }
+
   void DrawBig()
   {
-    Bar(0, TitleH, StatX - 4, TableY - 4, clrBack);
+    gDig = bTrend ? &digSmall : &digBig;
+    Bar(0, TitleH, bTrend ? StatX - 4 : W, bTrend ? TableY - 4 : BigStatY - 2, clrBack);
     uint16_t c = clrCh[nSource];
     char s[80], *p = s;
     p = Put(p, T(arrFunc[nFunc]));
@@ -236,7 +252,7 @@ namespace
       strcpy(unit, Dmm::Unit(nFunc));
     }
     // the number from the right edge of its field, the unit after it
-    int xr = StatX - 60;
+    int xr = bTrend ? StatX - 60 : W - 40;
     int w = BigWidth(num);
     int x = xr - w;
     if (x < BigX) x = BigX;
@@ -246,7 +262,13 @@ namespace
 
   void DrawStat()
   {
-    Bar(StatX, TitleH, W, TableY - 4, clrBack);
+    // with the trend: a column at the right of the reading; without: a row
+    if (bTrend) Bar(StatX, TitleH, W, TableY - 4, clrBack);
+    else Bar(0, BigStatY - 2, W, BigTableY - 4, clrBack);
+    auto at = [](int i, const char* s) {
+      if (bTrend) Text(StatX, LabelY + 2 + i * 15, clrDim, s);
+      else Text(4 + i * 99, BigStatY, clrDim, s);
+    };
     char s[48], *p;
     const char* name[3] = { "min", "max", "avg" };
     for (int i = 0; i < 3; i++)
@@ -261,18 +283,18 @@ namespace
         if (Dmm::IsVolt(nFunc)) p = PutVal(p, v, nFunc);
         else p = Dmm::PutSI(p, v, Dmm::Unit(nFunc), Digits(nFunc) - (nFunc == Dmm::FDuty || Digits(nFunc) <= 4 ? 0 : 1), nFunc == Dmm::FDuty ? 3 : -1);
       } else p = Put(p, "--");
-      Text(StatX, LabelY + 2 + i * 15, clrDim, s);
+      at(i, s);
     }
     p = s;
     p = Put(p, "n ");
     Dmm::PutU(p, gStat.n);
-    Text(StatX, LabelY + 2 + 3 * 15, clrDim, s);
+    at(3, s);
   }
 
   // all values of the input: 4 columns, 2 rows
   void DrawTable()
   {
-    Bar(0, TableY - 4, W, PlotY - 6, clrBack);
+    Bar(0, TableTop() - 4, W, bTrend ? PlotY - 6 : MenuY - 1, clrBack);
     static const int8_t order[8] = { Dmm::FDc, Dmm::FAc, Dmm::FTrms, Dmm::FVpp, -1, -2, Dmm::FFreq, Dmm::FDuty };
     for (int k = 0; k < 8; k++)
     {
@@ -291,7 +313,7 @@ namespace
         else p = Dmm::PutSI(p, v, Dmm::Unit(f), f == Dmm::FFreq ? (Digits(f) < 5 ? Digits(f) : 5) : 3, f == Dmm::FDuty ? 3 : -1);
       }
       bool sel = f == nFunc || (nFunc == Dmm::FPeriod && f == Dmm::FFreq);
-      Text(4 + (k % 4) * 99, TableY + (k / 4) * 15, sel ? clrCh[nSource] : clrDim, s);
+      Text(4 + (k % 4) * 99, TableTop() + (k / 4) * 15, sel ? clrCh[nSource] : clrDim, s);
     }
   }
 
@@ -300,6 +322,7 @@ namespace
 
   void DrawTrend()
   {
+    if (!bTrend) return;                   // hidden (the log goes on)
     Bar(0, PlotY - 6, W, MenuY - 1, clrBack);
     float mn = 0, mx = 0, mean = 0;
     bool any = Dmm::LogStat(gLog, 0, gLog.count, mn, mx, mean);
@@ -390,6 +413,7 @@ namespace
       case ItProbe: Put(p, !Analog() ? "--" : nProbe[Ch()] ? "x10" : "x1"); break;
       case ItRel: p = Put(p, "Rel "); Put(p, bRel ? T("on") : T("off")); break;
       case ItLog: p = Put(p, T("Step")); *p++ = ' '; Dmm::PutSI(p, arrLogStep[nLogStep], "s", 2); break;
+      case ItTrend: p = Put(p, T("Trend")); *p++ = ' '; Put(p, bTrend ? T("on") : T("off")); break;
     }
   }
 
@@ -734,7 +758,8 @@ namespace
 
   // ------------------------------------------------------------ settings
   // DMM.CFG: "DMM1" and the bytes of the settings
-  struct TCfg { uint32_t magic; int8_t src, func, range[2], ac[2], probe[2], log; };
+  // notrend: 0 in the files without it (the rest of the sector is zero)
+  struct TCfg { uint32_t magic; int8_t src, func, range[2], ac[2], probe[2], log, notrend; };
   enum { CfgMagic = 0x314d4d44 };
   void LoadCfg()
   {
@@ -754,11 +779,12 @@ namespace
       nProbe[k] = c.probe[k] != 0;
     }
     nLogStep = c.log >= 0 && c.log < LogSteps ? c.log : 1;
+    bTrend = c.notrend == 0;
   }
   void SaveCfg()
   {
     TCfg c = { CfgMagic, (int8_t)nSource, (int8_t)nFunc, { (int8_t)nRange[0], (int8_t)nRange[1] },
-      { (int8_t)bAc[0], (int8_t)bAc[1] }, { (int8_t)nProbe[0], (int8_t)nProbe[1] }, (int8_t)nLogStep };
+      { (int8_t)bAc[0], (int8_t)bAc[1] }, { (int8_t)nProbe[0], (int8_t)nProbe[1] }, (int8_t)nLogStep, (int8_t)!bTrend };
     memset(gSector, 0, sizeof(gSector));
     memcpy(gSector, &c, sizeof(c));
     if (FAT::Open("DMM.CFG", FAT::IoWrite) != FAT::EOk) return;
@@ -817,6 +843,11 @@ namespace
         nLogStep = max(0, min(LogSteps - 1, nLogStep + d));
         LogRestart();
         break;
+      case ItTrend:
+        // the layout changes: all again
+        bTrend = d > 0;
+        LCD::Clear(clrBack);
+        break;
     }
     gDirty = true;
     status[0] = 0;
@@ -854,7 +885,8 @@ namespace
   // and 3 AC and 4 probe x10 of the analog input, 5 rel (on: the reading now
   // is the reference), 6 log step, 7 hold; read only: 8 log points, 9 range
   // now, 10 readings, 11 log t0 (float bits, s), 12 the reference (float
-  // bits), 13 sample rate. DMM::Meas(): 16 floats (the 7 values, min, max,
+  // bits), 13 sample rate; 14 the trend on the screen (read and set).
+  // DMM::Meas(): 16 floats (the 7 values, min, max,
   // the valid functions as bits 0..6, the digits of the frequency from
   // bit 8, the resolution of the volts + 8 from bit 12, overload, the min / max / mean / count of
   // the readings, the value shown), DMM::Read(from, n): the log (floats,
@@ -879,6 +911,7 @@ namespace
       case 11: return FloatBits(gLog.t0);
       case 12: return FloatBits(fRel);
       case 13: return gRate;
+      case 14: return bTrend;
     }
     return -1;
   }
@@ -886,6 +919,15 @@ namespace
   {
     static const uint8_t item[7] = { ItSource, ItFunc, ItRange, ItCouple, ItProbe, ItRel, ItLog };
     if (id == 7) { SetHold(v != 0); return bHold; }
+    if (id == 14)
+    {
+      int save = nItem;
+      nItem = ItTrend;
+      Change(v ? 1 : -1);
+      nItem = save;
+      DrawMenu();
+      return bTrend;
+    }
     if (id < 0 || id > 6) return -1;
     if (id == 3 || id == 4 || id == 5) v = v != 0;
     int save = nItem;

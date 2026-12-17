@@ -12,6 +12,8 @@
 .dmm .big { font: 600 clamp(40px, 9vw, 96px)/1 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--c, var(--c1)); text-align: right; white-space: nowrap; }
 .dmm .big small { font-size: .38em; margin-left: .2em; }
 .dmm .big.hold { color: #ff9020; }
+.dmm.large { flex: 1 1 auto; align-content: center; }
+.dmm.large .big { font-size: clamp(64px, 16vw, 220px); }
 .dmm .stat { font: 12px/18px ui-monospace, monospace; color: var(--dim); white-space: nowrap; }
 .vals { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px 12px; padding: 4px 14px 8px; font: 13px/20px ui-monospace, monospace; color: var(--dim); }
 .vals .sel { color: var(--c, var(--c1)); font-weight: 600; }
