@@ -153,9 +153,9 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   reg      [127:0]HoldQ;
   reg       [15:0]HoldZ;
   wire      [15:0]HoldW;
-  // version in the status word (SYS: FPGAVER = status >> 6): "2.68"
+  // version in the status word (SYS: FPGAVER = status >> 6): "2.70"
   // (2.65 was a variant with a smaller buffer, not this line)
-  wire      [ 9:0]Version = 10'd269;
+  wire      [ 9:0]Version = 10'd270;
 
   initial begin
     CntCtrl = 0; OsSize = 0; Tthreshold = 0; Delay1 = 0;

@@ -44,27 +44,45 @@ module AddrCtrl ( ClrW, Wclk, Start, nRclk, RE, H_L, Depth, PerCnt,
 
   reg     Sampled;
 
-  // Depth in FIFO words; with peak detection Pcnt counts pairs of words
-  wire    PFull = OsOn ? ( { Pcnt[11:0], 1'b1 } >= { 1'b0, Depth } ) : ( Pcnt >= Depth );
+  // Depth in FIFO words; with peak detection Pcnt counts pairs of words:
+  // 2 * Pcnt + 1 >= Depth is Pcnt >= Depth / 2
+  wire    [11:0]PEndCnt = OsOn ? { 1'b0, Depth[11:1] } : Depth;
+  // FPGA 2.70: PFull = ( Pcnt >= PEndCnt ) and PreOk = ( Pcnt >= PerCnt ) were
+  // two compares in the path to the enable of Pcnt. They are registered now,
+  // made one sample before for the next value of Pcnt (Load: PerCnt, Inc: + 1);
+  // Depth and PerCnt do not change while sampling (if they do, the flags
+  // follow one sample later)
+  reg     PFullR, PreOkR;
+  wire    PFull = PFullR || ( PEndCnt == 12'd0 );
+  wire    PreOk = PreOkR || ( PerCnt  == 12'd0 );
+  wire    Trig  = ( DelayCnt == { 1'b0, Delay1 } ) && Ph0;
+  wire    Load  = Trig || ( !Start && PreOk );
+  wire    Inc   = !PFull && PEnd;
+  wire    [11:0]PEndM1 = PEndCnt - 12'd1;
+  wire    [11:0]PerM1  = PerCnt - 12'd1;
+  wire    PerFull = ( PerCnt >= PEndCnt );
 
   always@ ( posedge Wclk or posedge ClrW ) begin
     if ( ClrW ) begin               
       Full <= 0;
       Pcnt <= 0;
+      PFullR   <= 0;
+      PreOkR   <= 0;
       Sampled  <= 0;
       DelayCnt <= 0;  
       Ready    <= 0;              
     end else begin
       if ( Start && Ph0 && DelayCnt != 2'd3 ) DelayCnt <= DelayCnt + 1;
-      if ( Pcnt >= PerCnt )             Sampled  <= 1;
+      if ( PreOk )                      Sampled  <= 1;
       if ( !Full && Adv )               Wptr     <= Wptr + 1;
       if ( PFull )                      Full     <= Ready; 
-      else if ( PEnd )                  Pcnt     <= Pcnt +1; // Sampling counter
-      if(( !Start )&&( Pcnt >= PerCnt)) Pcnt     <= PerCnt;
-      if ( DelayCnt == { 1'b0, Delay1 } && Ph0 ) begin  
+      if ( Load )                       Pcnt     <= PerCnt;  // trigger, or waiting for it
+      else if ( Inc )                   Pcnt     <= Pcnt + 1; // Sampling counter
+      PreOkR <= Load || ( Pcnt >= PerCnt ) || ( Inc && Pcnt[11:0] == PerM1 );
+      PFullR <= Load ? PerFull : ( ( Pcnt >= PEndCnt ) || ( Inc && Pcnt[11:0] == PEndM1 ) );
+      if ( Trig ) begin  
         Ready <= 1;              
         Bptr  <= Wptr;                                       // Posedge of Start
-        Pcnt  <= PerCnt;
       end  
     end 
   end

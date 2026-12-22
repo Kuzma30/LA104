@@ -38,10 +38,12 @@ module QuadCnt( A, B, GrayAR, GrayAF, GrayBR, GrayBF );
   reg    [23:0] BinAR, BinAF, BinBR, BinBF;
   reg    [23:0] GrayAR, GrayAF, GrayBR, GrayBF;
 
-  wire   [23:0] NextAR = B ? BinAR - 1 : BinAR + 1;
-  wire   [23:0] NextAF = B ? BinAF + 1 : BinAF - 1;
-  wire   [23:0] NextBR = A ? BinBR + 1 : BinBR - 1;
-  wire   [23:0] NextBF = A ? BinBF - 1 : BinBF + 1;
+  wire   [23:0] NextAR, NextAF, NextBR, NextBF;
+  wire   [23:0] NextGAR, NextGAF, NextGBR, NextGBF;
+  GrayNext #( 24 ) NAR ( .Bin( BinAR ), .Dn(  B ), .NextBin( NextAR ), .NextGray( NextGAR ) );
+  GrayNext #( 24 ) NAF ( .Bin( BinAF ), .Dn( ~B ), .NextBin( NextAF ), .NextGray( NextGAF ) );
+  GrayNext #( 24 ) NBR ( .Bin( BinBR ), .Dn( ~A ), .NextBin( NextBR ), .NextGray( NextGBR ) );
+  GrayNext #( 24 ) NBF ( .Bin( BinBF ), .Dn(  A ), .NextBin( NextBF ), .NextGray( NextGBF ) );
 
   initial begin
     BinAR = 0; BinAF = 0; BinBR = 0; BinBF = 0;
@@ -50,22 +52,22 @@ module QuadCnt( A, B, GrayAR, GrayAF, GrayBR, GrayBF );
 
   always @( posedge A ) begin
     BinAR  <= NextAR;
-    GrayAR <= NextAR ^ ( NextAR >> 1 );
+    GrayAR <= NextGAR;
   end
 
   always @( negedge A ) begin
     BinAF  <= NextAF;
-    GrayAF <= NextAF ^ ( NextAF >> 1 );
+    GrayAF <= NextGAF;
   end
 
   always @( posedge B ) begin
     BinBR  <= NextBR;
-    GrayBR <= NextBR ^ ( NextBR >> 1 );
+    GrayBR <= NextGBR;
   end
 
   always @( negedge B ) begin
     BinBF  <= NextBF;
-    GrayBF <= NextBF ^ ( NextBF >> 1 );
+    GrayBF <= NextGBF;
   end
 
 endmodule
@@ -130,9 +132,17 @@ module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys, ZGray,
   wire   [ 8:0] AHigh = { 1'b0, AThr } + { 1'b0, AHys };
   // FPGA 2.67: compared one sample before (DinP) and registered, the
   // levels follow from the registered results as before from Din
-  wire   [ 8:0] ALow  = { 1'b0, DinP[7:0] } + { 1'b0, AHys };
+  // FPGA 2.70: carry chains on the pins (CmpLt.v): DinP + Hys <= Thr is
+  // DinP < Thr - Hys + 1 (bit 9: negative, never). Thr and Hys do not change
+  // while sampling; the sum with DinP was the longest path of the design
+  wire   [ 9:0] ALow  = { 2'b0, AThr } - { 2'b0, AHys } + 10'd1;
   wire   [ 8:0] BHigh = { 1'b0, BThr } + { 1'b0, BHys };
-  wire   [ 8:0] BLow  = { 1'b0, DinP[15:8] } + { 1'b0, BHys };
+  wire   [ 9:0] BLow  = { 2'b0, BThr } - { 2'b0, BHys } + 10'd1;
+  wire          AHiN, ALoN, BHiN, BLoN;
+  CmpLt #( 1 ) CAH ( .X( ~DinP[ 7:0] ), .K( AHigh[7:0] ), .F1( AHigh[8] ), .F0( 1'b0 ), .Y( AHiN ) );
+  CmpLt #( 0 ) CAL ( .X( ~DinP[ 7:0] ), .K( ALow[7:0] ), .F1( ALow[8] ), .F0( ALow[9] ), .Y( ALoN ) );
+  CmpLt #( 1 ) CBH ( .X( ~DinP[15:8] ), .K( BHigh[7:0] ), .F1( BHigh[8] ), .F0( 1'b0 ), .Y( BHiN ) );
+  CmpLt #( 0 ) CBL ( .X( ~DinP[15:8] ), .K( BLow[7:0] ), .F1( BLow[8] ), .F0( BLow[9] ), .Y( BLoN ) );
   reg           AHi, ALo, BHi, BLo;
   initial begin AHi = 0; ALo = 0; BHi = 0; BLo = 0; end
 
@@ -146,9 +156,12 @@ module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys, ZGray,
   // (A, B) 00 10 11 01 = phase 0 1 2 3, forward = A leads B
   wire   [ 1:0] NewPhase = A ? ( B ? 2'd2 : 2'd1 ) : ( B ? 2'd3 : 2'd0 );
   wire   [ 1:0] Delta = NewPhase - Phase;
-  wire   [23:0] SNext = ( Delta == 2'd1 ) ? SBin + 1 : SBin - 1;
-  wire   [ 7:0] ENext = EBin + 1;
-  wire   [15:0] ZNext = ZBin + 1;
+  wire   [23:0] SNext, SNextG;            // used with Delta 1 (+1) and 3 (-1)
+  wire   [ 7:0] ENext, ENextG;
+  wire   [15:0] ZNext, ZNextG;
+  GrayNext #( 24 ) NS ( .Bin( SBin ), .Dn( Delta[1] ), .NextBin( SNext ), .NextGray( SNextG ) );
+  GrayNext #(  8 ) NE ( .Bin( EBin ), .Dn( 1'b0 ), .NextBin( ENext ), .NextGray( ENextG ) );
+  GrayNext #( 16 ) NZ ( .Bin( ZBin ), .Dn( 1'b0 ), .NextBin( ZNext ), .NextGray( ZNextG ) );
 
   initial begin
     LSync = 0; LPrev = 0; ZT = 0; LZT = 0; LErr = 0; EPrev = 0;
@@ -158,10 +171,10 @@ module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys, ZGray,
 
   always @( posedge Mclk ) begin
     // levels of the four inputs
-    AHi <= { 1'b0, DinP[7:0] } >= AHigh;
-    ALo <= ALow <= { 1'b0, AThr };
-    BHi <= { 1'b0, DinP[15:8] } >= BHigh;
-    BLo <= BLow <= { 1'b0, BThr };
+    AHi <= AHiN;
+    ALo <= ALoN;
+    BHi <= BHiN;
+    BLo <= BLoN;
     if ( AHi )        LvA <= 1;
     else if ( ALo )   LvA <= 0;
     if ( BHi )        LvB <= 1;
@@ -176,10 +189,10 @@ module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys, ZGray,
     Phase <= NewPhase;
     if ( Delta == 2'd1 || Delta == 2'd3 ) begin
       SBin  <= SNext;
-      SGray <= SNext ^ ( SNext >> 1 );
+      SGray <= SNextG;
     end else if ( Delta == 2'd2 ) begin
       EBin  <= ENext;
-      EGray <= ENext ^ ( ENext >> 1 );
+      EGray <= ENextG;
     end
 
     // index
@@ -194,7 +207,7 @@ module QuadSync( Mclk, Din, DinP, Ctrl, AThr, AHys, BThr, BHys, ZGray,
       LZT   <= ZT;
       ZT    <= 0;
       ZBin  <= ZNext;
-      ZGray <= ZNext ^ ( ZNext >> 1 );
+      ZGray <= ZNextG;
     end
   end
 

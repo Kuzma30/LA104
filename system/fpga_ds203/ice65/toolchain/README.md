@@ -25,4 +25,8 @@ the iCE65 block RAM is 256 x 16 only).
   IO cell of bank 3; timing estimate `timings_l04.txt` (iCE40 LP8K x 1.3).
 - nextpnr: `--l04 --package vq100`; only the confirmed global buffers
   (fabric input of networks 3, 4, 6, pad of network 1 = pin 15), all eight
-  with `ICE65_UNVERIFIED=1` when the chip database is built.
+  with `ICE65_UNVERIFIED=1` when the chip database is built. For every
+  device (common/kernel/timing.cc): `--tmg-global-crit` weighs the paths
+  relative to the worst path of all clocks instead of each pair of clocks,
+  `--tmg-async-ns N` with it gives paths from / to pins the target N ns;
+  in the packer I3 from the carry chain is not counted as a local wire.

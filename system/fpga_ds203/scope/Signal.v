@@ -37,9 +37,7 @@ module Signal( Reset, Mclk, Trigg_Mode, Vthreshold, Tthreshold, Din, DinP,
   wire    [32:0]TLoad = { 1'b0, Tthreshold } - 33'd1;
 
   reg     Start;
-  wire    [ 8:0]Delta_V1;
   wire    [ 8:0]Delta_V2;
-  wire    [ 8:0]Delta_V3;
   wire    [ 8:0]Delta_V4;
 
   reg     A_Flag;
@@ -48,7 +46,6 @@ module Signal( Reset, Mclk, Trigg_Mode, Vthreshold, Tthreshold, Din, DinP,
   reg     A_Dt_H;
   reg     A_Ut_L;
   reg     A_Ut_H;
-  reg     [32:0]A_Cnt;
    
   reg     B_Flag;
   reg     B_Status;
@@ -56,44 +53,65 @@ module Signal( Reset, Mclk, Trigg_Mode, Vthreshold, Tthreshold, Din, DinP,
   reg     B_Dt_H;
   reg     B_Ut_L;
   reg     B_Ut_H;
-  reg     [32:0]B_Cnt;
   
   reg     C_Flag;
   reg     C_Dt_L;
   reg     C_Dt_H;
   reg     C_Ut_L;
   reg     C_Ut_H;
-  reg     [32:0]C_Cnt;
   
   reg     D_Flag;
   reg     D_Dt_L;
   reg     D_Dt_H;
   reg     D_Ut_L;
   reg     D_Ut_H;
-  reg     [32:0]D_Cnt;
   
   assign ClkA = Mclk; 
   assign ClkB = CtrlReg[1] ? ( ~Mclk ) : ( Mclk );
   
-  assign  Delta_V1 = Vthreshold + 12;
   assign  Delta_V2 = Vthreshold - 12;
-  assign  Delta_V3 = Vthreshold + 1;
   assign  Delta_V4 = Vthreshold - 1;
 
   // LA104 (FPGA 2.67): the comparisons of CH_A / CH_B with the levels are
   // made one sample before, from DinP, and registered: the same results
   // for Din, the path from the comparators to the flags is cut in two.
+  // FPGA 2.70: as carry chains on the pins (CmpLt.v), the same results:
+  //   sample > L is not sample < L + 1; a level of 9 bits above 255 or, for
+  //   the differences, below 0 (wraps to 9 bits: every sample is below)
+  wire    [ 8:0]K1 = Vthreshold + 13;
+  wire    [ 8:0]K3 = Vthreshold + 2;
+  wire    [ 8:0]KV = Vthreshold + 1;
+  wire    [ 5:0]CA, CB;
+  CmpLt #( 1 ) CA0 ( .X( ~DinP[ 7:0] ), .K( K1[7:0] ), .F1( K1[8] ), .F0( 1'b0 ), .Y( CA[0] ) );
+  CmpLt #( 0 ) CA1 ( .X( ~DinP[ 7:0] ), .K( Delta_V2[7:0] ), .F1( Delta_V2[8] ), .F0( 1'b0 ), .Y( CA[1] ) );
+  CmpLt #( 1 ) CA2 ( .X( ~DinP[ 7:0] ), .K( K3[7:0] ), .F1( K3[8] ), .F0( 1'b0 ), .Y( CA[2] ) );
+  CmpLt #( 0 ) CA3 ( .X( ~DinP[ 7:0] ), .K( Delta_V4[7:0] ), .F1( Delta_V4[8] ), .F0( 1'b0 ), .Y( CA[3] ) );
+  CmpLt #( 1 ) CA4 ( .X( ~DinP[ 7:0] ), .K( KV[7:0] ), .F1( KV[8] ), .F0( 1'b0 ), .Y( CA[4] ) );
+  CmpLt #( 0 ) CA5 ( .X( ~DinP[ 7:0] ), .K( Vthreshold ), .F1( 1'b0 ), .F0( 1'b0 ), .Y( CA[5] ) );
+  CmpLt #( 1 ) CB0 ( .X( ~DinP[15:8] ), .K( K1[7:0] ), .F1( K1[8] ), .F0( 1'b0 ), .Y( CB[0] ) );
+  CmpLt #( 0 ) CB1 ( .X( ~DinP[15:8] ), .K( Delta_V2[7:0] ), .F1( Delta_V2[8] ), .F0( 1'b0 ), .Y( CB[1] ) );
+  CmpLt #( 1 ) CB2 ( .X( ~DinP[15:8] ), .K( K3[7:0] ), .F1( K3[8] ), .F0( 1'b0 ), .Y( CB[2] ) );
+  CmpLt #( 0 ) CB3 ( .X( ~DinP[15:8] ), .K( Delta_V4[7:0] ), .F1( Delta_V4[8] ), .F0( 1'b0 ), .Y( CB[3] ) );
+  CmpLt #( 1 ) CB4 ( .X( ~DinP[15:8] ), .K( KV[7:0] ), .F1( KV[8] ), .F0( 1'b0 ), .Y( CB[4] ) );
+  CmpLt #( 0 ) CB5 ( .X( ~DinP[15:8] ), .K( Vthreshold ), .F1( 1'b0 ), .F0( 1'b0 ), .Y( CB[5] ) );
   reg     A_Gt1, A_Lt2, A_Gt3, A_Lt4, A_GtV, A_LtV;
   reg     B_Gt1, B_Lt2, B_Gt3, B_Lt4, B_GtV, B_LtV;
   always @( posedge Mclk ) begin
-    A_Gt1 <= DinP[ 7:0] > Delta_V1;   B_Gt1 <= DinP[15:8] > Delta_V1;
-    A_Lt2 <= DinP[ 7:0] < Delta_V2;   B_Lt2 <= DinP[15:8] < Delta_V2;
-    A_Gt3 <= DinP[ 7:0] > Delta_V3;   B_Gt3 <= DinP[15:8] > Delta_V3;
-    A_Lt4 <= DinP[ 7:0] < Delta_V4;   B_Lt4 <= DinP[15:8] < Delta_V4;
-    A_GtV <= DinP[ 7:0] > Vthreshold; B_GtV <= DinP[15:8] > Vthreshold;
-    A_LtV <= DinP[ 7:0] < Vthreshold; B_LtV <= DinP[15:8] < Vthreshold;
+    { A_LtV, A_GtV, A_Lt4, A_Gt3, A_Lt2, A_Gt1 } <= CA;
+    { B_LtV, B_GtV, B_Lt4, B_Gt3, B_Lt2, B_Gt1 } <= CB;
   end
   
+  // FPGA 2.70: the pulse counters in halves (PulseCnt.v), loaded at every edge
+  wire    A_Neg, B_Neg, C_Neg, D_Neg;
+  wire    A_Load = ( A_Gt1 && !A_Flag ) || ( A_Lt2 && A_Flag );
+  wire    B_Load = ( B_Gt1 && !B_Flag ) || ( B_Lt2 && B_Flag );
+  wire    C_Load = ( Din[16] != C_Flag );
+  wire    D_Load = ( Din[17] != D_Flag );
+  PulseCnt PA( .Mclk( Mclk ), .En( !Reset ), .Load( A_Load ), .TLoad( TLoad ), .Neg( A_Neg ) );
+  PulseCnt PB( .Mclk( Mclk ), .En( !Reset ), .Load( B_Load ), .TLoad( TLoad ), .Neg( B_Neg ) );
+  PulseCnt PC( .Mclk( Mclk ), .En( !Reset ), .Load( C_Load ), .TLoad( TLoad ), .Neg( C_Neg ) );
+  PulseCnt PD( .Mclk( Mclk ), .En( !Reset ), .Load( D_Load ), .TLoad( TLoad ), .Neg( D_Neg ) );
+
   always @( posedge Mclk or posedge Reset ) begin
 
     if ( Reset ) begin 
@@ -119,58 +137,56 @@ module Signal( Reset, Mclk, Trigg_Mode, Vthreshold, Tthreshold, Din, DinP,
       if ( A_Gt3 )  A_Status <= 1;
       if ( A_Lt4 )  A_Status <= 0;
       if (( A_Gt1 )&&( ~A_Flag )) begin
-        if ( !A_Cnt[32] )  A_Dt_L <= Sampled; 
+        if ( !A_Neg )  A_Dt_L <= Sampled; 
         else                       A_Ut_L <= Sampled; 
         A_Flag <= 1;
-        A_Cnt  <= TLoad;
       end else
       if (( A_Lt2 )&&(  A_Flag )) begin
-        if ( !A_Cnt[32] )  A_Dt_H <= Sampled; 
+        if ( !A_Neg )  A_Dt_H <= Sampled; 
         else                       A_Ut_H <= Sampled; 
         A_Flag <= 0;
-        A_Cnt  <= TLoad;
-      end  else if ( !A_Cnt[32] ) A_Cnt <= A_Cnt - 1; 
+      end
+
       
       // For CH_B Trigger
       if ( B_Gt3 )  B_Status <= 1;
       if ( B_Lt4 )  B_Status <= 0;
       if (( B_Gt1 )&&( ~B_Flag )) begin
-        if ( !B_Cnt[32] )  B_Dt_L <= Sampled;
+        if ( !B_Neg )  B_Dt_L <= Sampled;
         else                       B_Ut_L <= Sampled;
         B_Flag <= 1;
-        B_Cnt  <= TLoad;
       end else
       if (( B_Lt2 )&&(  B_Flag )) begin
-        if ( !B_Cnt[32] )  B_Dt_H <= Sampled;
+        if ( !B_Neg )  B_Dt_H <= Sampled;
         else                       B_Ut_H <= Sampled;
         B_Flag <= 0;
-        B_Cnt  <= TLoad;
-      end  else if ( !B_Cnt[32] ) B_Cnt <= B_Cnt - 1; 
+      end
+
     
       // For CH_C Trigger
       if ( Din[16] != C_Flag ) begin
-        if ( !C_Cnt[32] ) begin
+        if ( !C_Neg ) begin
           if ( Din[16] )  C_Dt_L <= Sampled;
           else            C_Dt_H <= Sampled;
         end else begin
           if ( Din[16] )  C_Ut_L <= Sampled;
           else            C_Ut_H <= Sampled;
         end 
-        C_Cnt <= TLoad;
-      end else if ( !C_Cnt[32] ) C_Cnt <= C_Cnt - 1; 
+      end
+
       C_Flag <= Din[16]; 
        
       // For CH_D Trigger
       if ( Din[17] != D_Flag ) begin
-        if ( !D_Cnt[32] ) begin
+        if ( !D_Neg ) begin
           if ( Din[17] )  D_Dt_L <= Sampled;
           else            D_Dt_H <= Sampled;
         end else begin
           if ( Din[17] )  D_Ut_L <= Sampled;
           else            D_Ut_H <= Sampled;
         end  
-        D_Cnt <= TLoad;
-      end else if ( !D_Cnt[32] ) D_Cnt <= D_Cnt - 1; 
+      end
+
       D_Flag <= Din[17]; 
     
       case( Trigg_Mode )

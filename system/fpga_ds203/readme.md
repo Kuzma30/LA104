@@ -1,4 +1,4 @@
-# DS203 FPGA (HW 2.6x, iCE65L04) with edge counters, a quadrature decoder with gate windows and peak detection (FPGA 2.69)
+# DS203 FPGA (HW 2.6x, iCE65L04) with edge counters, a quadrature decoder with gate windows and peak detection (FPGA 2.70)
 
 - `stock_v25/` original FPGA source of e-Design (FPGA CFG Ver 2.5, MIT
   license, from [matthiasbock/dso203](https://github.com/matthiasbock/dso203),
@@ -29,8 +29,8 @@ Reading the low word latches the whole 32 bit value, the high word comes
 from the latch. The values are in Gray code (converted by the MCU), so a
 value read while the input toggles is always the old or the new one.
 
-The status word (H_L = 0, C_D = 0) has the version 269 in bits 15..6,
-SYS `__Get(FPGAVER)` shows "2.69". The other bits are as in the original.
+The status word (H_L = 0, C_D = 0) has the version 270 in bits 15..6,
+SYS `__Get(FPGAVER)` shows "2.70". The other bits are as in the original.
 (2.64: without the counters of CH_A / CH_B; 2.65 was a variant with a
 smaller buffer, not part of this line; 2.66: the trigger fails at 36 / 72
 MHz sampling, see below.)
@@ -181,7 +181,33 @@ takes the position at Z with A and B on CH_C / CH_D now from the pins minus
 the steps of the decoder in MCI since Z. The Z pulse is sampled in MCI in
 both cases, so a revolution was never counted faster than the sampling.
 
-Version 269 in the status word ("2.69").
+Version 269 or later in the status word.
+
+## Synthesis of FPGA 2.70: the same functions, smaller and faster
+
+No register and no result changed against 2.69; the regression against the
+original V2.5 is equal and `tb/run_blocks.sh` compares the rewritten blocks
+with the plain formulas (also as cells of the iCE65).
+
+| change | effect |
+|---|---|
+| `GrayNext.v`: the next Gray value with a carry chain of its own | two cells per bit instead of three (the LUT of the sum had two loads and could not share the cell with its flip-flop); about 336 bits; 3386 -> 2901 cells |
+| `CmpLt.v`: comparators of the trigger and of the decoder on the pins as they are: `~X < K` is the carry of `X + K` | one carry chain instead of an inverter and a ripple of 8 LUTs (the longest path, 20.7 ns) |
+| `PeakDet.v`, `AddrCtrl.v`: `Cnt == OsSize`, `Pcnt >= Depth`, `Pcnt >= PerCnt` made one sample before and registered | the compares are out of the path to the counters |
+| `PulseCnt.v`: the 33 bit pulse counters in halves, the zero of the lower half known one sample before | carry chains of 17 bits |
+| nextpnr: `--tmg-global-crit` (new in the patch) | the criticality of a path is taken relative to its own clock over the whole design. Before every pair of clocks was scaled to its own worst path: a configuration register written once weighed as much as the 72 MHz paths |
+| nextpnr: `--tmg-async-ns 25` (new) | paths from and to the pins are not ignored |
+| nextpnr: I3 from the carry chain is not counted as a local wire of the tile (patch) | full tiles of adder cells are allowed, long chains are not split any more |
+
+Tried and not used: abc9 (same size), router2 (worse), the trigger mode
+decoded into registers (no gain; registered in MCI it even gave a false
+trigger after a change of the mode with a slow clock, found by the
+regression).
+
+The patched nextpnr places the older images differently: to get the files of
+2.64..2.69 and LAFPGA bit by bit, use the patch of the commit of the image.
+The analyzer image `la/` is not changed (its limit is AddrCtrlLa, 46 MHz
+with the new nextpnr as well).
 
 ## Logic analyzer image: gated counters (LAFPGA 9.06, `la/GateCnt.v`)
 
@@ -231,6 +257,9 @@ backwards -300, no errors; a 1 sample pulse filtered, clear, version.
    (exact), an odd number of edges (rising / falling from the level),
    noise within the hysteresis (no edges), reading while counting, clear.
 
+5. `run_blocks.sh`: the blocks rewritten in 2.70 against the plain formulas
+   (all samples x levels, random counts; about 7 minutes with the cells).
+
 Size estimate with yosys / nextpnr for iCE40 (the unpatched open tools do
 not support iCE65): original 1120 logic cells, with counters 1625, with the quadrature
 decoder 2902 (iCE65L04: 3520), 18 RAM blocks (20), 8 global buffers (8),
@@ -257,9 +286,9 @@ then the new image renamed for example to `V264FPGA.BIN`. The original
 (`tools/fpga/ds203_8mb_hwV272-V261FPGA`).
 
 The image built with the open tools (`ice65/`) is in
-`tools/fpga/ds203_hw26x_V268FPGA` (`CFG_FPGA.ADR` + `V268FPGA.BIN`); the
-previous versions in `tools/fpga/ds203_hw26x_V264FPGA`, `..._V266FPGA` and
-`..._V267FPGA`.
+`tools/fpga/ds203_hw26x_V270FPGA` (`CFG_FPGA.ADR` + `V270FPGA.BIN`); the
+previous versions in `tools/fpga/ds203_hw26x_V264FPGA`, `..._V266FPGA` to
+`..._V269FPGA`.
 The functions are tested on the device with `apps_ds213/64_fpgatest`.
 
 Note: the published source is version 2.5, the image of HW 2.60 is 2.61.
@@ -289,8 +318,10 @@ files replace or wrap them:
 - `FIFO_L04.v`: top level, MCI enters its global network from the pad of
   pin 15 (`SB_GB_IO`).
 
-`./build_l04.sh` writes `build/V269L04.BIN` (`SEED=7` for the image in
-`tools/fpga/ds203_hw26x_V269FPGA`; 2.68 was seed 3, 2.67 seed 4).
+`./build_l04.sh` writes `build/V270L04.BIN` (`SEED=26` for the image in
+`tools/fpga/ds203_hw26x_V270FPGA`; 2.69 was seed 7, 2.68 seed 3, 2.67 seed 4).
+2.70: 3002 logic cells, MCI estimate 67.8 MHz (seeds 1..30: 57..68 MHz, all
+routed, about 45 s each).
 2.69: 3386 logic cells, MCI estimate 48.4 MHz (seed 7; seeds 2, 4, 6, 9:
 43..48 MHz, seeds 1, 3, 5, 8: no legal placement).
 Result: 3450 of 3520 logic cells (2.64: 3122), 18 of 20 RAM blocks, 45 pins.

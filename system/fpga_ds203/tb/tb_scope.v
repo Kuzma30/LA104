@@ -63,11 +63,11 @@ module tb_scope;
         dut.U3.D_Flag = 0;
         dut.U3.D_Ut_H = 0;
         dut.U3.D_Ut_L = 0;
+`ifdef STOCK_DIN_REG
         dut.U3.A_Cnt = 0;
         dut.U3.B_Cnt = 0;
         dut.U3.C_Cnt = 0;
         dut.U3.D_Cnt = 0;
-`ifdef STOCK_DIN_REG
         dut.U3.A_Edge = 0;
         dut.U3.A_TH = 0;
         dut.U3.A_TL = 0;
@@ -501,7 +501,7 @@ module tb_scope;
         set_param(5, 8'h18); C_D = 1; H_L = 0; #GPIO; bus_read(w); C_D = 0;
         check("id 0xC0D2", w == 16'hC0D2);
         H_L = 0; #GPIO; bus_read(w);
-        check("version 2.69 in status", (w >> 6) == 269);
+        check("version 2.70 in status", (w >> 6) == 270);
 
         // counts since power up equal the model
         read_cnt(8'h10, cr); read_cnt(8'h12, cf); read_cnt(8'h14, dr); read_cnt(8'h16, df);

@@ -25,8 +25,9 @@ module EdgeCnt( Pin, Clr, GrayR, GrayF );
   reg    [31:0] BinR, BinF;
   reg    [31:0] GrayR, GrayF;
 
-  wire   [31:0] NextR = BinR + 1;
-  wire   [31:0] NextF = BinF + 1;
+  wire   [31:0] NextR, NextF, NextGR, NextGF;
+  GrayNext #( 32 ) NR ( .Bin( BinR ), .Dn( 1'b0 ), .NextBin( NextR ), .NextGray( NextGR ) );
+  GrayNext #( 32 ) NF ( .Bin( BinF ), .Dn( 1'b0 ), .NextBin( NextF ), .NextGray( NextGF ) );
 
   initial begin
     BinR = 0; BinF = 0; GrayR = 0; GrayF = 0;
@@ -38,7 +39,7 @@ module EdgeCnt( Pin, Clr, GrayR, GrayF );
       GrayR <= 0;
     end else begin
       BinR  <= NextR;
-      GrayR <= NextR ^ ( NextR >> 1 );
+      GrayR <= NextGR;
     end
   end
 
@@ -48,7 +49,7 @@ module EdgeCnt( Pin, Clr, GrayR, GrayF );
       GrayF <= 0;
     end else begin
       BinF  <= NextF;
-      GrayF <= NextF ^ ( NextF >> 1 );
+      GrayF <= NextGF;
     end
   end
 
@@ -91,8 +92,9 @@ module EdgeSync( Mclk, LvA, LvB, Clr, GrayA, GrayB, InitA, InitB );
   reg    [31:0] BinA, BinB, GrayA, GrayB;
   reg           PrevA, PrevB, InitA, InitB;
 
-  wire   [31:0] NextA = BinA + 1;
-  wire   [31:0] NextB = BinB + 1;
+  wire   [31:0] NextA, NextB, NextGA, NextGB;
+  GrayNext #( 32 ) NA ( .Bin( BinA ), .Dn( 1'b0 ), .NextBin( NextA ), .NextGray( NextGA ) );
+  GrayNext #( 32 ) NB ( .Bin( BinB ), .Dn( 1'b0 ), .NextBin( NextB ), .NextGray( NextGB ) );
 
   initial begin
     BinA = 0; BinB = 0; GrayA = 0; GrayB = 0;
@@ -113,11 +115,11 @@ module EdgeSync( Mclk, LvA, LvB, Clr, GrayA, GrayB, InitA, InitB );
     end else begin
       if ( LvA != PrevA ) begin
         BinA  <= NextA;
-        GrayA <= NextA ^ ( NextA >> 1 );
+        GrayA <= NextGA;
       end
       if ( LvB != PrevB ) begin
         BinB  <= NextB;
-        GrayB <= NextB ^ ( NextB >> 1 );
+        GrayB <= NextGB;
       end
     end
   end

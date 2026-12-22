@@ -42,22 +42,35 @@ module PeakDet( Mclk, OsSize, Din, OsOn, Ph0, Adv, PEnd, WData );
   wire   [7:0] B = Din[15:8];
 
   assign OsOn  = ( OsSize != 16'd0 );
-  assign Ph0   = ( Cnt == 16'd0 );
-  assign Adv   = ( Cnt[15:1] == 15'd0 );
-  wire   Last  = ( Cnt == OsSize );
+  // FPGA 2.70: the conditions of the next sample are made one sample before
+  // and registered (they went through 16 bit compares into the counters of
+  // AddrCtrl, the longest path): nPh0 = !( Cnt == 0 ), nAdv = !( Cnt < 2 ),
+  // Last = ( Cnt == OsSize ), 0 while off (not used then)
+  reg    nPh0, nAdv, Last;
+  initial begin nPh0 = 0; nAdv = 0; Last = 0; end
+  wire   [15:0] OsM1 = OsSize - 16'd1;
+  wire   ToZero = !OsOn || Last;              // the next Cnt is 0
+  wire   Wrap   = ( Cnt == 16'hFFFF );        // or after a smaller OsSize was set
+  assign Ph0   = !nPh0;
+  assign Adv   = !nAdv;
+  always @( posedge Mclk ) begin
+    nPh0 <= !( ToZero || Wrap );
+    nAdv <= !( ToZero || Wrap || Ph0 );
+    Last <= !ToZero && ( Cnt == OsM1 );
+  end
   assign PEnd  = !OsOn || Last;
   assign WData = OsOn ? { 1'b0, Cnt[0], ( Cnt[0] ? MaxB : MinB ), ( Cnt[0] ? MaxA : MinA ) }
                       : Din;
 
   always @( posedge Mclk ) begin
-    if ( !OsOn || Last )  Cnt <= 0;
+    if ( ToZero )         Cnt <= 0;
     else                  Cnt <= Cnt + 1;
 
     if ( Ph0 ) begin
       MinA <= A;                                // new period
       MinB <= B;
     end else begin
-      if ( Cnt == 16'd1 ) begin
+      if ( Adv ) begin                          // Cnt = 1
         MaxA <= ( A > MinA ) ? A : MinA;        // the higher of the first two
         MaxB <= ( B > MinB ) ? B : MinB;
       end else begin

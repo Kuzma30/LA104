@@ -1,3 +1,101 @@
+diff --git a/common/kernel/command.cc b/common/kernel/command.cc
+index 056baa3..4b54766 100644
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -364,6 +364,12 @@ po::options_description CommandHandler::getGeneralOptions()
+     general.add_options()("test", "check architecture database integrity");
+     general.add_options()("freq", po::value<double>(), "set target frequency for design in MHz");
+     general.add_options()("timing-allow-fail", "allow timing to fail in design");
++    general.add_options()("tmg-global-crit",
++                          "criticality of the paths relative to the worst path of all clocks (default: of each pair of "
++                          "clock domains)");
++    general.add_options()("tmg-async-ns", po::value<float>(),
++                          "with --tmg-global-crit: target delay in ns of paths from / to pins without a clock (default: "
++                          "ignored)");
+     general.add_options()("no-tmdriv", "disable timing-driven placement");
+     general.add_options()("sdc", po::value<std::string>(), "Generic timing constraints SDC file to load");
+     general.add_options()("sdf", po::value<std::string>(), "SDF delay back-annotation file to write");
+@@ -463,6 +469,10 @@ void CommandHandler::setupContext(Context *ctx)
+         ctx->settings[ctx->id("timing/ignoreRelClk")] = true;
+     }
+ 
++    if (vm.count("tmg-global-crit"))
++        ctx->settings[ctx->id("timing/globalCrit")] = true;
++    if (vm.count("tmg-async-ns"))
++        ctx->settings[ctx->id("timing/asyncTarget")] = std::to_string(vm["tmg-async-ns"].as<float>());
+     if (vm.count("timing-allow-fail")) {
+         ctx->settings[ctx->id("timing/allowFail")] = true;
+     }
+diff --git a/common/kernel/timing.cc b/common/kernel/timing.cc
+index 3f7fac3..94029d8 100644
+--- a/common/kernel/timing.cc
++++ b/common/kernel/timing.cc
+@@ -770,8 +770,53 @@ void TimingAnalyser::compute_slack()
+     }
+ }
+ 
++// --tmg-global-crit: the criticality of a path is its delay as a part of the time it has (the target), relative
++// to the worst path of the whole design. Without it every pair of clock domains is scaled to its own worst path, so
++// the worst path from a register that is written once (a configuration register in a slow clock) weighs as much as
++// the worst path of the sampling clock.
++// The target: the period within a clock; the period of the launching clock between unrelated clocks; the value of
++// --tmg-async-ns for paths from and to pins without a clock (0: not critical, as without the option)
++void TimingAnalyser::compute_global_criticality()
++{
++    const float default_period = ctx->getDelayFromNS(1.0e9 / ctx->setting<float>("target_freq"));
++    const float async_target = ctx->getDelayFromNS(ctx->setting<float>("timing/asyncTarget", 0));
++    std::vector<float> target(domain_pairs.size(), 0);
++    float worst = 1e-6f;
++    for (size_t i = 0; i < domain_pairs.size(); i++) {
++        auto &dp = domain_pairs.at(i);
++        const auto &launch = domains.at(dp.key.launch).key, &capture = domains.at(dp.key.capture).key;
++        if (launch.is_async() || capture.is_async()) {
++            target.at(i) = async_target;
++        } else if (launch.clock == capture.clock) {
++            target.at(i) = dp.period.minDelay();
++        } else {
++            target.at(i) = default_period;
++            if (ctx->nets.count(launch.clock) && ctx->nets.at(launch.clock)->clkconstr)
++                target.at(i) = ctx->nets.at(launch.clock)->clkconstr->period.minDelay();
++        }
++        if (target.at(i) > 0 && dp.worst_setup_slack != std::numeric_limits<delay_t>::max())
++            worst = std::max(worst, -float(dp.worst_setup_slack) / target.at(i));
++    }
++    for (auto p : topological_order) {
++        auto &pd = ports.at(p);
++        for (auto &pdp : pd.domain_pairs) {
++            float t = target.at(pdp.first);
++            if (t <= 0)
++                continue;
++            float crit = -float(pdp.second.setup_slack) / t / worst;
++            crit = std::max(std::min(crit, 1.0f), 0.0f);
++            pdp.second.criticality = crit;
++            pd.worst_crit = std::max(pd.worst_crit, crit);
++        }
++    }
++}
++
+ void TimingAnalyser::compute_criticality()
+ {
++    if (bool_or_default(ctx->settings, ctx->id("timing/globalCrit"), false)) {
++        compute_global_criticality();
++        return;
++    }
+     for (auto p : topological_order) {
+         auto &pd = ports.at(p);
+         for (auto &pdp : pd.domain_pairs) {
+diff --git a/common/kernel/timing.h b/common/kernel/timing.h
+index 4fe4286..fdb9dbf 100644
+--- a/common/kernel/timing.h
++++ b/common/kernel/timing.h
+@@ -120,6 +120,7 @@ struct TimingAnalyser
+ 
+     void compute_slack();
+     void compute_criticality();
++    void compute_global_criticality();
+ 
+     // Walk the endpoint back to a startpoint and get back the input ports walked
+     // and the startpoint.
 diff --git a/ice40/CMakeLists.txt b/ice40/CMakeLists.txt
 index 13dc83c..b2a9a4e 100644
 --- a/ice40/CMakeLists.txt
@@ -23,7 +121,7 @@ index 13dc83c..b2a9a4e 100644
          set(timing_opts
              --slow ${ICEBOX_DATADIR}/timings_lp384.txt)
 diff --git a/ice40/arch.cc b/ice40/arch.cc
-index f451ff0..fadb73a 100644
+index f451ff0..fa348ae 100644
 --- a/ice40/arch.cc
 +++ b/ice40/arch.cc
 @@ -59,6 +59,8 @@ static const ChipInfoPOD *get_chip_info(ArchArgs::ArchArgsTypes chip)
@@ -81,6 +179,17 @@ index f451ff0..fadb73a 100644
              io_setup = 115;
              io_clktoq = 210;
          } else if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U4K ||
+@@ -1297,7 +1304,9 @@ void Arch::assignCellInfo(CellInfo *cell)
+             cell->lcInfo.inputCount++;
+         if (cell->getPort(id_I2))
+             cell->lcInfo.inputCount++;
+-        if (cell->getPort(id_I3))
++        // I3 from the carry chain uses no local wire (counted, a tile full of adder cells with three other inputs and a
++        // clock enable was over the limit of 32 and the chain was split there, through the fabric)
++        if (cell->getPort(id_I3) && cell->getPort(id_I3)->driver.port != id_COUT)
+             cell->lcInfo.inputCount++;
+         // Find don't care LUT inputs to mask for timing analysis
+         cell->lcInfo.lutInputMask = 0x0;
 diff --git a/ice40/arch.h b/ice40/arch.h
 index 2e8940a..76a39b9 100644
 --- a/ice40/arch.h
