@@ -867,7 +867,8 @@ namespace
   }
 
   // a point every step (none while held); the time of point k is
-  // t0 + k * step (a missed step: an empty point)
+  // t0 + k * step: the steps missed (a hold, a long capture) become empty
+  // points first, the reading goes to the step of now
   bool LogTick()
   {
     uint32_t now = SYS::GetTick();
@@ -875,14 +876,10 @@ namespace
     uint32_t stepMs = (uint32_t)(gLog.step * 1000 + 0.5f);
     float v;
     float nan = __builtin_nanf("");
+    while ((int32_t)(now - (gLogNext + stepMs)) >= 0) { Dmm::LogAdd(gLog, nan); gLogNext += stepMs; }
     Dmm::LogAdd(gLog, Shown(v) ? v : nan);
     gSaved = false;
     gLogNext += stepMs;
-    if ((int32_t)(now - gLogNext) > 0)
-    {
-      // behind (a long capture): skip the missed steps
-      while ((int32_t)(now - gLogNext) > 0) { Dmm::LogAdd(gLog, nan); gLogNext += stepMs; }
-    }
     return true;
   }
 
@@ -1044,8 +1041,8 @@ namespace
   void SetHold(bool on)
   {
     bHold = on;
-    // the log goes on after the hold from now
-    if (!bHold) gLogNext = SYS::GetTick();
+    // the steps of the hold become empty points at the next LogTick, so
+    // the time of point k stays t0 + k * step
     DrawReading();
   }
 
