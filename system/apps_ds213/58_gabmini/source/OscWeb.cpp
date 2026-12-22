@@ -119,8 +119,10 @@ namespace OscWeb
 			case 12: Settings.Time.Resolution = (CSettings::TimeBase::EResolution)v; break;
 			case 13: Settings.Time.Shift = v; break;
 			case 14: Settings.Trig.Sync = (CSettings::Trigger::ESync)v; break;
-			case 15: *(int*)&Settings.Trig.Type = v; break;
-			case 16: *(int*)&Settings.Trig.Source = v; break;
+			// the enums are one byte (-fshort-enums): an int written at their
+			// address would clear Source, State and nLevel after them
+			case 15: Settings.Trig.Type = (decltype(Settings.Trig.Type))v; break;
+			case 16: Settings.Trig.Source = (decltype(Settings.Trig.Source))v; break;
 			case 18: Settings.Trig.nLevel = v; break;
 			case 19: Settings.Trig.nTime = v; break;
 		}
@@ -179,8 +181,8 @@ namespace OscWeb
 		Settings.Trig.Sync = type >= 8 || mode == 2 ? CSettings::Trigger::_None :
 			mode == 1 ? CSettings::Trigger::_Norm : CSettings::Trigger::_Auto;
 		if ( type < 8 )
-			*(int*)&Settings.Trig.Type = type;
-		*(int*)&Settings.Trig.Source = src & 3;
+			Settings.Trig.Type = (decltype(Settings.Trig.Type))type;
+		Settings.Trig.Source = (decltype(Settings.Trig.Source))( src & 3 );
 		Settings.Trig.nLevel = max( 0, min( level, 255 ) );
 		Settings.Trig.nTime = max( 0, min( time, 4000 ) );
 		Apply();
