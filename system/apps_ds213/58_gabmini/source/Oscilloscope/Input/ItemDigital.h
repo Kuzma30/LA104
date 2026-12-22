@@ -43,7 +43,7 @@ public:
 
 	virtual void OnKey(int nKey) override
 	{
-		if ( nKey == BIOS::KEY::Left && m_pInfo->u16Position > -100 )
+		if ( nKey == BIOS::KEY::Left && m_pInfo->u16Position > 0 )
 		{
 			m_pInfo->u16Position--;
 			Invalidate();

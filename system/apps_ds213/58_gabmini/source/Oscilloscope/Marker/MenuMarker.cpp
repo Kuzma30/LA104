@@ -80,7 +80,7 @@ CWndMenuCursor::CWndMenuCursor()
 		if ( Settings.MarkY2.Mode == CSettings::Marker::_Auto )
 			m_itmY2.Invalidate();
 		if ( Settings.MarkY1.Mode == CSettings::Marker::_Auto ||
-			 Settings.MarkY1.Mode == CSettings::Marker::_Auto )
+			 Settings.MarkY2.Mode == CSettings::Marker::_Auto )
 		{
 			m_itmDeltaY.Invalidate();
 		}
