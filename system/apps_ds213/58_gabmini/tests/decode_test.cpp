@@ -679,7 +679,9 @@ static void TestEncoder()
     EncoderSignal({600, -249}, 4, 200);
     Expect("encoder", cfg, {"+200", "Z", "+200", "Z", "+200", "Z", "-199", "Z", "-50"});
     ok &= Quad.steps == 351 && Quad.edges == 849 && Quad.zCount == 4 && Quad.errors == 0;
-    ok &= Quad.havePerRev && Quad.perRev == -199 && Quad.haveInRev && Quad.inRev == 351 - 401;
+    // common/quadrev.h: 200 steps, confirmed by two equal distances (the edge of Z
+    // is one step off when going back), the position modulo the revolution
+    ok &= Quad.havePerRev && Quad.confirmed && Quad.perRev == -200 && Quad.haveInRev && Quad.inRev == 150;
     // 4 samples per step at 1 MHz: 250k steps/s, net 351 of 849 steps
     float fExp = 351.0f * 1e6f / (849 * 4);
     ok &= Quad.rate > fExp * 0.99f && Quad.rate < fExp * 1.01f;
@@ -696,7 +698,7 @@ static void TestEncoder()
     cfg.quadRes = QuadX1;
     cfg.quadDir = 1;
     Decode(cfg);
-    ok = Quad.steps == -351 && QuadScale(Quad.steps, cfg) == -88 && QuadScale(Quad.perRev, cfg) == 49;
+    ok = Quad.steps == -351 && QuadScale(Quad.steps, cfg) == -88 && QuadScale(Quad.perRev, cfg) == 50;
     l = Texts(false, cfg);
     ok &= l.size() == 9 && l[0] == "-50" && l[2] == "-50" && l[6] == "+49";
     cfg.invert[Encoder] = 1;
