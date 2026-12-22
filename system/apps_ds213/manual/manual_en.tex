@@ -1373,9 +1373,13 @@ on a hidden channel still works.
 
 \end{description}
 
-At 72 MS/s only C and D are captured (A and B, the ADC against a threshold, work up to
-36 MS/s): the channels on are those of the setting without A and B (C and D when
-none is left), \ui{ABCD} offers only \ui{CD}, \ui{C}, \ui{D}, and the setting comes back at the lower rates.
+At 72 MS/s the ADC, which takes at most 40 MS/s per channel, works at 36 MS/s
+(LAFPGA 9.07). With A \emph{and} B on each has 36 MS/s and the FPGA puts the mean between
+two samples: an edge is placed to 1/72 µs, but a pulse shorter than about 30 ns can be
+missed. With only A \emph{or} only B on (and the trigger not on the other one) both halves of the ADC
+take this input in turn: 72 MS/s. The analog bandwidth of about 8 MHz limits A and B in both
+cases; use C and D for shorter pulses. With an older LAFPGA.BIN only C and D are captured at
+72 MS/s: \ui{ABCD} offers only \ui{CD}, \ui{C}, \ui{D}, and the setting comes back at the lower rates.
 
 The trigger is accepted when the pretrigger words are written, or after 0.2 s at the latest
 (quiet lines).
@@ -2349,7 +2353,7 @@ second. \ui{Demo} works without a device: I2C on A / B, UART on C, a PWM or the 
 the generator on D.
 
 \emph{Capture.} Lanes A and B are the analog inputs against a threshold (in volts, hysteresis
-about 0.1 V), C and D the digital inputs; 72 MS/s takes only C and D. The FPGA writes a
+about 0.1 V), C and D the digital inputs; A and B at 72 MS/s need LAFPGA 9.07. The FPGA writes a
 word only when a lane changes: 4095 changes per capture at 72 MS/s …30 S/s, a quiet line
 costs nothing, lanes that are off take no words. Trigger: none or an edge of A..D, pretrigger
 10..90 \%. \ui{RUN / STOP} repeats, \ui{SINGLE} takes one capture; stopped, the words written up

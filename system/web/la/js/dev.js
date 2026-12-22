@@ -3,7 +3,7 @@
 // the generator (runs uploaded, played by DMA on Wave Out).
 
 const Dev = {
-  ver: '20261216b',
+  ver: '20261222a',
   link: null,
   version: 0,              // LAFPGA.BIN in the FPGA: 901 / 902
   calText: '',
@@ -24,7 +24,7 @@ const Dev = {
     }
     // another program runs: its page
     if (!(await Route.check(link, 2))) return 0;
-    link.onClose = () => { this.link = null; this.version = 0; if (this.onClose) this.onClose(); };
+    link.onClose = () => { this.link = null; this.version = 0; LA.ab72 = true; if (this.onClose) this.onClose(); };
     this.link = link;
     status(t('Loading LAFPGA.BIN into the FPGA...'));
     const v = await link.ret('LA::Load();', 8000);
@@ -33,6 +33,8 @@ const Dev = {
       throw new Error(v === 0 ? t('LAFPGA.BIN is missing on the disk of the DS203') : t('LAFPGA.BIN: the FPGA was not configured'));
     }
     this.version = v;
+    // A, B at 72 MS/s: the image and the program (it sets the analog switches)
+    LA.ab72 = v >= LA.FastVersion && (await link.ret('LA::Get(9);').catch(() => 0)) === 1;
     await this.readCal();
     return v;
   },
@@ -41,7 +43,7 @@ const Dev = {
     const l = this.link;
     if (!l) return;
     try { await l.ret('GEN::Stop();', 1000); await l.ret('LA::Restore();', 4000); } catch (e) {}
-    this.link = null; this.version = 0;
+    this.link = null; this.version = 0; LA.ab72 = true;
     await l.close();
   },
 
@@ -91,6 +93,8 @@ const Dev = {
     await l.ret('LA::Setup(' + plan.setup.join(',') + ');');
     for (const [a, v] of plan.regs) if (a >= 0x10 && a <= 0x13) await l.ret('LA::Param(' + a + ',' + v + ');');
     await l.ret('LA::Param(23,0);');
+    if (LA.ab72 && this.version >= LA.FastVersion)
+      for (const [a, v] of LA.fastRegs(12, s.rate)) await l.ret('LA::Param(' + a + ',' + v + ');');
     await l.ret('LA::Param(24,' + (g.flt | 0) + ');');
     await l.ret('LA::Param(25,' + LA.gcEdg(g) + ');');
     await l.ret('LA::Param(23,' + LA.gcCfg(g) + ');');

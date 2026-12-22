@@ -110,6 +110,8 @@ class FakeDev {
 
   // 72 MS/s on the device with the setting A, B (kept for the lower rates):
   // the device captures C, D, the page shows C, D
+  // (an image before LAFPGA 9.07)
+  LA.ab72 = false;
   dev.v[1] = 0; dev.v[2] = 4 | 8;
   await App.devSync(true);
   ok(S.rate === 0 && S.lanes === 12 && App.lanesOn() === 3, '72 MS/s, setting A B: C, D captured');
@@ -125,6 +127,13 @@ class FakeDev {
   dev.v[1] = 6; dev.v[2] = 12;
   await App.devSync(true);
   ok(App.lanesOn() === 12 && S.show[0] && S.show[1] && !S.show[2], '24 MS/s: A, B again');
+  // LAFPGA 9.07: A, B at 72 MS/s too
+  LA.ab72 = true;
+  dev.v[1] = 0;
+  await App.devSync(true);
+  ok(App.lanesOn() === 12 && S.show[0] && S.show[1] && !S.show[2], '9.07, 72 MS/s: A, B');
+  App.toggleLane(1);
+  ok(S.lanes === 4, '9.07, 72 MS/s: B off');
 
   console.log(fails ? fails + ' FAILED' : 'all ok');
   process.exit(fails ? 1 : 0);

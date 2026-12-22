@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261216b',
+  ver: '20261222a',
   lang: 'en',
   uk: {
     'Chip': 'Мікросхема',
@@ -25,7 +25,8 @@ const I18n = {
     '+ / -: zoom, ← / →: move': '+ / -: масштаб, ← / →: зсув',
     '16 bit address': '16-бітна адреса',
     '38 kHz carrier (IR LED)': 'Несуча 38 кГц (ІЧ світлодіод)',
-    '72 MS/s: only C and D.': '72 МВ/с: лише C і D.',
+    '72 MS/s: only C and D (A, B need LAFPGA 9.07).': '72 МВ/с: лише C і D (для A, B потрібен LAFPGA 9.07).',
+    'A and B together: 36 MS/s and the mean between; only one of them: 72 MS/s.': 'A і B разом: по 36 МВ/с і середнє між відліками; лише один із них: 72 МВ/с.',
     'ACK slot dominant': 'Слот ACK домінантний',
     'ADC': 'АЦП',
     'Active low': 'Активний низький',

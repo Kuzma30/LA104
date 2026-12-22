@@ -7,10 +7,16 @@ changes, at the sample rate of the time base up to **72 MS/s**:
 
 - 4095 changes per capture; a quiet line takes no space (one word covers
   up to 16384 samples, longer runs take more words)
-- A and B (the ADC against a threshold) work up to 36 MS/s; at 72 MS/s
-  only C and D are captured: the channels on are those of the setting
-  without A, B (C and D when none is left), the item `ABCD` offers only
-  CD, C, D, and the setting comes back at the lower rates
+- A and B (the ADC against a threshold) at 72 MS/s (LAFPGA 9.07): the ADC
+  (AD9288-40, at most 40 MS/s per converter) runs at 36 MS/s. A and B on:
+  36 MS/s each and the mean between two samples (an edge to 1/72 us, a
+  pulse below about 30 ns can be missed). Only A or only B on, the trigger
+  not on the other one: both converters on this input in turn, 72 MS/s
+  (the analog switches U5 / U16 of the scope). The analog bandwidth is
+  about 8 MHz. An older image captures only C and D at 72 MS/s: the item
+  `ABCD` offers only CD, C, D, the setting comes back at the lower rates
+- C and D are delayed by the latency of the ADC (9.07, 5 samples at 36 MS/s
+  and below), so edges of A / B and C / D have the same time
 - **channels on** (item `ABCD`, FPGA image 9.02): 1 to 4 channels; a
   channel that is off takes no words, so all 4095 words hold the changes
   of the channels that are on (with 1 channel of 4 equally busy ones about

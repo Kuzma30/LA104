@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261216b',
+  ver: '20261222a',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -21,14 +21,28 @@ const LA = {
   pres: [10, 25, 50, 75, 90],
 
   rate(i) { return this.Clock / this.divs[i]; },
-  // the lanes captured with the setting mask at rate i (logic.elf LanesOn):
-  // A, B (the ADC against a threshold) do not work at 72 MS/s, there the
-  // lanes are those of the setting without A, B (C and D when none is left);
-  // the setting itself is kept for the lower rates
+  // A, B (the ADC against a threshold) at 72 MS/s need LAFPGA 9.07 and its
+  // logic.elf (ab72, set when the device connects; the demo has it)
+  ab72: true,
+  FastVersion: 907,
   fast(i) { return this.divs[i] === 1; },
+  noAB(i) { return this.fast(i) && !this.ab72; },
+  // registers 0x1A / 0x1B (logic.elf FastFor, SkewFor; fpga_ds203/la/AdcFast.v):
+  // the ADC takes 40 MS/s per converter. A and B: 36 MS/s each and the mean
+  // between two samples (5); one of them: both converters on it, half a
+  // clock apart (3, bit 3 for B: the analog switches). Then the delay of
+  // C, D by the latency of the ADC. used: the lanes on and the trigger
+  fastRegs(used, i) {
+    const ab = used & 12;
+    const f = !this.fast(i) ? 0 : ab === 4 ? 3 : ab === 8 ? 11 : 5;
+    return [[0x1a, f], [0x1b, !f ? 5 : (f & 2) ? 9 : 10]];
+  },
+  // the lanes captured with the setting mask at rate i (logic.elf LanesOn):
+  // without ab72 at 72 MS/s those of the setting without A, B (C and D when
+  // none is left); the setting itself is kept for the lower rates
   lanesOn(mask, i) {
     let m = mask & 15;
-    if (this.fast(i)) { m &= 3; if (!m) m = 3; }
+    if (this.noAB(i)) { m &= 3; if (!m) m = 3; }
     return m || 15;
   },
   state(e) { return e >>> 28; },
@@ -186,6 +200,7 @@ const LA = {
     const regs = [[0x00, mode], [0x01, vthr], [0x06, 4094 & 255], [0x07, 4094 >> 8], [0x08, pre & 255], [0x09, pre >> 8],
       [0x10, a.thr], [0x11, a.hys], [0x12, b.thr], [0x13, b.hys], [0x14, arm & 255], [0x15, arm >> 8]];
     if (version >= 902) regs.push([0x16, lanes]);
+    if (version >= this.FastVersion && this.ab72) regs.push(...this.fastRegs(lanes | (src === 0 ? 4 : src === 1 ? 8 : 0), s.rate));
     return { regs, pre, arm, a, b, lanes: version >= 902 ? lanes : 15,
              armMs: arm * 1024 * 1000 / rate, setup: [s.rate, a.range, a.pos, b.range, b.pos] };
   },

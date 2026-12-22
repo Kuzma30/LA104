@@ -5,7 +5,7 @@
 // (the check of what is generated). Pure functions (test/test_wavegen.js).
 
 const WaveGen = {
-  ver: '20261216b',
+  ver: '20261222a',
   Clock: 72e6,
   MinDiv: 18,
   MaxRuns: 8192,

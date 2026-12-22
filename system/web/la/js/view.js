@@ -3,7 +3,7 @@
 // cursors X1 / X2. Drag: move (or a cursor), wheel: zoom, double click: all.
 
 const View = {
-  ver: '20261216b',
+  ver: '20261222a',
   cv: null, ctx: null, W: 0, H: 0, dpr: 1,
   left: 0, spp: 1,            // first sample of the plot, samples per pixel
   X: 34,                      // left margin (names)
@@ -121,7 +121,7 @@ const View = {
   // ------------------------------------------------------------ drawing
   layout() {
     const S = App.S, c = this.cap(), rows = [];
-    // before a capture: the lanes the next one takes (at 72 MS/s only C, D)
+    // before a capture: the lanes the next one takes (LA.lanesOn)
     const on = c ? c.lanes : App.lanesOn();
     const lanes = [0, 1, 2, 3].filter(k => S.show[k] && (on & LA.laneBit[k]));
     const decs = App.decRows();

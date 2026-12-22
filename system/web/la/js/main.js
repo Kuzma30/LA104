@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261216b',
+  ver: '20261222a',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)
@@ -658,16 +658,16 @@ const App = {
     this.renderTop(); this.updateFront(); View.draw(); this.renderInfo();
     if (rerun && this.demo && this.mode === 'stop') { this.mode = 'single'; this.runLoop(); }
   },
-  // the lanes captured now (at 72 MS/s only C, D: LA.lanesOn); S.lanes
+  // the lanes captured now (at 72 MS/s only C, D without LA.ab72); S.lanes
   // keeps the setting as logic.elf does
   lanesOn() { return LA.lanesOn(this.S.lanes, this.S.rate); },
   // the lanes shown = the lanes captured (after a change of the setting or
   // of the rate to / from 72 MS/s)
   showLanes() { const m = this.lanesOn(); for (let k = 0; k < 4; k++) this.S.show[k] = !!(m & LA.laneBit[k]); },
   setRate(v) {
-    const S = this.S, f = LA.fast(S.rate);
+    const S = this.S, f = LA.noAB(S.rate);
     S.rate = Math.max(0, Math.min(LA.divs.length - 1, v));
-    if (LA.fast(S.rate) !== f) this.showLanes();
+    if (LA.noAB(S.rate) !== f) this.showLanes();
   },
   stepRate(d) {
     const S = this.S;
@@ -690,10 +690,10 @@ const App = {
   },
   toggleLane(k) {
     const S = this.S, b = LA.laneBit[k];
-    if (LA.fast(S.rate)) {
-      // 72 MS/s: only C, D (as the key of logic.elf: the setting becomes
+    if (LA.noAB(S.rate)) {
+      // 72 MS/s before LAFPGA 9.07: only C, D (as the key of logic.elf: the setting becomes
       // the set of C, D shown)
-      if (b & ~3) { this.setStatus(t('72 MS/s: only C and D.'), 'err'); return; }
+      if (b & ~3) { this.setStatus(t('72 MS/s: only C and D (A, B need LAFPGA 9.07).'), 'err'); return; }
       S.lanes = (this.lanesOn() ^ b) || b;
     } else {
       S.lanes ^= b;
@@ -774,7 +774,7 @@ const App = {
     F.menuoff.className = 'key menukey' + (!S.menuOff ? ' lit' : '');
     F.run.className = 'key runkey ' + (this.mode === 'run' ? 'lit-green' : this.mode === 'stop' ? 'lit-red' : '');
     F.single.className = 'key singlekey' + (this.mode === 'single' ? ' lit-orange' : '');
-    for (let k = 0; k < 4; k++) F['lane' + k].className = 'key chkey' + ((this.lanesOn() & LA.laneBit[k]) ? ' lit-ch' : '') + (LA.fast(S.rate) && k < 2 ? ' off' : '');
+    for (let k = 0; k < 4; k++) F['lane' + k].className = 'key chkey' + ((this.lanesOn() & LA.laneBit[k]) ? ' lit-ch' : '') + (LA.noAB(S.rate) && k < 2 ? ' off' : '');
     F.tsrc.textContent = S.trig.lane < 0 ? t('NONE') : LA.laneName[S.trig.lane];
     F.tsrc.className = 'key small' + (S.trig.lane >= 0 ? ' lit' : '');
     F.tedge.textContent = S.trig.rise ? '↑ ' + t('RISE') : '↓ ' + t('FALL');
@@ -841,8 +841,9 @@ const App = {
     return [
       this.row(t('Sample rate'), this.select(LA.divs.map((d, i) => [i, this.rateText(i)]), S.rate, ch(v => { this.setRate(+v); }))),
       h('div', { class: 'hint' }, t('Run length capture: 4095 changes of the lanes that are on; a quiet line costs nothing (up to') + ' ' + span(S.rate) + '). ' +
-        t('Resolution') + ' ' + this.fmtT(1 / LA.rate(S.rate)) + '.' + (LA.divs[S.rate] === 1 ? ' ' + t('72 MS/s: only C and D.') : '')),
-      this.row(t('Lanes'), h('div', { class: 'seg' }, [0, 1, 2, 3].map(k => h('button', { class: (this.lanesOn() & LA.laneBit[k]) ? 'on' : '', disabled: LA.fast(S.rate) && k < 2,
+        t('Resolution') + ' ' + this.fmtT(1 / LA.rate(S.rate)) + '.' + (LA.noAB(S.rate) ? ' ' + t('72 MS/s: only C and D (A, B need LAFPGA 9.07).') :
+          LA.fast(S.rate) && (S.lanes & 12) === 12 ? ' ' + t('A and B together: 36 MS/s and the mean between; only one of them: 72 MS/s.') : '')),
+      this.row(t('Lanes'), h('div', { class: 'seg' }, [0, 1, 2, 3].map(k => h('button', { class: (this.lanesOn() & LA.laneBit[k]) ? 'on' : '', disabled: LA.noAB(S.rate) && k < 2,
         style: '--c:' + LA.laneColor[k], onclick: () => this.toggleLane(k) }, LA.laneName[k])))),
       Dev.version && Dev.version < 902 ? h('div', { class: 'hint err' }, t('LAFPGA.BIN 9.01: all lanes are captured (9.02 can switch them off)')) : null,
       this.row(t('Mode'), this.seg([[true, t('Repeat')], [false, t('Single')]], S.repeat, ch(v => { S.repeat = v; }))),

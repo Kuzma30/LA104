@@ -135,16 +135,18 @@ namespace
   const uint8_t arrLanes[] = { 15, 7, 11, 13, 14, 3, 12, 5, 6, 9, 10, 1, 2, 4, 8 };
   const int LaneSets = sizeof(arrLanes);
   int nLanes = 0;                       // index of arrLanes
-  // A, B (the ADC against a threshold) do not work at 72 MS/s, only C, D:
-  // at that rate the channels on are those of the setting without A, B
-  // (C and D when none is left), the setting itself is kept for the
-  // lower rates
+  // A, B (the ADC against a threshold) at 72 MS/s need FPGA 9.07 (SetFast);
+  // with an older image only C, D work there: at that rate the channels on
+  // are those of the setting without A, B (C and D when none is left), the
+  // setting itself is kept for the lower rates
   const uint8_t MaskCD = 3;             // C | D (bitLane)
   bool Fast() { return arrDiv[nRate] == 1; }
+  extern int gLaVersion;                // of the loaded image
+  bool OnlyCD();                        // 72 MS/s without the ADC (before 9.07)
   uint8_t LanesOn()
   {
     uint8_t m = arrLanes[nLanes];
-    if (Fast())
+    if (OnlyCD())
     {
       m &= MaskCD;
       if (!m) m = MaskCD;
@@ -152,8 +154,9 @@ namespace
     return m;
   }
   // 9.01, 9.02 channels on (register 0x16), 9.03 encoder counters (0x17)
-  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 906, LaVersionMax = 999 };
-  int gLaVersion = 0;                   // of the loaded image
+  enum { LaVersion = 901, LaVersionMask = 902, LaVersionEnc = 906, LaVersionFast = 907, LaVersionMax = 999 };
+  int gLaVersion = 0;
+  bool OnlyCD() { return Fast() && gLaVersion < LaVersionFast; }
   uint8_t gCapMask = 15;                // channels on in the capture shown
 
   // view: left edge and zoom in 1/8 samples
@@ -915,8 +918,10 @@ namespace
   }
 
   // the oscilloscope image back from the flash
+  void SetMux(uint8_t m);
   void RestoreImage()
   {
+    SetMux(0);
     Fpga::ConfigBegin();
     const uint8_t* p = (const uint8_t*)Fpga::FlashBase;
     for (int i = 0; i < Fpga::ImageSize; i += 4096)
@@ -924,12 +929,65 @@ namespace
     Fpga::ConfigEnd();
   }
 
+  // ------------------------------------------------------------ A, B at 72 MS/s
+  // The ADC (AD9288-40) takes at most 40 MS/s per converter. FPGA 9.07 runs
+  // it at 36 MS/s when the sample rate is 72 MS/s (fpga_ds203/la/AdcFast.v):
+  //   A and B: 36 MS/s each, the FPGA puts the mean between two samples
+  //   only A or only B: both converters on that input, half a clock apart,
+  //   72 MS/s. The switch U16 (Bx0 PC13, Bx1 PE6) gives the amplifier of A
+  //   to the converter of B, U5 (Ax0 PE4, Ax1 PB9) that of B to the one of A.
+  // Register 0x1B delays C, D by the latency of the ADC, at every rate.
+  enum { FastHalf = 1, FastInter = 2, FastMean = 4, FastInB = 8 };   // 0x1A, bit 3: only here
+  uint8_t gMux = 0;                     // 0, 1 both converters on A, 2 on B
+  uint32_t gMuxOld[2];
+  void MuxPin(uint32_t gpio, int pin, bool on)
+  {
+    *(volatile uint32_t*)(gpio + 0x10) = on ? 1u << pin : 0x10000u << pin;
+  }
+  bool MuxGet(uint32_t gpio, int pin) { return (*(volatile uint32_t*)(gpio + 0x0C) >> pin) & 1; }
+  enum : uint32_t { PortB = 0x40010C00, PortC = 0x40011000, PortE = 0x40011800 };
+  void SetMux(uint8_t m)
+  {
+    if (m == gMux) return;
+    // the range of the other channel back, as the BIOS had set it
+    if (gMux == 1) { MuxPin(PortC, 13, gMuxOld[0]); MuxPin(PortE, 6, gMuxOld[1]); }
+    if (gMux == 2) { MuxPin(PortE, 4, gMuxOld[0]); MuxPin(PortB, 9, gMuxOld[1]); }
+    if (m == 1)
+    {
+      gMuxOld[0] = MuxGet(PortC, 13); gMuxOld[1] = MuxGet(PortE, 6);
+      MuxPin(PortC, 13, true); MuxPin(PortE, 6, false);
+    }
+    if (m == 2)
+    {
+      gMuxOld[0] = MuxGet(PortE, 4); gMuxOld[1] = MuxGet(PortB, 9);
+      MuxPin(PortE, 4, true); MuxPin(PortB, 9, false);
+    }
+    gMux = m;
+  }
+  // register 0x1A and the switches; after ConfigureInput (it sets them)
+  void SetFast(uint8_t v)
+  {
+    bool inter = (v & (FastHalf | FastInter)) == (FastHalf | FastInter);
+    SetMux(!inter ? 0 : (v & FastInB) ? 2 : 1);
+    if (gLaVersion >= LaVersionFast)
+      Fpga::SetParam(0x1A, v & 7);
+  }
+  // used: the channels the capture needs (on, or the source of the trigger)
+  uint8_t FastFor(uint8_t used)
+  {
+    if (!Fast()) return 0;
+    uint8_t ab = used & 12;
+    return ab == 4 ? FastHalf | FastInter : ab == 8 ? FastHalf | FastInter | FastInB : FastHalf | FastMean;
+  }
+  int SkewFor(uint8_t fast) { return !(fast & FastHalf) ? 5 : (fast & FastInter) ? 9 : 10; }
+
   // ------------------------------------------------------------ capture
   int gPreWords = 0;
 
   void StartCapture()
   {
     TAnalog a = Analog(0), b = Analog(1);
+    SetMux(0);
     ADC::Enable(true);
     ADC::ConfigureInput(ADC::EInput::CH1, ADC::ECouple::DC, (ADC::EResolution)a.range, a.pos * 4);
     ADC::ConfigureInput(ADC::EInput::CH2, ADC::ECouple::DC, (ADC::EResolution)b.range, b.pos * 4);
@@ -981,6 +1039,12 @@ namespace
     {
       Fpga::SetParam(0x16, LanesOn());
       gCapMask = LanesOn();
+    }
+    if (gLaVersion >= LaVersionFast)
+    {
+      uint8_t fast = FastFor(LanesOn() | (src == 0 ? 4 : src == 1 ? 8 : 0));
+      SetFast(fast);
+      Fpga::SetParam(0x1B, SkewFor(fast));
     }
     ADC::Restart(0);
     // the shot of the generator when the trigger is armed: after the
@@ -2945,8 +3009,10 @@ namespace
         {
           if (gLaVersion < LaVersionMask)
             Status(clrWarn, "A, B: max 36MS/s");
-          else if (arrLanes[nLanes] & ~MaskCD)
+          else if (OnlyCD() && (arrLanes[nLanes] & ~MaskCD))
             Status(clrWarn, "72MS/s: only C, D");
+          else if ((arrLanes[nLanes] & 12) == 12)
+            Status(clrOk, "A, B: 36MS/s + mean");
         }
         if (!gHave) DrawPlot();
         break;
@@ -2962,13 +3028,13 @@ namespace
       case ItMode: bRepeat = !bRepeat; break;
       case ItLanes:
         if (gLaVersion < LaVersionMask) { Status(clrWarn, "needs LAFPGA.BIN 9.02"); return; }
-        // at 72 MS/s only the sets of C, D (and a different one)
+        // before 9.07 at 72 MS/s only the sets of C, D (and a different one)
         {
           uint8_t before = LanesOn();
           for (int i = 0; i < LaneSets; i++)
           {
             nLanes = (nLanes + d + LaneSets) % LaneSets;
-            if (!Fast() || (!(arrLanes[nLanes] & ~MaskCD) && LanesOn() != before))
+            if (!OnlyCD() || (!(arrLanes[nLanes] & ~MaskCD) && LanesOn() != before))
               break;
           }
         }
@@ -3089,6 +3155,7 @@ namespace
   void GcStart()
   {
     TAnalog a = Analog(0), b = Analog(1);
+    SetMux(0);
     ADC::Enable(true);
     ADC::ConfigureInput(ADC::EInput::CH1, ADC::ECouple::DC, (ADC::EResolution)a.range, a.pos * 4);
     ADC::ConfigureInput(ADC::EInput::CH2, ADC::ECouple::DC, (ADC::EResolution)b.range, b.pos * 4);
@@ -3096,6 +3163,12 @@ namespace
     Fpga::SetParam(0x10, a.thr); Fpga::SetParam(0x11, a.hys);
     Fpga::SetParam(0x12, b.thr); Fpga::SetParam(0x13, b.hys);
     Fpga::SetParam(0x17, 0);
+    if (gLaVersion >= LaVersionFast)
+    {
+      uint8_t fast = FastFor(12);       // the lanes are not known here: A and B
+      SetFast(fast);
+      Fpga::SetParam(0x1B, SkewFor(fast));
+    }
     Fpga::SetParam(0x18, gcFlt);
     Fpga::SetParam(0x19, gcEdge[0] | (gcEdge[1] << 2) | (gcCont ? 0x10 : 0) | (gcQuad ? 0x20 : 0));
     Fpga::SetParam(0x17, 0x80 | (gcFall ? 0x40 : 0) | (gcLane[2] << 4) | (gcLane[1] << 2) | gcLane[0]);
@@ -3244,7 +3317,7 @@ namespace
         else if (sel == 4) gcCont = !gcCont;
         else if (sel == 5) gcQuad = !gcQuad;
         else if (sel < 8) gcEdge[sel - 6] = (uint8_t)((gcEdge[sel - 6] + d + 3) % 3);
-        else if (sel == 8) nRate = max(1, min(Rates - 1, nRate - d));   // right: faster; not 72 MS/s (A, B)
+        else if (sel == 8) nRate = max(gLaVersion >= LaVersionFast ? 0 : 1, min(Rates - 1, nRate - d));   // right: faster; 72 MS/s (A, B): 9.07
         else
         {
           static const uint8_t steps[] = { 0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 255 };

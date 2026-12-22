@@ -34,13 +34,21 @@ namespace Web
   {
     if (rate < 0 || rate >= Rates) return -1;
     Take();
+    SetMux(0);
     ADC::Enable(true);
     ADC::ConfigureInput(ADC::EInput::CH1, ADC::ECouple::DC, (ADC::EResolution)(rangeA & 7), (posA & 255) * 4);
     ADC::ConfigureInput(ADC::EInput::CH2, ADC::ECouple::DC, (ADC::EResolution)(rangeB & 7), (posB & 255) * 4);
     ADC::ConfigureTimebase(arrTime[rate]);
     return 0;
   }
-  int LaParam(int addr, int value) { Take(); Fpga::SetParam((uint8_t)addr, (uint8_t)value); return 0; }
+  // 0x1A (A, B at 72 MS/s): the analog switches too, bit 3: both converters on B
+  int LaParam(int addr, int value)
+  {
+    Take();
+    if (addr == 0x1A) SetFast((uint8_t)value);
+    else Fpga::SetParam((uint8_t)addr, (uint8_t)value);
+    return 0;
+  }
   int LaArm() { Take(); ADC::Restart(0); return 0; }
   int LaStatus() { return Fpga::Status(); }
   int LaPtr(int sel) { return ReadStable((uint8_t)sel); }
@@ -83,7 +91,8 @@ namespace Web
   //   6 trigger (0 none, 1 + 2 * lane + falling, 9 the protocol trigger of
   //   the decoder), 7 repeat, 8 gated counters (bits 1..0 X, 3..2 Y, 5..4 G,
   //   6 G falling, 7 continuous, 9..8 X edges, 11..10 Y edges, 12
-  //   quadrature, 23..16 filter)
+  //   quadrature, 23..16 filter), 9 (read) 1: LA::Param(0x1A) sets the analog
+  //   switches (A, B at 72 MS/s with LAFPGA 9.07)
   //   LA::DecSize() sizeof(Dec::TCfg), LA::DecRead() the decoder as bytes
   //   (bulk), LA::DecWrite(bytes) then the bytes (as GEN::Upload)
   bool gRedraw = false;                 // the main loop draws the screen again
@@ -113,6 +122,7 @@ namespace Web
       case 7: return bRepeat ? 1 : 0;
       case 8: return gcLane[0] | (gcLane[1] << 2) | (gcLane[2] << 4) | (gcFall ? 0x40 : 0) | (gcCont ? 0x80 : 0) |
         (gcEdge[0] << 8) | (gcEdge[1] << 10) | (gcQuad ? 0x1000 : 0) | (gcFlt << 16);
+      case 9: return gLaVersion >= LaVersionFast ? 1 : 0;
     }
     return -1;
   }
