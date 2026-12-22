@@ -3,7 +3,7 @@
  oscilloscope FPGA 2.67 (../scope): same pins, bus, registers, trigger and
  input registers; the FIFO RAM holds run length words of the four channels
  instead of the samples (LaRle.v, AddrCtrlLa.v, IO_CtrlLa.v); two gated
- pulse counters (GateCnt.v, 9.05). Loaded into
+ pulse counters (GateCnt.v, 9.05); CH_A / CH_B at 72 MS/s (AdcFast.v, 9.07). Loaded into
  the FPGA by the application 66_logic for the time it runs (not flashed).
 *******************************************************************************/
 
@@ -103,7 +103,13 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
   always @( posedge MCI ) Din_RawR <= Din;
   assign  Din_Raw = Din_RawR;
 `endif
-  wire    [17:0]Din_Pre = { Din_Raw[17:16], ~Din_Raw[15:8], ~Din_Raw[7:0] };
+  // 9.07: the ADC at half the sample clock for 72 MS/s, delay of C / D
+  wire    [17:0]Din_Pre;
+  wire    [ 2:0]Fast_Link;
+  wire    [ 3:0]Skew_Link;
+  wire    ClkA_Link, ClkB_Link;
+  AdcFast U7( .Mclk( MCI ), .Raw( Din_Raw ), .Cfg( Fast_Link ), .Skew( Skew_Link ),
+    .ClkA( ClkA_Link ), .ClkB( ClkB_Link ), .CKA( CKA ), .CKB( CKB ), .Q( Din_Pre ) );
   reg     [17:0]Din_Reg;
   initial Din_Reg = 0;
   always @( posedge MCI ) Din_Reg <= Din_Pre;
@@ -152,8 +158,8 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
     .Sampled(Sampled_Link),
     .CtrlReg( Ctrl_Link ),
     .Start( Start_Link ),
-    .ClkA( CKA ),
-    .ClkB( CKB ),
+    .ClkA( ClkA_Link ),
+    .ClkB( ClkB_Link ),
     .A_Edge( A_Edge_Link ),
     .A_TL( A_TL_Link ),
     .A_TH( A_TH_Link ),   
@@ -209,7 +215,7 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
     .CtrlReg( Ctrl_Link ),
     .Bptr( Bptr_Link ), .Wptr( W_Addr_Bus ), .Wrapped( Wrapped_Link ),
     .AThr( AThr_Link ), .AHys( AHys_Link ), .BThr( BThr_Link ), .BHys( BHys_Link ),
-    .ArmTime( ArmTime_Link ), .LaMask( LaMask_Link ),
+    .ArmTime( ArmTime_Link ), .LaMask( LaMask_Link ), .Fast( Fast_Link ), .Skew( Skew_Link ),
     .GcCfg( GcCfg_Link ), .GcFlt( GcFlt_Link ), .GcEdg( GcEdg_Link ), .GcX( GcX ), .GcY( GcY ), .GcT( GcT ), .GcN( GcN ),
     .GcXR( GcXR ), .GcYR( GcYR ), .GcTR( GcTR ),
     .DB( DB ) 

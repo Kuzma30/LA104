@@ -2,7 +2,8 @@
 // words of CH_C, CH_D and the comparators of CH_A, CH_B.
 //
 // A reference of the state is taken from the pins in every MCI (the image
-// sees the pins three MCI later: input register, Din_Reg / compare, level).
+// sees the pins five MCI later: input register, two of AdcFast.v, Din_Reg /
+// compare, level).
 // After a capture the words are read as the application does it (BIOS
 // ReadFifo pairs, the first pair is the stale output register), expanded to
 // samples and compared with the reference around the trigger, sample by
@@ -98,8 +99,8 @@ module tb_la;
         Din[17]   <= ld;
     end
 
-    // reference: state at every MCI as the image sees it (3 MCI later)
-    localparam LAT = 3;
+    // reference: state at every MCI as the image sees it (5 MCI later)
+    localparam LAT = 5;
     localparam NREF = 1 << 22;
     reg [3:0] ref [0:NREF-1];
     reg [3:0] pin_state;
@@ -441,7 +442,7 @@ module tb_la;
             check("gate counters off: cleared", l == 0);
             read_reg(8'h52, l);
             H_L = 0; #GPIO; bus_read(w);
-            check("version 906, ID 1A01", w[15:6] == 906 && l == 16'h1A01);
+            check("version 907, ID 1A01", w[15:6] == 907 && l == 16'h1A01);
         end
         encmode = 0; quiet = 0;
         set_param(8'h16, 8'h0F); vmask = 4'hF;

@@ -12,8 +12,10 @@
    register 0x16: channels on (bit 0 C, 1 D, 2 A, 3 B; 0xF after loading)
    registers 0x17 / 0x18 / 0x19: two gated pulse counters (GateCnt.v), lanes
    and on / glitch filter / edges and mode; Select 0x60..0x6D their values
- Version in the status word: 906 ("9.06", the mode quadrature; 905 without
- it, 904, 903 encoder counters
+   registers 0x1A / 0x1B: CH_A / CH_B at 72 MS/s, delay of CH_C / CH_D
+   (AdcFast.v), 0 after loading: as 9.06
+ Version in the status word: 907 ("9.07", registers 0x1A / 0x1B; 906 without
+ them, the mode quadrature; 905 without it, 904, 903 encoder counters
  instead, 902 without counters, 901 without register 0x16).
 *******************************************************************************/
 module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
@@ -21,7 +23,7 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
                 C_Edge, C_TL, C_TH, D_Edge, D_TL, D_TH,
                 Depth, PerCnt, Delay,
                 nPD, Trigg_Mode, Vthreshold, Tthreshold, CtrlReg,
-                Bptr, Wptr, Wrapped, AThr, AHys, BThr, BHys, ArmTime, LaMask,
+                Bptr, Wptr, Wrapped, AThr, AHys, BThr, BHys, ArmTime, LaMask, Fast, Skew,
                 GcCfg, GcFlt, GcEdg, GcX, GcY, GcT, GcN, GcXR, GcYR, GcTR, DB );
 
   input     CE, nRD, SCK, SDA;
@@ -42,6 +44,8 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   input     Wrapped;
   output    [ 7:0]AThr, AHys, BThr, BHys;
   output    [ 3:0]LaMask;
+  output    [ 2:0]Fast;
+  output    [ 3:0]Skew;
   output    [15:0]ArmTime;
   output    [ 7:0]GcCfg, GcFlt, GcEdg;
   input     [31:0]GcX, GcY, GcT, GcN, GcXR, GcYR, GcTR;
@@ -62,12 +66,14 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   reg       [31:0]Delay;
   reg       [ 7:0]AThr, AHys, BThr, BHys;
   reg       [ 3:0]LaMask;
+  reg       [ 2:0]Fast;
+  reg       [ 3:0]Skew;
   reg       [15:0]ArmTime;
   reg       [ 7:0]GcCfg, GcFlt, GcEdg;
-  wire      [ 9:0]Version = 10'd906;
+  wire      [ 9:0]Version = 10'd907;
 
   initial begin
-    AThr = 128; AHys = 8; BThr = 128; BHys = 8; ArmTime = 0; LaMask = 4'hF; GcCfg = 0; GcFlt = 0; GcEdg = 0;
+    AThr = 128; AHys = 8; BThr = 128; BHys = 8; ArmTime = 0; LaMask = 4'hF; Fast = 0; Skew = 0; GcCfg = 0; GcFlt = 0; GcEdg = 0;
   end
 
   assign nPD = CtrlReg[0];
@@ -149,6 +155,8 @@ module IO_CtrlLa( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
           8'h17:  GcCfg    [ 7:0] <= DataBuff;
           8'h18:  GcFlt    [ 7:0] <= DataBuff;
           8'h19:  GcEdg    [ 7:0] <= DataBuff;
+          8'h1A:  Fast      [ 2:0] <= DataBuff[2:0];
+          8'h1B:  Skew      [ 3:0] <= DataBuff[3:0];
         endcase
       end
     end

@@ -240,6 +240,29 @@ second turn, short start and stop pulses 600 steps apart (1800 samples,
 150 edges), quadrature: forward, back, forward between the pulses +400,
 backwards -300, no errors; a 1 sample pulse filtered, clear, version.
 
+## Logic analyzer image: CH_A / CH_B at 72 MS/s (LAFPGA 9.07, `la/AdcFast.v`)
+
+A and B gave no data at 72 MS/s because the converters got MCI = 72 MHz as
+their clock: the board has an AD9288BSTZ-40 (schematic V2.7), at most
+40 MS/s and a clock pulse of at least 8 ns (72 MHz: 6.9 ns). Now:
+
+| register | |
+|---|---|
+| `0x1A` bit 0 Half | converters from MCI / 2; their data are taken two MCI after the clock edge, about 10 ns from any change |
+| bit 1 Inter | CKB inverted: the converters take the same input in turn, 72 MS/s of one channel. The program sets the switch: Bx0 (PC13) = 1, Bx1 (PE6) = 0 gives the amplifier of A to converter B; Ax0 (PE4) = 1, Ax1 (PB9) = 0 that of B to converter A |
+| bit 2 Avg | the mean between two samples of 36 MS/s (A and B at the same time) |
+| `0x1B` | delay of C / D, 0..15 MCI: 5 without Half, 10 Half + Avg, 9 Half + Inter (four clocks of the ADC and the way back) |
+
+After loading both are 0: as 9.06. 2474 logic cells (9.06: 2337), MCI
+estimate 54.7 MHz (9.06: 45.6), seed 4 with the options of 2.70.
+`tb/tb_lafast.v` (in `tb/run_la.sh`) has a model of the converter (minimum
+clock pulse, four clocks of latency, output unknown 2..6 ns after the clock)
+and compares the lanes A, B with exact comparators on C, D, for 4, 8 and
+12 ns from MCI to the converter: every edge of A / B is 0 or 1 sample from
+C / D. The same test shows the old mode: the input register is unknown at
+72 MHz, and A is 4..5 samples late at 36 MS/s. `ice65/test_la.sh` runs it on
+the netlist and on the netlist recovered from the bitstream.
+
 ## Tests (`tb/run.sh`)
 
 1. The same stimulus (Set_Param of the triggers, ClrW, reading the FIFO as

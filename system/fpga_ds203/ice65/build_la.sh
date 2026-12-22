@@ -8,10 +8,10 @@ set -e
 cd "$(dirname "$0")"
 OUT=build
 mkdir -p $OUT
-SEED=${SEED:-3}
+SEED=${SEED:-4}
 : "${YOSYS:=yosys}" "${NEXTPNR:=nextpnr-ice40}" "${ICEPACK:=icepack}"
 SRC="FIFO_L04.v ../la/AddrCtrlLa.v ../la/SignalLa.v ../la/IO_CtrlLa.v ../la/FPGA_La.v \
-     ../la/LaRle.v ../la/GateCnt.v DP_RAM_l04.v RAM4096_L04.v"
+     ../la/LaRle.v ../la/AdcFast.v ../la/GateCnt.v DP_RAM_l04.v RAM4096_L04.v"
 
 sed -e "s|@SYNTH_OPTS@||g" -e "s|@TOP@|FIFO_L04|g" -e "s|@FLOW@|flow|g" -e "s|@OUT@|$OUT/LA_L04|g" \
     flow/synth_l04.ys.in > $OUT/synth_la.ys
@@ -19,7 +19,7 @@ READ=""; for f in $SRC; do READ="$READ read_verilog -DICE65_L04 $f;"; done
 $YOSYS -q -l $OUT/yosys_la.log -p "$READ script $OUT/synth_la.ys"
 # the timing data of the l04 device is an estimate, the report is not a sign-off
 $NEXTPNR --l04 --package vq100 --json $OUT/LA_L04.json --pcf Pins_l04.pcf \
-    --asc $OUT/LA_L04.asc --freq 72 --timing-allow-fail --seed $SEED -l $OUT/nextpnr_la.log --quiet
+    --asc $OUT/LA_L04.asc --freq 72 --sdc l04.sdc --tmg-global-crit --tmg-async-ns 25 --timing-allow-fail --seed $SEED -l $OUT/nextpnr_la.log --quiet
 grep -E "(ICESTORM_LC|ICESTORM_RAM|SB_GB|SB_IO): " $OUT/nextpnr_la.log | grep -v iteration | sort -u
 grep -E "Max frequency for clock" $OUT/nextpnr_la.log | tail -6
 $ICEPACK $OUT/LA_L04.asc $OUT/LA_L04.pack.bin
