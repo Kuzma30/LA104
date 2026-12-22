@@ -1,0 +1,204 @@
+#!/bin/bash
+# Збірка й тести форку LA104 для DS203 (у контейнері docker/, також без нього)
+set -eo pipefail
+ROOT=${DS203_ROOT:-/work}
+[ -d "$ROOT/system/os_host" ] || ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || true
+[ -d "$ROOT/system/os_host" ] || { echo "Репозиторій LA104 не змонтовано в /work" >&2; exit 1; }
+S=$ROOT/system; OUT=$ROOT/output/ds203; LOG=/tmp/ds-log; mkdir -p $LOG
+export USER=${USER:-dev} OSTYPE
+usage() { cat <<'T'
+ds doctor           версії інструментів
+ds os               ОС: output/ds203/firmware/system_ds203.hex
+ds app ІМ'Я         одна програма (logic, miniosc, ...; без імені: список)
+ds disk             усі програми: output/ds203/disk
+ds fpga [scope|la]  ПЛІС осцилографа й логічного аналізатора, порівняння з образом у репозиторії
+ds test [host|web|fpga|gate]  тести (без аргументу: host і web)
+ds wasm             декодери для веб-сторінок (la_decoder.wasm, decoder.wasm)
+ds manual           посібник PDF (образ full)
+ds serve            веб-сторінки: http://localhost:8203/
+ds release          усе разом: output/ds203-ВЕРСІЯ і zip
+ds copy             output/ds203/disk -> /ds203 (dev.sh --disk ШЛЯХ)
+T
+}
+say() { printf '\033[1m== %s\033[0m\n' "$*"; }
+# run НАЗВА команда...: вивід у файл, при помилці кінець файла
+run() {
+  local n=$1; shift; local l="$LOG/${n//[ \/]/_}.log"
+  if "$@" >"$l" 2>&1; then echo "  ok    $n"; else echo "  FAIL  $n ($l)"; tail -25 "$l"; return 1; fi
+}
+in_dir() { ( cd "$1" && shift && "$@" ); }
+
+# ім'я на диску : тека : скрипт : файл
+APPS="shell:apps_shell/test29_fileman:build.sh:29fileman_ds203.elf
+miniosc:apps_ds213/58_gabmini:build_ds203.sh:miniosc.elf
+minigen:apps_ds213/60_gabgen:build_ds203.sh:60gagen0.elf
+logic:apps_ds213/66_logic:build_ds203.sh:66logic3.elf
+freq:apps_ds213/67_freq:build_ds203.sh:67freq3.elf
+ftime:apps_ds213/68_ftime:build_ds203.sh:68ftime3.elf
+dmm:apps_ds213/69_dmm:build_ds203.sh:69dmm3.elf
+minical:apps_ds213/65_minical:build_ds203.sh:minical.elf
+fpgatest:apps_ds213/64_fpgatest:build_ds203.sh:64fpgtst.elf
+fpgaload:apps_ds213/125_fpgaload:build_ds203.sh:fpgaload.elf
+devinfo:apps_featured/61_devinfo:build.sh:61devin.elf
+leds:apps_featured/test63_ws2812:build_ds203.sh:63ws_203.elf
+midiplay:apps_featured/test21_midiplay:build_ds203.sh:21mplayd.elf
+demo3d:apps/99_3d:build_ds203.sh:99cube03.elf"
+
+tools() {
+  run elfstrip in_dir "$ROOT/tools/elfstrip" g++ main.cpp -o elfstrip
+  run forcecrc32 in_dir "$ROOT/tools/crc32" gcc forcecrc32.c -o forcecrc32
+}
+library() { [ -f $S/os_library/build/libbios_ds203.so ] || run "os_library" in_dir $S/os_library bash build.sh; }
+os() {
+  tools
+  run os_library in_dir $S/os_library bash build.sh
+  run os_host in_dir $S/os_host bash build_ds203.sh
+  mkdir -p $OUT/firmware; cp $S/os_host/build/system_ds203.hex $OUT/firmware/
+  echo "  ${OUT#$ROOT/}/firmware/system_ds203.hex"
+}
+app_one() {
+  local l n d s f stamp; l=$(grep "^$1:" <<<"$APPS") || { echo "Немає такої програми: $1"; return 1; }
+  IFS=: read -r n d s f <<<"$l"
+  stamp=$(mktemp)
+  run "$n" in_dir "$S/$d" bash "$s"
+  # стара збірка не повинна видатися за нову (скрипти не завжди зупиняються на помилці)
+  if [ ! -s "$S/$d/build/$f" ] || [ "$stamp" -nt "$S/$d/build/$f" ]; then
+    echo "  FAIL  $n: $f не зібрано"; tail -15 "$LOG/$n.log"; return 1
+  fi
+  mkdir -p $OUT/disk; cp "$S/$d/build/$f" "$OUT/disk/$n.elf"
+}
+app() {
+  [ -n "$1" ] || { echo "Програми: $(cut -d: -f1 <<<"$APPS" | xargs)"; return; }
+  tools; library; app_one "$1"
+}
+disk() {
+  local bad=0 n
+  tools; library
+  for n in $(cut -d: -f1 <<<"$APPS"); do app_one "$n" || bad=1; done
+  mkdir -p $OUT/disk/LANG
+  cp $ROOT/tools/fpga/ds203_hw26x_LAFPGA/LAFPGA.BIN $S/apps_featured/test21_midiplay/midi/laisla.mid $OUT/disk/
+  cp -r $S/apps_ds213/lang/UK $OUT/disk/LANG/
+  [ $bad = 0 ] || return 1
+  # імпорти програм проти експортів ОС
+  run imports python3 $S/apps_ds213/common/check_imports.py $(ls $S/apps_ds213/*/build/*.elf | grep -v output.elf)
+  echo "  ${OUT#$ROOT/}/disk: $(ls $OUT/disk/*.elf | wc -l) програм"
+}
+same() { # зібраний, у репозиторії
+  if cmp -s "$1" "$2"; then echo "  ok    $(basename "$2"): побітово як у репозиторії"
+  else echo "  !     $(basename "$1") відрізняється від ${2#$ROOT/} (так і має бути після змін у Verilog)"; fi
+}
+pnr() { # площа й оцінка частоти вибірки (образи з оцінкою 45..48 МГц працюють на приладі на 72)
+  echo "        комірок $(grep -oE 'ICESTORM_LC: +[0-9]+/ +[0-9]+' "$1" | tail -1 | sed 's/.*: *//;s/ //g'), MCI $(grep "clock .*MCI_g" "$1" | tail -1 | grep -oE '[0-9.]+ MHz' | head -1) (оцінка)"
+}
+fpga() {
+  local w=${1:-all} I=$S/fpga_ds203/ice65 v n
+  if [ $w = all ] || [ $w = scope ]; then
+    run "fpga scope" bash $I/build_l04.sh
+    pnr $I/build/nextpnr.log
+    v=$(ls -t $I/build/V*L04.BIN | head -1); n=$(basename "$v" L04.BIN)
+    same "$v" "$ROOT/tools/fpga/ds203_hw26x_${n}FPGA/${n}FPGA.BIN"
+  fi
+  if [ $w = all ] || [ $w = la ]; then
+    run "fpga la" bash $I/build_la.sh
+    pnr $I/build/nextpnr_la.log
+    same $I/build/LAFPGA.BIN $ROOT/tools/fpga/ds203_hw26x_LAFPGA/LAFPGA.BIN
+  fi
+}
+cpp() { # назва, тека, файл, прапорці
+  local n=$1 d=$2 f=$3; shift 3
+  run "$n" bash -c 'cd "$1"; o=$2; shift 2; g++ "$@" -o "$o" && "$o"' _ "$S/apps_ds213/$d" "$LOG/${n// /_}.bin" "$@" "$f"
+}
+t_host() {
+  say "Тести C++"; local bad=0 t
+  cpp usb common/test usb_test.cpp -std=c++17 -O1 -I.. || bad=1
+  cpp quadrev common/test test_quadrev.cpp -std=c++17 || bad=1
+  cpp lang common/test test_lang.cpp -std=c++17 || bad=1
+  for t in decode gen vcd wave; do cpp "logic $t" 66_logic/test test_$t.cpp -std=c++17 -O1 -I../source || bad=1; done
+  cpp ftime 68_ftime/test test_ftime.cpp -O1 || bad=1
+  cpp dmm 69_dmm test/test_dmm.cpp -O2 || bad=1
+  cpp "miniosc decode" 58_gabmini tests/decode_test.cpp -O1 -w -Itests/stub -Isource -I../common \
+    source/Oscilloscope/Decode/DecoderCore.cpp source/Oscilloscope/Decode/DecodeBand.cpp || bad=1
+  cpp "minigen PID" 58_gabmini tests/pid_test.cpp -Isource || bad=1
+  # без tests/phosphor_test.cpp: його заглушки BIOS старіші за Sampler.cpp, він не компілюється
+  cpp "miniosc settings" 58_gabmini tests/settings_io_test.cpp -Isource || bad=1
+  return $bad
+}
+t_web() {
+  say "Тести веб-сторінок"; local bad=0 t p d
+  run "pages" in_dir $S/web node test/test_pages.js || bad=1
+  for p in osc la; do
+    for t in $S/web/$p/test/test_*.js; do run "$p $(basename $t .js)" in_dir $S/web/$p node $t || bad=1; done
+  done
+  d=$(mktemp -d); unzip -q $S/web/la/sigrok/decoders.zip -d $d
+  run "sigrok (CPython)" in_dir $S/web/la/sigrok python3 test/test_srd.py $d/decoders decoders.json || bad=1
+  return $bad
+}
+t_fpga() {
+  say "Симуляція ПЛІС (вихідні коди, кілька хвилин)"; local bad=0 T=$S/fpga_ds203/tb
+  run "scope" bash $T/run.sh || bad=1
+  run "scope blocks" bash $T/run_blocks.sh || bad=1
+  run "logic analyzer" bash $T/run_la.sh || bad=1
+  if grep -hE '^FA' $LOG/scope.log $LOG/scope_blocks.log $LOG/logic_analyzer.log; then bad=1; fi
+  return $bad
+}
+t_gate() {
+  say "Нетліст і бітстрім (після ds fpga, до години)"; local bad=0 I=$S/fpga_ds203/ice65
+  run "gate scope" bash $I/test_l04.sh || bad=1
+  run "gate la" bash $I/test_la.sh || bad=1
+  grep -hE 'OK' $LOG/gate_scope.log $LOG/gate_la.log | sed 's/^/  /'
+  if grep -hE '^FA|(^|[^0-9])[1-9][0-9]* failed' $LOG/gate_scope.log $LOG/gate_la.log; then bad=1; fi
+  return $bad
+}
+tests() {
+  local bad=0
+  case "${1:-}" in
+    host) t_host;; web) t_web;; fpga) t_fpga;; gate) t_gate;;
+    "") t_host || bad=1; t_web || bad=1; return $bad;;
+    *) usage; return 1;;
+  esac
+}
+manual() {
+  command -v xelatex >/dev/null || { echo "Немає xelatex: потрібен образ full"; return 1; }
+  run manual sh $S/apps_ds213/manual/build.sh; tail -2 $LOG/manual.log | sed 's/^/  /'
+  mkdir -p $OUT/docs; cp $S/apps_ds213/manual/manual_{en,uk}.pdf $OUT/docs/
+}
+wasm() { run "la_decoder.wasm" bash $S/web/la/wasm/build.sh; run "decoder.wasm" bash $S/web/osc/wasm/build.sh; }
+release() {
+  # щоразу нова тека: зайвих файлів попередньої збірки в архіві немає
+  local id v z; id=$(git -C $ROOT rev-parse --short HEAD)-$(date +%Y%m%d-%H%M%S)
+  OUT=$ROOT/output/ds203-$id
+  say ОС; os; say Програми; disk
+  v=$(ls -d $ROOT/tools/fpga/ds203_hw26x_V*FPGA | sort | tail -1)
+  mkdir -p $OUT/fpga $OUT/web; cp -r "$v" $OUT/fpga/; cp -r $S/web/. $OUT/web/
+  if command -v xelatex >/dev/null; then say Посібник; manual; fi
+  z=$ROOT/output/LA104-DS203-$id.zip
+  (cd $OUT && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../sums.$$ && mv ../sums.$$ SHA256SUMS.txt && zip -qr "$z" .)
+  echo "  ${z#$ROOT/}"
+}
+copy() {
+  [ -d /ds203 ] || { echo "Диск не змонтовано: docker/dev.sh --disk /media/\$USER/ДИСК ds copy"; return 1; }
+  [ -d $OUT/disk ] || disk
+  cp -rv $OUT/disk/. /ds203/ && sync && echo "Готово. Від'єднайте диск на комп'ютері, перш ніж вимикати прилад."
+}
+ver() { printf '  %-20s %s\n' "$1" "$2"; }
+doctor() {
+  local c n
+  for c in "arm-none-eabi-gcc --version" "g++ --version" "clang++ --version" "node --version" "yowasp-yosys -V" \
+           "iverilog -V" "python3 --version" "xelatex --version" "kicad-cli version" "openocd --version" "gh --version" "claude --version"; do
+    n=${c%% *}
+    if command -v $n >/dev/null; then ver $n "$( ($c 2>&1 || true) | grep -v "^Preparing\|^$" | sed -n 1p)"; else ver $n "немає"; fi
+  done
+  ver nextpnr-ice40 "$( (nextpnr-ice40 --help 2>&1 || true) | grep -c -- --l04 | sed 's/^0$/без l04/;s/^[1-9].*/l04 (iCE65L04)/')"
+  ver cadquery "$(python3 -c 'import cadquery;print(cadquery.__version__)' 2>/dev/null || echo немає)"
+  ver репозиторій "$(git -C $ROOT log -1 --format='%h %s')"
+}
+c=${1:-help}; [ $# = 0 ] || shift
+case "$c" in
+  doctor|os|disk|manual|wasm|release|copy) $c;;
+  app) app "${1:-}";;
+  fpga) fpga "$@";;
+  test) tests "$@";;
+  serve) cd $S/web; BIND=0.0.0.0 exec python3 serve.py 8203;;
+  help|-h|--help) usage;;
+  *) usage; exit 1;;
+esac

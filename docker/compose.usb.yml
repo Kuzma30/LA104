@@ -1,0 +1,5 @@
+# ST-Link (openocd): dev.sh --usb. Linux only.
+services:
+  dev:
+    volumes: ["/dev/bus/usb:/dev/bus/usb"]
+    device_cgroup_rules: ["c 189:* rmw"]

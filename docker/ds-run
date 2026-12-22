@@ -1,0 +1,4 @@
+#!/bin/sh
+# the script of the mounted repository, else the one of the image
+[ -f /work/docker/ds ] && exec bash /work/docker/ds "$@"
+exec bash /usr/local/lib/ds203/ds "$@"

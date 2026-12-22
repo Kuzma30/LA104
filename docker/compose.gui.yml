@@ -1,0 +1,8 @@
+# KiCad, gtkwave on the X11 / XWayland screen of the host: dev.sh --gui. Linux only.
+services:
+  dev:
+    environment: [DISPLAY, "XAUTHORITY=/tmp/.xauth"]
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ${XAUTHORITY:-/dev/null}:/tmp/.xauth:ro
+    ipc: host

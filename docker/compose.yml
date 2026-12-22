@@ -1,0 +1,29 @@
+# docker compose -f docker/compose.yml run --rm --service-ports dev
+name: ds203
+services:
+  dev:
+    image: ds203-dev:${DS203_TARGET:-full}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: ${DS203_TARGET:-full}-image
+      args:
+        CLAUDE_VERSION: ${CLAUDE_VERSION:-latest}
+    init: true
+    stdin_open: true
+    tty: true
+    hostname: ds203-dev
+    volumes:
+      - ..:/work
+      - home:/home/dev          # sign-in of Claude Code and gh, history, caches
+    ports:
+      - "127.0.0.1:${DS203_PORT:-8203}:8203"
+    environment:                # empty: sign in with the command claude
+      - ANTHROPIC_API_KEY
+      - CLAUDE_CODE_OAUTH_TOKEN
+      - GH_TOKEN
+      - TERM
+      - COLORTERM
+      - TZ
+volumes:
+  home:

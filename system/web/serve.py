@@ -15,4 +15,5 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8203
 print('DS203 web pages (LA104 OS, WebUSB): http://localhost:%d/  (Ctrl+C to stop)' % port)
-http.server.ThreadingHTTPServer(('127.0.0.1', port), NoCache).serve_forever()
+# BIND=0.0.0.0: in a container (docker/compose.yml publishes the port on localhost only)
+http.server.ThreadingHTTPServer((os.environ.get('BIND', '127.0.0.1'), port), NoCache).serve_forever()

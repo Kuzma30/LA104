@@ -1,0 +1,5 @@
+*
+!system/fpga_ds203/ice65/toolchain
+!docker/entrypoint.sh
+!docker/ds
+!docker/ds-run
