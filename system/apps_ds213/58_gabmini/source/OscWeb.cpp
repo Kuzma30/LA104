@@ -87,11 +87,12 @@ namespace OscWeb
 		static const int16_t arrMax[Fields] = { 1, 2, 7, 3, 255,  1, 2, 7, 3, 255,  1, 1,
 			CSettings::TimeBase::_ResolutionMax, 32000, CSettings::Trigger::_SyncMax,
 			CSettings::Trigger::_TypeMax, CSettings::Trigger::_SourceMax, 1, 255, 32000 };
-		if ( id < 0 || id >= Fields || v < arrMin[id] || v > arrMax[id] )
-			return -1;
-		// the buffer: 0 Full, 1 Screen, 2 Peak (Peak comes with OSC::SetPeak)
-		if ( id == 20 && v >= 0 && v <= 2 )
+		// the buffer: 0 Full, 1 Screen, 2 Peak (Peak comes with OSC::SetPeak);
+		// id 20 is past the table of the ranges (Fields), so before its check
+		if ( id == 20 )
 		{
+			if ( v < 0 || v > 2 )
+				return -1;
 			if ( ( v < 2 || Settings.Time.Buffer != CSettings::TimeBase::_BufPeak ) && Settings.Time.Buffer != v )
 			{
 				Settings.Time.Buffer = (CSettings::TimeBase::EBuffer)v;
@@ -100,6 +101,8 @@ namespace OscWeb
 			}
 			return Get(id);
 		}
+		if ( id < 0 || id >= Fields || v < arrMin[id] || v > arrMax[id] )
+			return -1;
 		if ( id == 17 )
 		{
 			if ( (v == CSettings::Trigger::_Stop) != (Settings.Trig.State == CSettings::Trigger::_Stop) )
