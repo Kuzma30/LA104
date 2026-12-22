@@ -1,6 +1,6 @@
-# 64_fpgatest: tester of the DS203 FPGA 2.67 / 2.68 / 2.69
+# 64_fpgatest: tester of the DS203 FPGA 2.67 .. 2.70
 
-DS203 only, needs the FPGA image 2.68 or 2.69 (`tools/fpga/ds203_hw26x_V269FPGA`;
+DS203 only, needs the FPGA image 2.68 .. 2.70 (`tools/fpga/ds203_hw26x_V270FPGA`;
 2.67 passes all groups except P-A,
 sources in `system/fpga_ds203`). Build: `./build_ds203.sh` (needs
 `system/os_library/build/libbios_ds203.so` and `tools/elfstrip/elfstrip`),

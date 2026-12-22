@@ -1,4 +1,4 @@
-// FPGA 2.67 / 2.68 / 2.69 tester for the DS203: edge counters of CH_A..CH_D and the
+// FPGA 2.67 .. 2.70 tester for the DS203: edge counters of CH_A..CH_D and the
 // quadrature decoders, with the signal of Wave Out.
 //
 // Pages (Left / Right):
@@ -55,7 +55,7 @@ namespace
   {
     const char* names[] = {"Tests", "Edges", "Quad"};
     LCD::Bar(0, 0, LCD::Width, 16, clrTitle);
-    int x = 4 + LCD::Print(4, 1, clrText, clrTitle, "FPGA 2.67-2.69 test");   // Print returns the width
+    int x = 4 + LCD::Print(4, 1, clrText, clrTitle, "FPGA 2.67-2.70 test");   // Print returns the width
     x += 16;
     for (int i = 0; i < (int)EPage::Total; i++)
     {
@@ -178,7 +178,7 @@ namespace
   {
     uint16_t status = Fpga::Status();
     int ver = status >> 6;
-    Check(ver >= 267 && ver <= 269, "version %d (status %04x)", ver, status);
+    Check(ver >= 267 && ver <= 270, "version %d (status %04x)", ver, status);
     uint16_t id1 = Fpga::Read(0x18), id2 = Fpga::Read(0x19), id3 = Fpga::Read(0x1A);
     uint16_t id4 = ver >= 268 ? Fpga::Read(0x1B) : 0xC0D8;
     uint16_t id5 = ver >= 269 ? Fpga::Read(0x1C) : 0xC0DA;   // 2.69: windows between two Z
