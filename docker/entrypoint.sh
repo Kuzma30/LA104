@@ -13,6 +13,13 @@ if [ "$(id -u)" = 0 ]; then
       [ "$g" = 0 ] || { getent group "$g" >/dev/null || groupadd -g "$g" "usb$g"; usermod -aG "$g" dev; }
     done
   fi
+  T=/usr/share/kicad/template; K=/home/dev/.config/kicad  # KiCad: the global library tables, else DRC / ERC find no libraries
+  if [ -f $T/sym-lib-table ]; then
+    K=$K/$(kicad-cli version 2>/dev/null | grep -oE '^[0-9]+\.[0-9]+' || echo 10.0)
+    for t in sym-lib-table fp-lib-table; do
+      [ -e "$K/$t" ] || gosu dev install -D -m 644 "$T/$t" "$K/$t" || true
+    done
+  fi
   gosu dev test -w /work || echo "УВАГА: /work недоступний для запису (власник $(stat -c %U:%G /work))" >&2
   export HOME=/home/dev USER=dev
   exec gosu dev "$@"

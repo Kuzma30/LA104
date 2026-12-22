@@ -4,6 +4,7 @@ set -e
 D="$(cd "$(dirname "$0")" && pwd)"
 usage() { cat <<'T'
 docker/dev.sh build [core|full]   зібрати образ (full за замовчуванням)
+  KICAD=10.0|ubuntu|none docker/dev.sh build   яка KiCad в образі (10.0 — остання з PPA)
 docker/dev.sh update              оновити Claude Code в образі
 docker/dev.sh [опції]             термінал у контейнері
 docker/dev.sh [опції] claude ...  Claude Code у репозиторії

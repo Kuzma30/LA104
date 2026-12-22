@@ -1,10 +1,11 @@
 # Development image of the DS203 fork of the LA104 OS: firmware and programs
 # (arm-none-eabi-gcc), FPGA (yosys, nextpnr and icestorm with the iCE65 L04
 # patches of this repository), web pages (node, clang for wasm), user manual
-# (xelatex), boards (KiCad 7, CadQuery) and the Claude Code CLI.
+# (xelatex), boards (KiCad, CadQuery) and the Claude Code CLI.
 # The image holds only the tools, the repository is mounted at /work.
 #   docker/dev.sh build            target full
 #   docker/dev.sh build core       without LaTeX, KiCad, CadQuery
+#   KICAD=none docker/dev.sh build without KiCad: 10.0 (default) | ubuntu | none
 # Build context: the root of the repository (Dockerfile.dockerignore).
 
 FROM ubuntu:24.04 AS base
@@ -90,9 +91,18 @@ FROM core AS full-tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
       texlive-xetex texlive-latex-extra texlive-latex-recommended texlive-fonts-recommended \
       texlive-lang-cyrillic texlive-pictures texlive-science fonts-dejavu \
-      kicad kicad-symbols kicad-footprints librsvg2-bin poppler-utils gtkwave \
-      xvfb xauth libgl1 libglx-mesa0 libegl1 \
+      librsvg2-bin poppler-utils gtkwave xvfb xauth libgl1 libglx-mesa0 libegl1 \
     && apt-get clean
+# KICAD: a series of the official PPA (10.0: its newest release), ubuntu (the package of the
+# distribution, 7.0) or none (use the KiCad of the host)
+ARG KICAD=10.0
+RUN case "$KICAD" in none) exit 0;; esac; set -e; apt-get update; \
+    case "$KICAD" in ubuntu) ;; *) \
+      apt-get install -y --no-install-recommends software-properties-common gpg-agent; \
+      add-apt-repository -y "ppa:kicad/kicad-$KICAD-releases";; esac; \
+    apt-get install -y --no-install-recommends kicad kicad-symbols kicad-footprints; \
+    apt-get clean; kicad-cli version; /usr/bin/python3 -c 'import pcbnew'; \
+    case "$KICAD" in ubuntu) ;; *) kicad-cli version | grep -q "^$KICAD";; esac
 RUN /opt/venv/bin/pip install --no-cache-dir cadquery ezdxf shapely trimesh
 
 # the parts that change often are the last layers: dev.sh update is quick

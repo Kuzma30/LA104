@@ -9,6 +9,7 @@ services:
       target: ${DS203_TARGET:-full}-image
       args:
         CLAUDE_VERSION: ${CLAUDE_VERSION:-latest}
+        KICAD: ${KICAD:-10.0}    # 10.0 (PPA) | ubuntu (7.0) | none
     init: true
     stdin_open: true
     tty: true
