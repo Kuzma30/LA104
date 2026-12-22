@@ -3392,7 +3392,9 @@ namespace
     uint32_t magic;
     int32_t thr[2];
     int8_t rate, trig, pre, lanes, repeat;
-    int8_t gcLane[3], gcFall, gcCont, gcEdge[2], gcFlt, gcQuad;
+    int8_t gcLane[3], gcFall, gcCont, gcEdge[2];
+    uint8_t gcFlt;                      // 0..255 samples (int8_t lost 150, 200, 255)
+    int8_t gcQuad;
   };
   void GetMain(TMainCfg& c)
   {
@@ -3402,7 +3404,7 @@ namespace
     c.rate = (int8_t)nRate; c.trig = (int8_t)nTrig; c.pre = (int8_t)nPre; c.lanes = (int8_t)nLanes; c.repeat = bRepeat;
     for (int i = 0; i < 3; i++) c.gcLane[i] = gcLane[i];
     c.gcFall = gcFall; c.gcCont = gcCont; c.gcEdge[0] = (int8_t)gcEdge[0]; c.gcEdge[1] = (int8_t)gcEdge[1];
-    c.gcFlt = (int8_t)gcFlt; c.gcQuad = gcQuad;
+    c.gcFlt = gcFlt; c.gcQuad = gcQuad;
   }
   // every value in its range
   void SetMain(const TMainCfg& c)

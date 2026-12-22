@@ -145,7 +145,7 @@ namespace Web
         c.gcLane[0] = v & 3; c.gcLane[1] = (v >> 2) & 3; c.gcLane[2] = (v >> 4) & 3;
         c.gcFall = (v >> 6) & 1; c.gcCont = (v >> 7) & 1;
         c.gcEdge[0] = (v >> 8) & 3; c.gcEdge[1] = (v >> 10) & 3; c.gcQuad = (v >> 12) & 1;
-        c.gcFlt = (int8_t)((v >> 16) & 255);
+        c.gcFlt = (uint8_t)((v >> 16) & 255);
         break;
       default: return -1;
     }
