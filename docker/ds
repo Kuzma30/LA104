@@ -110,6 +110,7 @@ cpp() { # назва, тека, файл, прапорці
 }
 t_host() {
   say "Тести C++"; local bad=0 t
+  cpp keys ../os_host/test test_keys.cpp -std=c++17 -O1 || bad=1
   cpp usb common/test usb_test.cpp -std=c++17 -O1 -I.. || bad=1
   cpp quadrev common/test test_quadrev.cpp -std=c++17 || bad=1
   cpp lang common/test test_lang.cpp -std=c++17 || bad=1

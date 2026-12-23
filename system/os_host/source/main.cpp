@@ -138,6 +138,7 @@ int main()
   while (BIOS::KEY::GetKey() == BIOS::KEY::F4)
 #endif
 #ifdef DS203
+  BIOS::SYS::DelayMs(20);       // the keys are debounced (bios/keyfilter.h)
   while (BIOS::KEY::GetKey() == BIOS::KEY::F4)
 #endif
   {

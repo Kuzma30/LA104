@@ -4,6 +4,7 @@
 #include "library/STM32_USB-FS-Device_Driver/inc/usb_init.h"
 #include "library/STM32F10x_StdPeriph_Driver/inc/misc.h"
 #include "source/bios/imports.h"
+#include "source/bios/keyfilter.h"
 #include "system_stm32f10x.h"
 #include <stdbool.h>
 
@@ -39,27 +40,35 @@ void SysTickHandler(void)
   // keyboard
   uint32_t keyMask = GetKeys();
 
-  if (gKeyMask != keyMask)
-  {
-    if (keyMask & KeyUp)
-      lastChar = '>';
-    if (keyMask & KeyDown)
-      lastChar = '<';
-    if (keyMask & KeyRight)
-      lastChar = '+';
-    if (keyMask & KeyLeft)
-      lastChar = '-';
-    if (keyMask & KeyF1)
-      lastChar = '1';
-    if (keyMask & KeyF2)
-      lastChar = '2';
-    if (keyMask & KeyF3)
-      lastChar = '3';
-    if (keyMask & KeyF4)
-      lastChar = '4';
+#ifdef DS203
+  // debounced (bios/keyfilter.h); only a key pressed now is latched
+  static KeyFilter filter;
+  uint32_t keyNew = KeyFilterTick(&filter, keyMask);
+  keyMask = filter.mask;
+#else
+  uint32_t keyNew = gKeyMask != keyMask ? keyMask : 0;
+#endif
 
-    gKeyMask = keyMask;
+  if (keyNew)
+  {
+    if (keyNew & KeyUp)
+      lastChar = '>';
+    if (keyNew & KeyDown)
+      lastChar = '<';
+    if (keyNew & KeyRight)
+      lastChar = '+';
+    if (keyNew & KeyLeft)
+      lastChar = '-';
+    if (keyNew & KeyF1)
+      lastChar = '1';
+    if (keyNew & KeyF2)
+      lastChar = '2';
+    if (keyNew & KeyF3)
+      lastChar = '3';
+    if (keyNew & KeyF4)
+      lastChar = '4';
   }
+  gKeyMask = keyMask;
 }
 
 #if defined(DS203) || defined(DS203HD)

@@ -1,97 +1,20 @@
 #include "Bios.h"
 #include "imports.h"
+#include "keyfilter.h"
 
 #ifdef DS203
-extern uint32_t gKeyMask;
+extern volatile uint32_t gKeyMask;
 #endif
 
 namespace BIOS {
   namespace KEY {
 
 #ifdef DS203
-    // The keys of the DS203 are read by the timer interrupt (gKeyMask). A key
-    // is reported at once when it is pressed, then it repeats after 300 ms,
-    // 100 ms and faster. (A press within 300 ms of the previous report was
-    // reported only after these 300 ms and lost when released earlier:
-    // quick taps got lost.)
-    class CKeyProcessor
-    {
-    	char keys{0};
-    	bool fresh{false};
-    	int32_t last;
-    	int delay{300};
-
-    public:
-    	CKeyProcessor()
-    	{
-    		last = BIOS::SYS::GetTick();
-    	}
-    	// a tapped key reported from the latch: as reported by the processor
-    	// (when it is still held at the next call, it is not new)
-    	void Reported(char k)
-    	{
-    		keys = k;
-    		fresh = false;
-    		last = BIOS::SYS::GetTick();
-    		delay = 300;
-    	}
-    	void operator <<(const char& in)
-    	{
-    		if (in && in != keys)
-    			fresh = true;           // a new key (or another one)
-    		keys = in;
-    	}
-    	void operator >>(char& out)
-    	{
-    		int32_t now = BIOS::SYS::GetTick();
-    		out = 0;
-    		if (!keys)
-    			return;
-    		if (fresh)
-    		{
-    			fresh = false;
-    			out = keys;
-    			last = now;
-    			delay = 300;            // the first repeat
-    			return;
-    		}
-    		if (now - last > delay)
-    		{
-    			out = keys;
-    			last = now;
-    			if ( delay == 300 )
-    				delay = 100;
-    			else if (delay > 10)
-    				delay -= 10;
-    		}
-    	}
-    };
-/*
-    class CKeyProcessor
-    {
-    	char keys{0};
-
-    public:
-    	// a tapped key reported from the latch: as reported by the processor
-    	// (when it is still held at the next call, it is not new)
-    	void Reported(char k)
-    	{
-    		keys = k;
-    		fresh = false;
-    		last = BIOS::SYS::GetTick();
-    		delay = 300;
-    	}
-    	void operator <<(const char& in)
-    	{
-    	  keys = in;
-    	}
-    	void operator >>(char& out)
-        {
-          out = keys;
-        }
-    };
-*/
-    CKeyProcessor processor;
+    // The keys of the DS203 are read and debounced by the timer interrupt: a
+    // press is latched there (GetLastChar) and reported once, also when the
+    // key was released before this call. The arrows repeat while they are
+    // held, F1..F4 do not (run / stop, exit: one press, one action).
+    static KeyRepeat repeat;
 #endif
 
     EKey GetKey() 
@@ -115,19 +38,8 @@ namespace BIOS {
       if (gKeyMask & KeyF4)
         lastChar = '4';
 
-      processor << lastChar;
-
-      char c;
-      processor >> c;
-      // a key pressed and released between two calls: the timer interrupt
-      // latched it (GetLastChar), it is reported once. A key reported now
-      // clears the latch (no second report after its release).
-      char tapped = GetLastChar();
-      if (!c && !lastChar && tapped)
-      {
-        c = tapped;
-        processor.Reported(tapped);
-      }
+      bool arrow = lastChar && (lastChar < '1' || lastChar > '4');
+      char c = KeyRepeatGet(&repeat, GetLastChar(), lastChar, arrow, BIOS::SYS::GetTick());
 #else
       char c = GetLastChar();
 #endif
