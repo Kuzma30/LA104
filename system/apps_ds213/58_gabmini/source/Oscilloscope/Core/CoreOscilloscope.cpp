@@ -25,6 +25,10 @@ static uint32_t s_nConfigGeneration = 0;
 		( Settings.Disp.Persist == CSettings::Display::_PerYes && Settings.Disp.Axes == CSettings::Display::_TY );
 	if ( Settings.Time.Buffer == CSettings::TimeBase::_BufScreen || bHistory )
 		return Sampler::ScreenSamples;
+	// the pairs of Buf:Peak: as Sampler::SetLength limits it. The main window compares the two
+	// at every tick, a difference restarted every acquisition longer than one tick
+	if ( PeakFactor() > 0 )
+		return Sampler::PeakSamples;
 	return Sampler::Samples;
 }
 
