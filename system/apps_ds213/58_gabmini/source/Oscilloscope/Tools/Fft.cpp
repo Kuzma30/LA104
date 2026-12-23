@@ -1,6 +1,7 @@
 #include "Fft.h"
 #include <MainWnd.h>
 #include <Oscilloscope/Meas/MeasCore.h>
+#include "../../../../common/noflicker.h"
 
 namespace Fft
 {
@@ -201,13 +202,11 @@ namespace Fft
 		fDbX10 = b - 0.25f * ( a - c ) * d;
 	}
 
-	// text on a dark box, readable over the bars
+	// text on a dark box, readable over the bars; the columns of the graph
+	// leave its place out (no flicker): the texts are drawn before them
 	static int Label( int x, int y, ui16 clr, const char* str )
 	{
-		int w = UI::Width( str );
-		BIOS::LCD::Bar( x - 1, y, x + w + 1, y + 14, RGB565(000000) );
-		UI::Print( x, y, clr, RGBTRANS, str );
-		return w;
+		return NoFlicker::Label( x, y, clr, 0x0101, UI::T( str ) );
 	}
 
 	static void FormatDb( char* str, float fDbX10, const char* suffix )
@@ -253,7 +252,7 @@ namespace Fft
 			if ( hBar > H - 30 ) hBar = H - 30;
 			if ( hBar < 0 ) hBar = 0;
 			sprintf( str, "%d", h );
-			UI::Print( x - 3, rc.bottom - hBar - 30, RGB565(ffff00), RGBTRANS, str );
+			Label( x - 3, rc.bottom - hBar - 30, RGB565(ffff00), str );
 			// list
 			sprintf( str, "H%d ", h );
 			int xx = xList + Label( xList, yList, RGB565(ffff00), str );
@@ -315,6 +314,13 @@ namespace Fft
 		}
 	}
 
+	uint8_t* Buffer( int& nBytes )
+	{
+		s_bValid = false;
+		nBytes = sizeof(s_arrData);
+		return (uint8_t*)s_arrData;
+	}
+
 	bool Shown()
 	{
 		return Settings.Extra.nFft && s_bValid;
@@ -342,6 +348,34 @@ namespace Fft
 			return false;
 		fDb = ( DbX10( nMag ) - DbX10( 4064 ) ) / 10.0f;
 		return true;
+	}
+
+	// the texts of the spectrum from x: the peak, the harmonics, the cursors, the axis
+	static void PaintLabels( CWndOscGraph* pGraph, uint16_t* pMag, int nPeak, int nBins, int N, int nRefX10, int x, int y )
+	{
+		const CRect& rc = pGraph->m_rcClient;
+		char str[16];
+		float fs = MeasCore::SampleRate();
+		float fBin, fDbX10;
+		Interpolate( pMag, nPeak, nBins, fBin, fDbX10 );
+		MeasCore::FormatSI( fBin * fs / N, "Hz", str );
+		x += Label( x, y, RGB565(ffffff), str );
+		int nDb = (int)( fDbX10 - nRefX10 );
+		nDb = nDb < 0 ? -( ( -nDb + 5 ) / 10 ) : ( nDb + 5 ) / 10;
+		sprintf( str, "%ddB", nDb );
+		x += 8 + Label( x + 8, y, RGB565(ffffff), str );
+		// resolution: one bin (left of the STOP label)
+		MeasCore::FormatSI( fs / N, "Hz", str );
+		x += 8 + Label( x + 8, y, RGB565(808080), "bin " );
+		Label( x, y, RGB565(808080), str );
+		PaintHarmonics( pGraph, pMag, nBins, N, fs, fBin, fDbX10, nRefX10 );
+		PaintCursors( pGraph, nRefX10 );
+
+		MeasCore::FormatSI( fs / 2, "Hz", str );
+		int w = UI::Width( str );
+		Label( rc.right - w - 4, rc.bottom - 16, RGB565(b0b0b0), str );
+		MeasCore::FormatSI( fs / 2 / CWndGraph::DivsX, "Hz/div", str );
+		Label( rc.left + 4, rc.bottom - 16, RGB565(b0b0b0), str );
 	}
 
 	void Paint( CWndOscGraph* pGraph, int nSource, uint8_t* /*pScratch*/ )
@@ -407,6 +441,14 @@ namespace Fft
 			arrCurX[c] = arrCur[c]->Mode == CSettings::Marker::_Off ? -1 : CursorColumn( arrCur[c]->nValue );
 			arrCurClr[c] = arrCur[c]->u16Color;
 		}
+		// labels
+		int x = rc.left + 4, y = rc.top + 2;
+		x += Label( x, y, clrBar, nSource == 1 ? "FFT CH1" : "FFT CH2" );
+		if ( !bValid )
+			Label( x + 8, y, RGB565(ff4040), "no data" );
+		else
+			PaintLabels( pGraph, pMag, nPeak, nBins, N, nRefX10, x + 8, y );
+
 		for ( int x = 0; x < W; x++ )
 		{
 			// the highest bin of the column (more bins than columns at N = 1024)
@@ -435,40 +477,7 @@ namespace Fft
 						column[y] = arrCurClr[c];
 						if ( y + 1 < H ) column[y + 1] = arrCurClr[c];
 					}
-			BIOS::LCD::BufferBegin( CRect( rc.left + x, rc.top, rc.left + x + 1, rc.top + H ) );
-			BIOS::LCD::BufferWrite( column, H );
-			BIOS::LCD::BufferEnd();
+			NoFlicker::Column( rc.left + x, rc.top, rc.top + H, column );
 		}
-
-		// labels
-		char str[16];
-		int x = rc.left + 4, y = rc.top + 2;
-		x += UI::Print( x, y, clrBar, RGBTRANS, nSource == 1 ? "FFT CH1" : "FFT CH2" );
-		if ( !bValid )
-		{
-			UI::Print( x + 8, y, RGB565(ff4040), RGBTRANS, "no data" );
-			return;
-		}
-		float fs = MeasCore::SampleRate();
-		float fBin, fDbX10;
-		Interpolate( pMag, nPeak, nBins, fBin, fDbX10 );
-		x += 8;
-		MeasCore::FormatSI( fBin * fs / N, "Hz", str );
-		x += UI::Print( x, y, RGB565(ffffff), RGBTRANS, str );
-		int nDb = (int)( fDbX10 - nRefX10 );
-		nDb = nDb < 0 ? -( ( -nDb + 5 ) / 10 ) : ( nDb + 5 ) / 10;
-		x += 8 + UI::Printf( x + 8, y, RGB565(ffffff), RGBTRANS, "%ddB", nDb );
-		// resolution: one bin (left of the STOP label)
-		MeasCore::FormatSI( fs / N, "Hz", str );
-		x += 8 + UI::Print( x + 8, y, RGB565(808080), RGBTRANS, "bin " );
-		UI::Print( x, y, RGB565(808080), RGBTRANS, str );
-		PaintHarmonics( pGraph, pMag, nBins, N, fs, fBin, fDbX10, nRefX10 );
-		PaintCursors( pGraph, nRefX10 );
-
-		MeasCore::FormatSI( fs / 2, "Hz", str );
-		int w = UI::Width( str );
-		UI::Print( rc.right - w - 4, rc.bottom - 16, RGB565(b0b0b0), RGBTRANS, str );
-		MeasCore::FormatSI( fs / 2 / CWndGraph::DivsX, "Hz/div", str );
-		UI::Print( rc.left + 4, rc.bottom - 16, RGB565(b0b0b0), RGBTRANS, str );
 	}
 }

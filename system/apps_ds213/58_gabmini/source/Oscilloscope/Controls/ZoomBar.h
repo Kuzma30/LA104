@@ -1,3 +1,5 @@
+#include "../../../../common/noflicker.h"
+
 class CWndZoomBar : public CWnd
 {
 public:
@@ -18,56 +20,44 @@ public:
 
 	virtual void OnPaint()
 	{
-		ui16 clr = RGB565(808080);
-		CRect rcBorder = m_rcClient;
-		rcBorder.Inflate(1, 0, 1, 0);
-		BIOS::LCD::Bar( rcBorder, clr );
-
-		CRect rc = rcBorder;
-		ui16 nBegin = Settings.Time.Shift;
-		ui16 nView = CWndGraph::DivsX*CWndGraph::BlkX;
-
+		// built column by column, each written once (no flicker)
 		// the bar shows the samples of one acquisition (whole buffer or one screen)
-		ui32 nLength = Sampler::Length();
-		ui32 nXBegin = (nBegin*m_rcClient.Width()) / nLength;
-		ui32 nXEnd = ((nBegin+nView)*m_rcClient.Width()) / nLength;
-
-		rc.top++;
-		rc.bottom--;
-		rc.left = m_rcClient.left + (si16)nXBegin;
-		rc.right = m_rcClient.left + (si16)nXEnd;
-
-		if ( rc.right > rcBorder.right )
-			rc.right = rcBorder.right;
-		BIOS::LCD::Bar( rc, RGB565(000000) );
-
-		// Preview of the whole sample buffer: min/max envelope of CH1 in every
-		// column shows where in the buffer the interesting part of signal is
-		if ( Settings.CH1.Enabled != CSettings::AnalogChannel::_YES )
-			return;
-
+		int nLength = Sampler::Length();
 		int nWidth = m_rcClient.Width();
 		int nHeight = m_rcClient.Height() - 2;
-		ui16 clrWave = Settings.CH1.u16Color;
-		for ( int x = 0; x < nWidth; x++ )
+		int nBegin = Settings.Time.Shift * nWidth / nLength;
+		int nEnd = ( Settings.Time.Shift + CWndGraph::DivsX*CWndGraph::BlkX ) * nWidth / nLength;
+		bool bWave = Settings.CH1.Enabled == CSettings::AnalogChannel::_YES;
+
+		NoFlicker::Begin();
+		NoFlicker::TColumn<8> col;
+		col.y0 = m_rcClient.top;
+		col.h = nHeight + 2;
+		for ( int x = -1; x <= nWidth; x++ )
 		{
-			int nFirst = x * (int)nLength / nWidth;
-			int nLast = (x+1) * (int)nLength / nWidth;
-			int nMin = 255, nMax = 0;
-			for ( int i = nFirst; i < nLast; i++ )
+			col.Begin( m_rcClient.left + x, RGB565(808080) );
+			if ( x >= nBegin && x < nEnd )
+				col.Set( col.y0 + 1, col.y0 + 1 + nHeight, RGB565(000000) );
+			// Preview of the whole sample buffer: min/max envelope of CH1 in every
+			// column shows where in the buffer the interesting part of signal is
+			if ( bWave && x >= 0 && x < nWidth )
 			{
-				BIOS::ADC::TSample::SampleType value = Sampler::GetAt(i);
-				if ( value == BIOS::ADC::NoData )
-					continue;
-				int nValue = value & 0xff;
-				nMin = min(nMin, nValue);
-				nMax = max(nMax, nValue);
+				int nLast = (x+1) * nLength / nWidth;
+				int nMin = 255, nMax = 0;
+				for ( int i = x * nLength / nWidth; i < nLast; i++ )
+				{
+					BIOS::ADC::TSample::SampleType value = Sampler::GetAt(i);
+					if ( value == BIOS::ADC::NoData )
+						continue;
+					int nValue = value & 0xff;
+					nMin = min(nMin, nValue);
+					nMax = max(nMax, nValue);
+				}
+				int nBase = m_rcClient.bottom - 2;
+				if ( nMin <= nMax )
+					col.Set( nBase - ((nMax * nHeight) >> 8), nBase - ((nMin * nHeight) >> 8) + 1, Settings.CH1.u16Color );
 			}
-			if ( nMin > nMax )
-				continue;
-			int nBottom = m_rcClient.bottom - 2 - ((nMin * nHeight) >> 8);
-			int nTop = m_rcClient.bottom - 2 - ((nMax * nHeight) >> 8);
-			BIOS::LCD::Bar( m_rcClient.left + x, nTop, m_rcClient.left + x + 1, nBottom + 1, clrWave );
+			col.End();
 		}
 	}
 

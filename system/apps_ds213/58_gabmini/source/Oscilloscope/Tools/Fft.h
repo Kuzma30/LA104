@@ -14,6 +14,9 @@ namespace Fft
 {
 	void Paint( CWndOscGraph* pGraph, int nSource, uint8_t* pScratch );
 
+	// the memory of the spectrum while the FFT is off (X-Y uses it)
+	uint8_t* Buffer( int& nBytes );
+
 	// FFT shown and computed (the last Paint had data)
 	bool Shown();
 	// frequency of a graph column (0 .. MaxX-1)

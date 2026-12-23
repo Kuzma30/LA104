@@ -4,6 +4,7 @@
 #include <Oscilloscope/Core/CoreOscilloscope.h>
 #include <Oscilloscope/Tools/Fft.h>
 #include <Oscilloscope/Tools/MenuTools.h>
+#include "../../../../common/noflicker.h"
 
 // beam width of an analog trace (channel list: Beam): the segment of the
 // column is joined with the segments of the previous columns, so steep edges
@@ -77,17 +78,15 @@ void CWndOscGraph::PaintFullInfo()
 	m_bFullInfo = false;
 	const CSettings::AnalogChannel& ch = m_nFullCh ? Settings.CH2 : Settings.CH1;
 	ui16 clr = ch.Enabled == CSettings::AnalogChannel::_YES ? ch.u16Color : RGB565(808080);
-	BIOS::LCD::Bar( 0, 0, InfoW, InfoH, RGB565(000000) );
-	int x = 4;
-	x += UI::Print( x, 1, clr, RGBTRANS, ch.pszName );
-	x += 8;
-	x += UI::Print( x, 1, clr, RGBTRANS,
-		CSettings::AnalogChannel::ppszTextResolutionByProbe[ ch.Probe ][ ch.Resolution ] );
-	UI::Print( x, 1, clr, RGBTRANS, "/div" );
-	x = 4;
-	x += UI::Print( x, 17, RGB565(ffffff), RGBTRANS,
-		CSettings::TimeBase::ppszTextResolution[ Settings.Time.Resolution ] );
-	UI::Print( x, 17, RGB565(ffffff), RGBTRANS, "/div" );
+	NoFlicker::Row r1( 0, 16, RGB565(000000), 0, InfoW );
+	r1.Text( 4, clr, ch.pszName );
+	r1.Text( r1.X() + 8, clr, CSettings::AnalogChannel::ppszTextResolutionByProbe[ ch.Probe ][ ch.Resolution ] );
+	r1.Text( r1.X(), clr, "/div" );
+	r1.End();
+	NoFlicker::Row r2( 16, InfoH - 16, RGB565(000000), 0, InfoW );
+	r2.Text( 4, RGB565(ffffff), CSettings::TimeBase::ppszTextResolution[ Settings.Time.Resolution ] );
+	r2.Text( r2.X(), RGB565(ffffff), "/div" );
+	r2.End();
 }
 
 // settings that change the meaning of the stored history
@@ -261,6 +260,8 @@ ui16 CWndOscGraph::_Interpolate( ui16 clrA, ui16 clrB )
 
 /*virtual*/ void CWndOscGraph::OnPaint()
 {
+	// the label of the state first: the columns leave its place out
+	PaintTrigState();
 	if ( Settings.Extra.nFft )
 		Fft::Paint( this, Settings.Extra.nFft, GetScratch() );
 	else
@@ -269,18 +270,10 @@ ui16 CWndOscGraph::_Interpolate( ui16 clrA, ui16 clrB )
 	else
 		OnPaintXY();
 
-	// acquisition stopped (F1 or Single), the waveform is frozen
-	if ( Settings.Trig.State == CSettings::Trigger::_Stop && !CWnd::GetOverlay().IsValid() )
-	{
-		int x = m_rcClient.right - 4*8 - 4, y = m_rcClient.top + 2;
-		BIOS::LCD::Bar( x - 2, y, x + 4*8 + 2, y + 14, RGB565(c00000) );
-		UI::Print( x, y, RGB565(ffffff), RGBTRANS, "STOP" );
-	} else
-		PaintTrigState();
-	// the label of the corner: T-Y when it changed (the columns keep its
-	// place), X-Y draws over it every time; FFT has its own labels
-	if ( m_bFull && !Settings.Extra.nFft &&
-		( m_bFullInfo || Settings.Disp.Axes != CSettings::Display::_TY ) )
+	// the label of the corner: when it changed (the columns keep its place),
+	// the accumulated X-Y draws over it every time; FFT has its own labels
+	if ( m_bFull && !Settings.Extra.nFft && ( m_bFullInfo ||
+		( Settings.Disp.Axes != CSettings::Display::_TY && Settings.Disp.Persist == CSettings::Display::_PerYes ) ) )
 		PaintFullInfo();
 }
 
@@ -323,18 +316,27 @@ extern long m_lLastAcquired;
 
 void CWndOscGraph::PaintTrigState()
 {
-	bool bNorm = Settings.Trig.Sync == CSettings::Trigger::_Norm ||
-		Settings.Trig.Sync == CSettings::Trigger::_Single;
-	if ( !bNorm || Settings.Trig.State == CSettings::Trigger::_Stop || CWnd::GetOverlay().IsValid() ||
-		Settings.Extra.nFft || Settings.Disp.Axes != CSettings::Display::_TY )
+	NoFlicker::Begin();
+	if ( CWnd::GetOverlay().IsValid() )
 		return;
-	// no trigger for longer than one buffer (+ 0.3 s): the level or the edge
-	// does not match the signal (the FPGA needs the level +-12 counts inside it)
-	float fBufferMs = CCoreOscilloscope::BufferLength() * 1000.0f * Settings.Runtime.m_fTimeRes / BlkX;
-	bool bWait = BIOS::SYS::GetTick() - m_lLastAcquired > (long)fBufferMs + 300;
-	int x = m_rcClient.right - 4*8 - 4, y = m_rcClient.top + 2;
-	BIOS::LCD::Bar( x - 2, y, x + 4*8 + 2, y + 14, bWait ? RGB565(c0a000) : RGB565(00a000) );
-	UI::Print( x, y, RGB565(ffffff), RGBTRANS, bWait ? "WAIT" : "TRIG" );
+	const char* str = nullptr;
+	ui16 clr = RGB565(c00000);
+	// acquisition stopped (F1 or Single), the waveform is frozen
+	if ( Settings.Trig.State == CSettings::Trigger::_Stop )
+		str = "STOP";
+	else
+	if ( ( Settings.Trig.Sync == CSettings::Trigger::_Norm || Settings.Trig.Sync == CSettings::Trigger::_Single ) &&
+		!Settings.Extra.nFft && Settings.Disp.Axes == CSettings::Display::_TY )
+	{
+		// no trigger for longer than one buffer (+ 0.3 s): the level or the edge
+		// does not match the signal (the FPGA needs the level +-12 counts inside it)
+		float fBufferMs = CCoreOscilloscope::BufferLength() * 1000.0f * Settings.Runtime.m_fTimeRes / BlkX;
+		bool bWait = BIOS::SYS::GetTick() - m_lLastAcquired > (long)fBufferMs + 300;
+		str = bWait ? "WAIT" : "TRIG";
+		clr = bWait ? RGB565(c0a000) : RGB565(00a000);
+	}
+	if ( str )
+		NoFlicker::Label( m_rcClient.right - 4*8 - 4, m_rcClient.top + 2, RGB565(ffffff), clr, UI::T( str ), 2 );
 }
 
 // X-Y (Lissajous figures): CH1 horizontal and CH2 vertical (Y-X swapped) in
@@ -342,41 +344,78 @@ void CWndOscGraph::PaintTrigState()
 // acquisition, dots or lines between the samples.
 // Persist No: every acquisition alone; Yes: accumulates on the screen until
 // a setting changes; Phosphor: the last frames fade out
-void CWndOscGraph::_XyGrid( const CRect& rc )
+// a strip of columns of the square in the memory of the spectrum, 1 or 4 bits
+// per pixel (one color, or the age of a frame + 1); without a strip the
+// pixels go to the LCD (accumulated on the screen)
+struct TXyStrip
 {
-	ui16 clrGrid = RGB565(404040), clrAxis = RGB565(707070);
-	if ( Settings.Disp.Grid != CSettings::Display::_GridNone )
+	uint8_t* pBuf;
+	int nFirst, nCols, nStride, nBits;
+	CRect rc;
+	ui16 clr;
+
+	void Put( int x, int y, int v )
 	{
-		int nStep = Settings.Disp.Grid == CSettings::Display::_GridLines ? 1 : 5;
-		for ( int i = 1; i < DivsY; i++ )
+		if ( !pBuf )
 		{
-			int nPos = i * rc.Height() / DivsY;
-			ui16 clr = i == DivsY/2 ? clrAxis : clrGrid;
-			for ( int j = 0; j < rc.Height(); j += nStep )
-			{
-				BIOS::LCD::PutPixel( rc.left + nPos, rc.top + j, clr );
-				BIOS::LCD::PutPixel( rc.left + j, rc.top + nPos, clr );
-			}
+			BIOS::LCD::PutPixel( rc.left + x, rc.bottom - 1 - y, clr );
+			return;
+		}
+		x -= nFirst;
+		if ( x < 0 || x >= nCols )
+			return;
+		uint8_t* p = pBuf + x * nStride;
+		if ( nBits == 1 )
+			p[y >> 3] |= 1 << ( y & 7 );
+		else
+		{
+			int nShift = ( y & 1 ) * 4;
+			p[y >> 1] = ( p[y >> 1] & ~( 15 << nShift ) ) | ( v << nShift );
 		}
 	}
-	BIOS::LCD::Rectangle( rc, RGB565(505050) );
-}
-
-void CWndOscGraph::_XyLine( const CRect& rc, int x1, int y1, int x2, int y2, ui16 clr )
-{
-	// coordinates 0..199, y up
-	int dx = x2 > x1 ? x2 - x1 : x1 - x2, sx = x1 < x2 ? 1 : -1;
-	int dy = y2 > y1 ? y1 - y2 : y2 - y1, sy = y1 < y2 ? 1 : -1;
-	int err = dx + dy;
-	while ( true )
+	int Get( int x, int y )
 	{
-		BIOS::LCD::PutPixel( rc.left + x1, rc.bottom - 1 - y1, clr );
-		if ( x1 == x2 && y1 == y2 )
-			break;
-		int e2 = 2 * err;
-		if ( e2 >= dy ) { err += dy; x1 += sx; }
-		if ( e2 <= dx ) { err += dx; y1 += sy; }
+		const uint8_t* p = pBuf + ( x - nFirst ) * nStride;
+		return nBits == 1 ? ( p[y >> 3] >> ( y & 7 ) ) & 1 : ( p[y >> 1] >> ( ( y & 1 ) * 4 ) ) & 15;
 	}
+	void Line( int x1, int y1, int x2, int y2, int v )
+	{
+		// beside the strip
+		if ( pBuf && ( ( x1 < nFirst && x2 < nFirst ) || ( x1 >= nFirst + nCols && x2 >= nFirst + nCols ) ) )
+			return;
+		int dx = x2 > x1 ? x2 - x1 : x1 - x2, sx = x1 < x2 ? 1 : -1;
+		int dy = y2 > y1 ? y1 - y2 : y2 - y1, sy = y1 < y2 ? 1 : -1;
+		int err = dx + dy;
+		while ( true )
+		{
+			Put( x1, y1, v );
+			if ( x1 == x2 && y1 == y2 )
+				break;
+			int e2 = 2 * err;
+			if ( e2 >= dy ) { err += dy; x1 += sx; }
+			if ( e2 <= dx ) { err += dx; y1 += sy; }
+		}
+	}
+};
+
+// the background of a column of the square of nSize x nSize: grid and frame
+void CWndOscGraph::_XyColumn( ui16* column, int x, int nSize )
+{
+	const ui16 clrGrid = RGB565(404040), clrAxis = RGB565(707070);
+	for ( int y = 0; y < nSize; y++ )
+		column[y] = x < 0 || x >= nSize ? 0x0101 : ( x == 0 || x == nSize - 1 ? RGB565(505050) : 0x0101 );
+	if ( x < 0 || x >= nSize )
+		return;
+	column[0] = column[nSize - 1] = RGB565(505050);
+	if ( Settings.Disp.Grid == CSettings::Display::_GridNone || x == 0 || x == nSize - 1 )
+		return;
+	const int nStep = Settings.Disp.Grid == CSettings::Display::_GridLines ? 1 : 5, nDiv = nSize / DivsY;
+	if ( x % nStep == 0 )
+		for ( int i = 1; i < DivsY; i++ )
+			column[nSize - 1 - i * nDiv] = i == DivsY/2 ? clrAxis : clrGrid;
+	if ( x % nDiv == 0 )
+		for ( int y = nStep; y < nSize - 1; y += nStep )
+			column[nSize - 1 - y] = x == nSize/2 ? clrAxis : clrGrid;
 }
 
 void CWndOscGraph::OnPaintXY()
@@ -407,21 +446,14 @@ void CWndOscGraph::OnPaintXY()
 
 	int nPersist = Settings.Disp.Persist;
 	uint32_t nKey = _PersistKey();
-	bool bClear = nPersist != CSettings::Display::_PerYes || m_bPersistReset || m_bNeedRedraw || nKey != m_nXyKey;
+	bool bAccumulate = nPersist == CSettings::Display::_PerYes;
+	bool bClear = !bAccumulate || m_bPersistReset || m_bNeedRedraw || nKey != m_nXyKey;
 	m_nXyKey = nKey;
 	m_bPersistReset = false;
 	m_bNeedRedraw = false;
-	if ( bClear )
-	{
-		BIOS::LCD::Bar( m_rcClient, 0x0101 );
-		_XyGrid( rcXy );
-	}
-
-	if ( !bEnabled1 || !bEnabled2 )
-	{
-		UI::Print( m_rcClient.left + 4, m_rcClient.top + 4, RGB565(ffffff), RGBTRANS, "Enable CH1 and CH2" );
-		return;
-	}
+	bool bData = bEnabled1 && bEnabled2;
+	if ( !bData )
+		NoFlicker::Label( m_rcClient.left + 4, m_rcClient.bottom - 18, RGB565(ffffff), 0x0101, UI::T( "Enable CH1 and CH2" ) );
 
 	// coordinates of a sample, 0..nSize-1
 	auto Point = [&](int nIndex, int& x, int& y) -> bool
@@ -445,7 +477,8 @@ void CWndOscGraph::OnPaintXY()
 	int nFirst = Settings.Time.InvalidFirst;
 	int nLast = Sampler::GetValid();
 
-	if ( nPersist == CSettings::Display::_PerPhosphor )
+	bool bPhosphor = false;
+	if ( bData && nPersist == CSettings::Display::_PerPhosphor )
 	{
 		// store this acquisition decimated to 256 points, draw the frames
 		// from the oldest (dim) to the newest (full color)
@@ -454,61 +487,111 @@ void CWndOscGraph::OnPaintXY()
 		m_nPhosphorSeq = nSeq;
 		int nBytes;
 		uint8_t* pArea = Sampler::HistoryArea( nBytes );
-		if ( Phosphor::BeginXY( pArea, nBytes, nKey, bNew ) )
+		// no room for the history: as without persistence
+		bPhosphor = Phosphor::BeginXY( pArea, nBytes, nKey, bNew );
+		if ( bPhosphor && bNew )
 		{
-			if ( bNew )
+			uint8_t* arrX = Phosphor::Scratch();
+			uint8_t* arrY = arrX + Phosphor::MaxPoints;
+			int nCount = nLast - nFirst;
+			int nStep = (nCount + Phosphor::MaxPoints - 1) / Phosphor::MaxPoints;
+			if ( nStep < 1 ) nStep = 1;
+			int nPoints = 0;
+			for ( int i = nFirst; i < nLast && nPoints < Phosphor::MaxPoints; i += nStep )
 			{
-				uint8_t* arrX = Phosphor::Scratch();
-				uint8_t* arrY = arrX + Phosphor::MaxPoints;
-				int nCount = nLast - nFirst;
-				int nStep = (nCount + Phosphor::MaxPoints - 1) / Phosphor::MaxPoints;
-				if ( nStep < 1 ) nStep = 1;
-				int nPoints = 0;
-				for ( int i = nFirst; i < nLast && nPoints < Phosphor::MaxPoints; i += nStep )
-				{
-					int x, y;
-					if ( !Point( i, x, y ) )
-						break;
-					arrX[nPoints] = (uint8_t)x;
-					arrY[nPoints] = (uint8_t)y;
-					nPoints++;
-				}
-				Phosphor::StoreXY( nPoints, arrX, arrY );
+				int x, y;
+				if ( !Point( i, x, y ) )
+					break;
+				arrX[nPoints] = (uint8_t)x;
+				arrY[nPoints] = (uint8_t)y;
+				nPoints++;
 			}
-			ui16 arrLut[Phosphor::LutSize];
-			Phosphor::MakeLut( clrPoint, arrLut );
-			int nFrames = Phosphor::Frames();
-			for ( int nAge = nFrames - 1; nAge >= 0; nAge-- )
+			Phosphor::StoreXY( nPoints, arrX, arrY );
+		}
+	}
+
+	// the figure (or its columns in the strip)
+	TXyStrip strip;
+	strip.pBuf = nullptr;
+	strip.rc = rcXy;
+	strip.clr = clrPoint;
+	strip.nBits = bPhosphor ? 4 : 1;
+	strip.nStride = ( nSize * strip.nBits + 7 ) / 8;
+	auto Figure = [&]()
+	{
+		if ( !bData )
+			return;
+		if ( bPhosphor )
+		{
+			for ( int nAge = Phosphor::Frames() - 1; nAge >= 0; nAge-- )
 			{
 				int nPoints;
 				const uint8_t* p = Phosphor::FrameXY( nAge, nPoints );
-				ui16 clr = arrLut[Phosphor::AgeIndex( nAge )];
+				int v = min( nAge + 1, 15 );
 				for ( int i = 0; i < nPoints; i++ )
 				{
-					if ( bLines && i > 0 )
-						_XyLine( rcXy, p[2*i-2], p[2*i-1], p[2*i], p[2*i+1], clr );
-					else
-						BIOS::LCD::PutPixel( rcXy.left + p[2*i], rcXy.bottom - 1 - p[2*i+1], clr );
+					int j = bLines && i > 0 ? i - 1 : i;
+					strip.Line( p[2*j], p[2*j+1], p[2*i], p[2*i+1], v );
 				}
 			}
 			return;
 		}
-		// no room for the history: as without persistence
-	}
+		int xPrev = -1, yPrev = -1;
+		for ( int i = nFirst; i < nLast; i++ )
+		{
+			int x, y;
+			if ( !Point( i, x, y ) )
+				break;
+			if ( !bLines || xPrev < 0 )
+			{
+				xPrev = x;
+				yPrev = y;
+			}
+			strip.Line( xPrev, yPrev, x, y, 1 );
+			xPrev = x;
+			yPrev = y;
+		}
+	};
 
-	int xPrev = -1, yPrev = -1;
-	for ( int i = nFirst; i < nLast; i++ )
+	if ( bClear )
 	{
-		int x, y;
-		if ( !Point( i, x, y ) )
-			break;
-		if ( bLines && xPrev >= 0 )
-			_XyLine( rcXy, xPrev, yPrev, x, y, clrPoint );
-		else
-			BIOS::LCD::PutPixel( rcXy.left + x, rcXy.bottom - 1 - y, clrPoint );
-		xPrev = x;
-		yPrev = y;
+		// strip by strip: the background and the figure in RAM, every column
+		// is written once (no flicker)
+		int nBytes;
+		uint8_t* pBuf = Fft::Buffer( nBytes );
+		ui16 arrLut[Phosphor::LutSize];
+		if ( bPhosphor )
+			Phosphor::MakeLut( clrPoint, arrLut );
+		ui16 column[BIOS::LCD::Height];
+		const int nLeft = rcXy.left - m_rcClient.left;
+		strip.nFirst = strip.nCols = 0;
+		for ( int sx = 0; sx < m_rcClient.Width(); sx++ )
+		{
+			int x = sx - nLeft;
+			bool bIn = x >= 0 && x < nSize;
+			if ( bIn && x >= strip.nFirst + strip.nCols )
+			{
+				strip.nFirst = x;
+				strip.nCols = min( nBytes / strip.nStride, nSize - x );
+				strip.pBuf = pBuf;
+				memset( pBuf, 0, nBytes );
+				Figure();
+			}
+			_XyColumn( column, x, nSize );
+			if ( bIn )
+				for ( int y = 0; y < nSize; y++ )
+				{
+					int v = strip.Get( x, y );
+					if ( v )
+						column[y] = bPhosphor ? arrLut[Phosphor::AgeIndex( v - 1 )] : clrPoint;
+				}
+			// the corner label is not written over
+			int nKeepTop = m_bFull && sx < (int)InfoW ? (int)InfoH : 0;
+			NoFlicker::Column( m_rcClient.left + sx, m_rcClient.top + nKeepTop, m_rcClient.bottom, column );
+		}
+		return;
 	}
+	Figure();
 }
 
 void CWndOscGraph::OnPaintTY()
@@ -1030,19 +1113,8 @@ void CWndOscGraph::OnPaintTY()
 
 		// the corner label is not written over (drawn when it changes)
 		int nKeepTop = m_bFull && x < (int)InfoW ? (int)InfoH : 0;
-		if ( x <= nCut && nKeepTop > 0 )
-		{
-			BIOS::LCD::BufferBegin(CRect(m_rcClient.left + x, m_rcClient.top + nKeepTop, m_rcClient.left + x + 1, m_rcClient.top + H));
-			BIOS::LCD::BufferWrite( column, H - nKeepTop );
-			BIOS::LCD::BufferEnd();
-		}
-		else
 		if ( x <= nCut )
-		{
-			BIOS::LCD::BufferBegin(CRect(m_rcClient.left + x, m_rcClient.top, m_rcClient.left + x + 1, m_rcClient.top + H));
-			BIOS::LCD::BufferWrite( column, H );
-			BIOS::LCD::BufferEnd();
-		}
+			NoFlicker::Column( m_rcClient.left + x, m_rcClient.top + nKeepTop, m_rcClient.top + H, column );
 		else
 		{
 			if ( nCutTop > 0 )
