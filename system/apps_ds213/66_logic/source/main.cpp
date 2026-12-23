@@ -939,7 +939,8 @@ namespace
   // Register 0x1B delays C, D by the latency of the ADC, at every rate.
   // 72 MS/s: measured on the device, one signal on A and C (100 kHz): with
   // these values the rising edges of A are 0 .. 1 sample late, the falling
-  // ones 0 .. 1 early (the thresholds of A and C differ).
+  // ones 0 .. 1 early (the thresholds of A and C differ). The input of B is one
+  // sample slower than that of A.
   enum { FastHalf = 1, FastInter = 2, FastMean = 4, FastInB = 8 };   // 0x1A, bit 3: only here
   uint8_t gMux = 0;                     // 0, 1 both converters on A, 2 on B
   uint32_t gMuxOld[2];
@@ -982,7 +983,7 @@ namespace
     uint8_t ab = used & 12;
     return ab == 4 ? FastHalf | FastInter : ab == 8 ? FastHalf | FastInter | FastInB : FastHalf | FastMean;
   }
-  int SkewFor(uint8_t fast) { return !(fast & FastHalf) ? 5 : (fast & FastInter) ? 8 : 10; }
+  int SkewFor(uint8_t fast) { return !(fast & FastHalf) ? 5 : (fast & FastInB) ? 9 : (fast & FastInter) ? 8 : 10; }
 
   // ------------------------------------------------------------ capture
   int gPreWords = 0;

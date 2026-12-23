@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261223b',
+  ver: '20261223c',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -35,7 +35,7 @@ const LA = {
   fastRegs(used, i) {
     const ab = used & 12;
     const f = !this.fast(i) ? 0 : ab === 4 ? 3 : ab === 8 ? 11 : 5;
-    return [[0x1a, f], [0x1b, !f ? 5 : (f & 2) ? 8 : 10]];
+    return [[0x1a, f], [0x1b, !f ? 5 : (f & 8) ? 9 : (f & 2) ? 8 : 10]];
   },
   // the lanes captured with the setting mask at rate i (logic.elf LanesOn):
   // without ab72 at 72 MS/s those of the setting without A, B (C and D when
