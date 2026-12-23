@@ -936,7 +936,9 @@ namespace
   //   only A or only B: both converters on that input, half a clock apart,
   //   72 MS/s. The switch U16 (Bx0 PC13, Bx1 PE6) gives the amplifier of A
   //   to the converter of B, U5 (Ax0 PE4, Ax1 PB9) that of B to the one of A.
-  // Register 0x1B delays C, D by the latency of the ADC, at every rate.
+  // Register 0x1B delays C, D by the latency of the ADC, at every rate; at
+  // 72 MS/s one sample more: the analog input (about 8 MHz) takes 10 .. 15 ns
+  // (measured: one signal on A and C, A late by 0 .. 2 samples).
   enum { FastHalf = 1, FastInter = 2, FastMean = 4, FastInB = 8 };   // 0x1A, bit 3: only here
   uint8_t gMux = 0;                     // 0, 1 both converters on A, 2 on B
   uint32_t gMuxOld[2];
@@ -979,7 +981,7 @@ namespace
     uint8_t ab = used & 12;
     return ab == 4 ? FastHalf | FastInter : ab == 8 ? FastHalf | FastInter | FastInB : FastHalf | FastMean;
   }
-  int SkewFor(uint8_t fast) { return !(fast & FastHalf) ? 5 : (fast & FastInter) ? 9 : 10; }
+  int SkewFor(uint8_t fast) { return !(fast & FastHalf) ? 5 : (fast & FastInter) ? 10 : 11; }
 
   // ------------------------------------------------------------ capture
   int gPreWords = 0;

@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261222a',
+  ver: '20261223a',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -31,11 +31,12 @@ const LA = {
   // the ADC takes 40 MS/s per converter. A and B: 36 MS/s each and the mean
   // between two samples (5); one of them: both converters on it, half a
   // clock apart (3, bit 3 for B: the analog switches). Then the delay of
-  // C, D by the latency of the ADC. used: the lanes on and the trigger
+  // C, D by the latency of the ADC, at 72 MS/s one sample more for the
+  // analog input (10 .. 15 ns). used: the lanes on and the trigger
   fastRegs(used, i) {
     const ab = used & 12;
     const f = !this.fast(i) ? 0 : ab === 4 ? 3 : ab === 8 ? 11 : 5;
-    return [[0x1a, f], [0x1b, !f ? 5 : (f & 2) ? 9 : 10]];
+    return [[0x1a, f], [0x1b, !f ? 5 : (f & 2) ? 10 : 11]];
   },
   // the lanes captured with the setting mask at rate i (logic.elf LanesOn):
   // without ab72 at 72 MS/s those of the setting without A, B (C and D when
