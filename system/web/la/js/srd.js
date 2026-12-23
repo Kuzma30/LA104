@@ -20,7 +20,7 @@
 // of the menu Decode and the hooks of App (main.js mixes it in).
 
 const Srd = {
-  ver: '20261223a',
+  ver: '20261223b',
   base: 'sigrok/',
   meta: null,                 // decoders.json
   byId: {},

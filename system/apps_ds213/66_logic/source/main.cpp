@@ -936,9 +936,10 @@ namespace
   //   only A or only B: both converters on that input, half a clock apart,
   //   72 MS/s. The switch U16 (Bx0 PC13, Bx1 PE6) gives the amplifier of A
   //   to the converter of B, U5 (Ax0 PE4, Ax1 PB9) that of B to the one of A.
-  // Register 0x1B delays C, D by the latency of the ADC, at every rate; at
-  // 72 MS/s one sample more: the analog input (about 8 MHz) takes 10 .. 15 ns
-  // (measured: one signal on A and C, A late by 0 .. 2 samples).
+  // Register 0x1B delays C, D by the latency of the ADC, at every rate.
+  // 72 MS/s: measured on the device, one signal on A and C (100 kHz): with
+  // these values the rising edges of A are 0 .. 1 sample late, the falling
+  // ones 0 .. 1 early (the thresholds of A and C differ).
   enum { FastHalf = 1, FastInter = 2, FastMean = 4, FastInB = 8 };   // 0x1A, bit 3: only here
   uint8_t gMux = 0;                     // 0, 1 both converters on A, 2 on B
   uint32_t gMuxOld[2];
@@ -981,7 +982,7 @@ namespace
     uint8_t ab = used & 12;
     return ab == 4 ? FastHalf | FastInter : ab == 8 ? FastHalf | FastInter | FastInB : FastHalf | FastMean;
   }
-  int SkewFor(uint8_t fast) { return !(fast & FastHalf) ? 5 : (fast & FastInter) ? 10 : 11; }
+  int SkewFor(uint8_t fast) { return !(fast & FastHalf) ? 5 : (fast & FastInter) ? 8 : 10; }
 
   // ------------------------------------------------------------ capture
   int gPreWords = 0;
@@ -2197,6 +2198,19 @@ namespace
     Reg(RCC_AHBENR) |= 2;               // DMA2
     Reg(RCC_APB1ENR) |= 0x20;           // TIM7
     Reg(DMA2_CPAR4) = GPIOB_BSRR;
+    // TIM7 runs on after the last word of a shot: its request is left over and
+    // the DMA would write the first word at once, before the first level (a
+    // spike of 70 ns and the first pulse one period short). A transfer of one
+    // word with the idle level takes it.
+    static volatile uint32_t idleWord;
+    idleWord = idle ? Pb6Set : Pb6Reset;
+    Reg(TIM7_DIER) &= ~0x100u;
+    Reg(TIM7_SR) = 0;
+    Reg(DMA2_CMAR4) = (uint32_t)(uintptr_t)&idleWord;
+    Reg(DMA2_CNDTR4) = 1;
+    Reg(DMA2_CCR4) = 0x3A91;
+    for (volatile int i = 0; i < 20; i++);
+    Reg(DMA2_CCR4) = 0;
     Reg(DMA2_CMAR4) = (uint32_t)(uintptr_t)gGenTab;
     Reg(DMA2_CNDTR4) = n;
     Reg(DMA2_IFCR) = 0xF000;

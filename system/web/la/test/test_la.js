@@ -73,11 +73,11 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
   LA.ab72 = true;
   // LAFPGA 9.07: A, B at 72 MS/s (as logic.elf FastFor / SkewFor)
   const fr = (o, v = 907) => { const q = Object.fromEntries(LA.plan(Object.assign({}, s, o), v).regs); return [q[0x16], q[0x1a], q[0x1b]].join(); };
-  ok(fr({ rate: 0, lanes: 12 }) === '12,5,11', '9.07, 72 MS/s, A B: the mean');
-  ok(fr({ rate: 0, lanes: 5 }) === '5,3,10', '9.07, 72 MS/s, A C: both converters on A');
-  ok(fr({ rate: 0, lanes: 8 }) === '8,11,10', '9.07, 72 MS/s, B: both converters on B');
-  ok(fr({ rate: 0, lanes: 5, trig: { lane: 1, rise: true } }) === '5,5,11', '9.07, 72 MS/s, A on, trigger B: A and B');
-  ok(fr({ rate: 0, lanes: 3 }) === '3,5,11' && fr({ rate: 1, lanes: 4 }) === '4,0,5', '9.07: C D; 36 MS/s');
+  ok(fr({ rate: 0, lanes: 12 }) === '12,5,10', '9.07, 72 MS/s, A B: the mean');
+  ok(fr({ rate: 0, lanes: 5 }) === '5,3,8', '9.07, 72 MS/s, A C: both converters on A');
+  ok(fr({ rate: 0, lanes: 8 }) === '8,11,8', '9.07, 72 MS/s, B: both converters on B');
+  ok(fr({ rate: 0, lanes: 5, trig: { lane: 1, rise: true } }) === '5,5,10', '9.07, 72 MS/s, A on, trigger B: A and B');
+  ok(fr({ rate: 0, lanes: 3 }) === '3,5,10' && fr({ rate: 1, lanes: 4 }) === '4,0,5', '9.07: C D; 36 MS/s');
   ok(fr({ rate: 0, lanes: 12 }, 906) === '12,,', '9.06: no such registers');
   const pa = LA.plan(Object.assign({}, s, { trig: { lane: 0, rise: true } }), 902);
   ok(Object.fromEntries(pa.regs)[1] === pa.a.thr && Object.fromEntries(pa.regs)[0] === 1, 'trigger on A: the threshold of A');
