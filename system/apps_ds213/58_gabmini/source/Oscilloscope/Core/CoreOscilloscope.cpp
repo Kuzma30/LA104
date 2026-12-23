@@ -47,8 +47,14 @@ static uint32_t s_nConfigGeneration = 0;
 #endif
 }
 
+/*static*/ void CCoreOscilloscope::ApplyAdc()
+{
+	FpgaBus::SetAdc( PeakFactor() == 0 && Sampler::Period( (int)Settings.Time.Resolution ) == 1 );
+}
+
 /*static*/ void CCoreOscilloscope::ApplyBuffer()
 {
+	ApplyAdc();
 	// one screen: the FPGA stops writing (Full) after the screen
 	int nK = PeakFactor();
 	Sampler::SetPeak( nK > 0 );

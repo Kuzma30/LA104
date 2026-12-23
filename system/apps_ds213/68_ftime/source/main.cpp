@@ -18,6 +18,7 @@
 #include "ftime.h"
 #include "hw.h"
 #include "../../67_freq/source/fra.h"
+#include "../../common/adchalf.h"
 
 using namespace BIOS;
 
@@ -637,6 +638,7 @@ namespace
                           bAc ? ADC::ECouple::AC : ADC::ECouple::DC, (ADC::EResolution)gRange, 128 * 4);
     ADC::ConfigureTimebase(Fra::RateTime[rate]);
     ADC::ConfigureTrigger(0, 0, ADC::ETriggerType::None, ADC::EInput::CH1);
+    AdcHalf::Set(rate == 0);
     ADC::Restart(0);
     uint32_t timeout = (uint32_t)(Samples * SampleTime(rate) * 1500.0f) + 300;
     uint32_t t0 = SYS::GetTick();

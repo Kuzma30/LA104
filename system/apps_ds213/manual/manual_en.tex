@@ -199,6 +199,11 @@ then copy \file{fpga/V267/V267FPGA.BIN}.
 HW 2.81. It is flashed the same way from \file{fpga/V268/} (\file{V268FPGA.BIN}); SYS shows FPGA
 2.68. Without it \ui{Buf:Peak} shows \ui{Buf:Pk*} and works as \ui{Full}; to go back flash 2.67.
 
+\textbf{FPGA 2.71} (not tested on a device yet): the same and a clean signal at 200~ns/div. The ADC takes at most
+40~MS/s per channel; before 2.71 single samples were wrong at 72~MS/s (needles next to steep edges). Now the ADC
+runs at 36~MS/s there and the sample between two samples is their mean. The files are in \file{fpga/V271/}, the
+\file{miniosc.elf} of the same release is needed.
+
 Without DFU: copy \file{V267FPGA.BIN} to the disk, start \file{fpgaload.elf}, save the current image
 (backup), test the file with \ui{Load file into FPGA (test)}, then \ui{Write file to flash (boot image)}.
 To go back use the files of \file{fpga/V261\_original/}.

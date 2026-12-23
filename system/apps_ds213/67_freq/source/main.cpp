@@ -16,6 +16,7 @@
 #include <library.h>
 #include "fra.h"
 #include "../../65_minical/source/calib.h"
+#include "../../common/adchalf.h"
 
 using namespace BIOS;
 
@@ -513,6 +514,7 @@ namespace
                         (ADC::EResolution)rangeB, posB * 4);
     ADC::ConfigureTimebase(Fra::RateTime[s.rate]);
     ADC::ConfigureTrigger(0, 0, ADC::ETriggerType::None, ADC::EInput::CH1);
+    AdcHalf::Set(s.rate == 0);
     SYS::DelayMs(settleMs);
     ADC::Restart(0);
     uint32_t timeout = (uint32_t)(4096.0f / s.fs * 1500.0f) + 300;

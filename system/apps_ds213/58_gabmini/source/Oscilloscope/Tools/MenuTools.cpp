@@ -214,6 +214,7 @@ namespace Tools
 	{
 		CCoreOscilloscope::ConfigureAdc();
 		BIOS::ADC::ConfigureTrigger( 0, 0, BIOS::ADC::ETriggerType::None, BIOS::ADC::EInput::CH1 );
+		CCoreOscilloscope::ApplyAdc();
 		BIOS::SYS::DelayMs( nSettleMs );    // range switch, offset DAC and input settle
 		BIOS::ADC::Restart( 0 );
 		uint32_t t0 = BIOS::SYS::GetTick();

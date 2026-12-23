@@ -54,6 +54,7 @@ namespace AutoSet
 	static int Capture( int nTimeoutMs )
 	{
 		BIOS::ADC::ConfigureTrigger( 0, 0, BIOS::ADC::ETriggerType::None, BIOS::ADC::EInput::CH1 );
+		CCoreOscilloscope::ApplyAdc();
 		BIOS::SYS::DelayMs( 20 );    // offset DAC and input stage settle
 		BIOS::ADC::Restart( 0 );
 		uint32_t t0 = BIOS::SYS::GetTick();

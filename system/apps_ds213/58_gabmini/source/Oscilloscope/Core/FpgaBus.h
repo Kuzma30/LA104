@@ -41,4 +41,10 @@ namespace FpgaBus
     // the time threshold of the pulse triggers in fast samples (32 bits).
     // Written after the trigger mode (register 0 clears both).
     void SetPeak(int nK, uint32_t nTime);
+
+    // FPGA 2.71: the ADC (40 MS/s per channel) at 36 MS/s when the time base
+    // samples at 72 MS/s, the mean between two samples; CH3 / CH4 delayed by
+    // the latency of the ADC, so they are in line with CH1 / CH2. Written
+    // after the trigger mode (register 0 clears it).
+    void SetAdc(bool bFast);
 }

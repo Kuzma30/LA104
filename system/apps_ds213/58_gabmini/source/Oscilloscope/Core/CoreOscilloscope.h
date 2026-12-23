@@ -13,6 +13,8 @@ public:
 	static int BufferLength();
 	// sampler length and FPGA depth by BufferLength, window position
 	static void ApplyBuffer();
+	// after every BIOS::ADC::ConfigureTrigger (it clears the register)
+	static void ApplyAdc();
 	// Scan at 50 ms/div and slower: samples are shown as they come (roll)
 	static bool Rolling();
 	// peak detection (Buffer Peak, FPGA 2.68, 5 us/div and slower, not

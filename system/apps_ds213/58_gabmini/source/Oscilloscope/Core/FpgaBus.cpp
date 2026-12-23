@@ -126,7 +126,17 @@ namespace FpgaBus
             SetParam( 0x0D, nTime >> 24 );
         }
     }
+
+    void SetAdc(bool bFast)
+    {
+        static int nAvail = -1;
+        if ( nAvail < 0 )
+            nAvail = ( Status() >> 6 ) >= 271 ? 1 : 0;
+        if ( nAvail == 1 )
+            SetParam( 0x1A, bFast ? 3 : 2 );
+    }
 #else
+    void SetAdc(bool) {}
     bool PeakAvailable() { return false; }
     void SetPeak(int, uint32_t) {}
     bool Available() { return false; }

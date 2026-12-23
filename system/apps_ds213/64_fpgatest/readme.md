@@ -1,6 +1,6 @@
-# 64_fpgatest: tester of the DS203 FPGA 2.67 .. 2.70
+# 64_fpgatest: tester of the DS203 FPGA 2.67 .. 2.71
 
-DS203 only, needs the FPGA image 2.68 .. 2.70 (`tools/fpga/ds203_hw26x_V270FPGA`;
+DS203 only, needs the FPGA image 2.68 .. 2.71 (`tools/fpga/ds203_hw26x_V271FPGA`;
 2.67 passes all groups except P-A,
 sources in `system/fpga_ds203`). Build: `./build_ds203.sh` (needs
 `system/os_library/build/libbios_ds203.so` and `tools/elfstrip/elfstrip`),
@@ -86,6 +86,9 @@ FIFO is read as the oscilloscope does.
     a trigger that fires must have the edge in the right direction at
     sample ~150 (`at 151`: the position of the rising edge)
   - FAIL lists the cases that went wrong
+- at 72 MHz: the number of wrong samples (one or two samples away from both
+  neighbours by a quarter of the swing). 2.71 must have 0; before it the ADC
+  runs beyond its limit there, the number is information only
 - the same rising trigger at 3 MHz through BIOS::ADC::ConfigureTrigger
   (the path of the oscilloscope app through SYS)
 

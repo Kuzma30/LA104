@@ -1,4 +1,4 @@
-// FPGA 2.67 .. 2.70 tester for the DS203: edge counters of CH_A..CH_D and the
+// FPGA 2.67 .. 2.71 tester for the DS203: edge counters of CH_A..CH_D and the
 // quadrature decoders, with the signal of Wave Out.
 //
 // Pages (Left / Right):
@@ -55,7 +55,7 @@ namespace
   {
     const char* names[] = {"Tests", "Edges", "Quad"};
     LCD::Bar(0, 0, LCD::Width, 16, clrTitle);
-    int x = 4 + LCD::Print(4, 1, clrText, clrTitle, "FPGA 2.67-2.70 test");   // Print returns the width
+    int x = 4 + LCD::Print(4, 1, clrText, clrTitle, "FPGA 2.67-2.71 test");   // Print returns the width
     x += 16;
     for (int i = 0; i < (int)EPage::Total; i++)
     {
@@ -178,7 +178,7 @@ namespace
   {
     uint16_t status = Fpga::Status();
     int ver = status >> 6;
-    Check(ver >= 267 && ver <= 270, "version %d (status %04x)", ver, status);
+    Check(ver >= 267 && ver <= 271, "version %d (status %04x)", ver, status);
     uint16_t id1 = Fpga::Read(0x18), id2 = Fpga::Read(0x19), id3 = Fpga::Read(0x1A);
     uint16_t id4 = ver >= 268 ? Fpga::Read(0x1B) : 0xC0D8;
     uint16_t id5 = ver >= 269 ? Fpga::Read(0x1C) : 0xC0DA;   // 2.69: windows between two Z
@@ -507,6 +507,9 @@ namespace
       Fpga::SetParam(0x01, level);
       Fpga::SetParam(0x00, mode);
     }
+    // 2.71: the ADC at 36 MS/s, means between (cleared by the trigger mode)
+    if ((Fpga::Status() >> 6) >= 271)
+      Fpga::SetParam(0x1A, fs > 40000000 ? 3 : 2);
     ADC::Restart(0);
     // 4096 samples three times, at least 50 ms
     uint32_t timeout = 50 + (uint32_t)(3ULL * 4096 * 1000 / fs);
@@ -543,6 +546,26 @@ namespace
       }
     }
     return n > 0 ? (last - first + n / 2) / n : 0;
+  }
+
+  // needles: one or two samples away from both neighbours in the same
+  // direction by more than a quarter of the swing (a level lasts 100 samples)
+  int TrigNeedles(int lo, int hi)
+  {
+    int band = (hi - lo) / 4, n = 0;
+    for (int i = StaleSamples + 1; i + 2 < (int)COUNT(trigBuf); i++)
+      for (int w = 1; w <= 2; w++)
+      {
+        int a = trigBuf[i - 1], b = trigBuf[i + w], x = trigBuf[i], y = trigBuf[i + w - 1];
+        if ((x > a + band && y > a + band && x > b + band && y > b + band) ||
+            (x < a - band && y < a - band && x < b - band && y < b - band))
+        {
+          n++;
+          i += w;
+          break;
+        }
+      }
+    return n;
   }
 
   // the crossing of the level nearest to sample 150 (the trigger point)
@@ -630,6 +653,15 @@ namespace
           strcat(bad, " ");
           strcat(bad, c.name);
         }
+      }
+      if (rate.fs == 72000000 && TrigAcquire(ch, 0x20, level, 0, rate.fs))
+      {
+        // the ADC beyond its 40 MS/s (before 2.71) gives needles
+        int needles = TrigNeedles(lo, hi);
+        if ((Fpga::Status() >> 6) >= 271)
+          Check(needles == 0, "72M: %d wrong samples", needles);
+        else
+          Result(0, "info 72M: %d wrong samples", needles);
       }
       Wave::Low();
       if (ok == (int)COUNT(trigCases))
