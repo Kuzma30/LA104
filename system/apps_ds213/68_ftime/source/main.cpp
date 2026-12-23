@@ -19,6 +19,7 @@
 #include "hw.h"
 #include "../../67_freq/source/fra.h"
 #include "../../common/adchalf.h"
+#include "../../common/noflicker.h"
 
 using namespace BIOS;
 
@@ -174,33 +175,7 @@ namespace
     return p;
   }
 
-  void Bar(int x1, int y1, int x2, int y2, uint16_t c)
-  {
-    if (x1 < 0) x1 = 0;
-    if (x2 > W) x2 = W;
-    if (y1 < 0) y1 = 0;
-    if (y2 > H) y2 = H;
-    if (x2 > x1 && y2 > y1)
-      LCD::Bar(x1, y1, x2, y2, c);
-  }
-
-  int Text(int x, int y, uint16_t c, const char* s) { return LCD::Print(x, y, c, RGBTRANS, s); }
-
-  void Line(int x0, int y0, int x1, int y1, uint16_t c)
-  {
-    int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
-    int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-    for (int n = 0; n < 2000; n++)
-    {
-      if (x0 >= PlotX && x0 < PlotX + PlotW && y0 >= PlotY && y0 < PlotY + PlotH)
-        LCD::PutPixel(x0, y0, c);
-      if (x0 == x1 && y0 == y1) break;
-      int e2 = 2 * err;
-      if (e2 >= dy) { err += dy; x0 += sx; }
-      if (e2 <= dx) { err += dx; y0 += sy; }
-    }
-  }
+  typedef NoFlicker::Row Row;           // a line of texts, drawn without clearing it before
 
   // ------------------------------------------------------------ points
   float SampleTime(int rate) { return Fra::RateDiv[rate] / 72e6f; }
@@ -355,45 +330,49 @@ namespace
     return PlotX + (int)((t - gViewT0) / ViewLen() * (PlotW - 1) + 0.5f);
   }
 
+  // the plot and the zoom bar above it, built column by column in RAM (the
+  // curve: one bit per pixel) and written once: no flicker
+  const int GraphY = TitleH, GraphH = InfoY - GraphY;
+  typedef NoFlicker::TColumn<GraphH> TColumn;
+  NoFlicker::TBitmap<PlotW, PlotH> gBmp;
+
   // the zoom bar: the whole axis, the recorded part, the view (the frame) and
   // the cursor
-  void DrawZoomBar()
+  struct TZoomBar
   {
-    Bar(0, TitleH, W, PlotY - 2, clrBack);
-    int x0 = PlotX, w = PlotW;
-    float len = AxisLen();
-    Bar(x0, ZoomY, x0 + w, ZoomY + ZoomH, RGB565(303040));
-    if (gCount)
+    int xe, v0, v1, xc;                 // columns: the end of the record, the view, the cursor
+    void Init()
     {
-      float tEnd = nMode == ModeLog ? gCount * LogStepT() : len;
-      int xe = x0 + (int)(tEnd / len * w + 0.5f);
-      Bar(x0, ZoomY + 1, xe, ZoomY + ZoomH - 1, RGB565(707020));
-    }
-    int v0 = x0 + (int)(gViewT0 / len * w), v1 = x0 + (int)((gViewT0 + ViewLen()) / len * w + 0.5f);
-    if (v1 <= v0) v1 = v0 + 1;
-    Bar(v0, ZoomY - 1, v1, ZoomY, clrText);
-    Bar(v0, ZoomY + ZoomH, v1, ZoomY + ZoomH + 1, clrText);
-    Bar(v0, ZoomY - 1, v0 + 1, ZoomY + ZoomH + 1, clrText);
-    Bar(v1 - 1, ZoomY - 1, v1, ZoomY + ZoomH + 1, clrText);
-    int c = CursorIndex();
-    if (c >= 0)
-    {
-      int xc = x0 + (int)(TimeOf(c) / len * w);
-      Bar(xc, ZoomY - 1, xc + 1, ZoomY + ZoomH + 1, clrCur);
-    }
-    // the zoom
-    if (bFit && !nZoom) Text(4, ZoomY - 5, clrDim, "fit");
-    if (nZoom)
-    {
+      const int w = PlotW;
+      float len = AxisLen();
+      xe = gCount ? (int)((nMode == ModeLog ? gCount * LogStepT() : len) / len * w + 0.5f) : 0;
+      v0 = (int)(gViewT0 / len * w); v1 = (int)((gViewT0 + ViewLen()) / len * w + 0.5f);
+      if (v1 <= v0) v1 = v0 + 1;
+      int c = CursorIndex();
+      xc = c >= 0 ? (int)(TimeOf(c) / len * w) : -1;
+      // the zoom
       char s[8] = "x";
-      PutU(s + 1, 1u << nZoom);
-      Text(4, ZoomY - 5, clrDim, s);
+      if (nZoom) PutU(s + 1, 1u << nZoom);
+      if (nZoom || bFit) NoFlicker::Label(4, GraphY, clrDim, clrBack, nZoom ? s : "fit");
     }
-  }
+    void Draw(TColumn& col, int x)
+    {
+      const int yB = ZoomY + ZoomH;
+      col.Set(ZoomY, yB, RGB565(303040));
+      if (x < xe) col.Set(ZoomY + 1, yB - 1, RGB565(707020));
+      if (x >= v0 && x < v1)
+      {
+        col.Set(ZoomY - 1, ZoomY, clrText);
+        col.Set(yB, yB + 1, clrText);
+      }
+      if (x == v0 || x == v1 - 1) col.Set(ZoomY - 1, yB + 1, clrText);
+      if (x == xc) col.Set(ZoomY - 1, yB + 1, clrCur);
+    }
+  };
 
   void DrawTitle()
   {
-    Bar(0, 0, W, TitleH, clrBar);
+    Row r(0, TitleH, clrBar);
     char s[60], *p = s;
     strcpy(p, "Freq vs time  "); p += strlen(p);
     strcpy(p, nMode == ModeLog ? "Log" : "Capture"); p += strlen(p);
@@ -406,16 +385,15 @@ namespace
       strcpy(p, "/div"); p += 4;
       if (nVdiv < 0) { strcpy(p, " auto"); p += 5; }
     }
-    Text(4, 0, clrText, s);
+    r.Text(4, clrText, s);
     const char* st = bRun ? "RUN" : "STOP";
-    int w = strlen(st) * 8;
-    Bar(W - w - 8, 1, W - 2, TitleH - 1, bRun ? clrOk : clrWarn);
-    Text(W - w - 5, 0, clrBack, st);
+    r.Box(W - strlen(st) * 8 - 5, 3, clrBack, bRun ? clrOk : clrWarn, st);
+    r.End();
   }
 
-  void DrawGrid()
+  // the labels of the axes
+  void LabelGrid()
   {
-    Bar(0, PlotY - 2, W, InfoY, clrBack);
     // the frequency: 8 divisions, the labels with the digits the step needs
     float top = gBottom + 8 * gDiv;
     // the labels: one prefix for all, the decimals that show the step, the
@@ -432,8 +410,6 @@ namespace
     for (int d = 0; d <= 8; d++)
     {
       int y = PlotY + d * (PlotH - 1) / 8;
-      for (int x = PlotX; x < PlotX + PlotW; x += 3)
-        LCD::PutPixel(x, y, clrGrid);
       if (gCount && (d % 2 == 0))
       {
         char s[24];
@@ -441,7 +417,8 @@ namespace
         char* q = s;
         if (base != 0 && v > 0) *q++ = '+';
         Label(q, v, e, dec);
-        Text(PlotX - 1 - strlen(s) * 8, y - 7, clrCurve, s);
+        // the first one beside the plot, not beside the zoom bar
+        NoFlicker::Label(PlotX - 1 - strlen(s) * 8, d ? y - 7 : y, clrCurve, clrBack, s);
       }
     }
     if (base != 0)
@@ -449,30 +426,26 @@ namespace
       char s[32];
       strcpy(s, "Hz +");
       PutSI(s + 4, base, "", 9);
-      Text(PlotX + 3, PlotY + 1, clrDim, s);
+      NoFlicker::Label(PlotX + 3, PlotY + 1, clrDim, clrBack, s);
     } else
-    Text(PlotX + 3, PlotY + 1, clrDim, "Hz");
+      NoFlicker::Label(PlotX + 3, PlotY + 1, clrDim, clrBack, "Hz");
     // the time: 10 divisions, labels at 0, 5, 10
     float t0 = gViewT0, t1 = gViewT0 + ViewLen();
-    for (int d = 0; d <= 10; d++)
+    for (int d = 0; d <= 10; d += 5)
     {
       int x = PlotX + d * (PlotW - 1) / 10;
-      for (int y = PlotY; y < PlotY + PlotH; y += 3)
-        LCD::PutPixel(x, y, clrGrid);
-      if (d % 5 == 0)
-      {
-        char s[16];
-        PutTime(s, t0 + (t1 - t0) * d / 10);
-        int w = strlen(s) * 8;
-        int tx = d == 0 ? x : d == 10 ? x - w + 1 : x - w / 2;
-        Text(tx, PlotY + PlotH - 1, clrDim, s);
-      }
+      char s[16];
+      PutTime(s, t0 + (t1 - t0) * d / 10);
+      int w = strlen(s) * 8;
+      NoFlicker::Label(d == 0 ? x : d == 10 ? x - w + 1 : x - w / 2, PlotY + PlotH - 1, clrDim, clrBack, s);
     }
   }
 
-  void DrawCurve()
+  void CurveBits()
   {
-    int px = -1, py = 0;
+    gBmp.Clear();
+    bool any = false;
+    int px = 0, py = 0;
     int i0, i1;
     VisibleRange(i0, i1);
     int nDots = (i1 - i0) * 3 <= PlotW;   // few points: marks
@@ -482,32 +455,54 @@ namespace
       // frequency (a missed step, no signal there)
       float v = Val(i);
       if (v <= 0) continue;
-      int x = XOf(TimeOf(i)), y = YOf(v);
-      if (px >= 0)
-        Line(px, py, x, y, clrCurve);
-      else
-        Line(x, y, x, y, clrCurve);
-      if (nDots && y >= PlotY && y < PlotY + PlotH && x >= PlotX && x < PlotX + PlotW)
-        Bar(x - 1, y - 1, x + 2, y + 2, clrCurve);
+      int x = XOf(TimeOf(i)) - PlotX, y = YOf(v) - PlotY;
+      if (!any) { px = x; py = y; any = true; }
+      gBmp.Line(px, py, x, y);
+      if (nDots && y >= 0 && y < PlotH && x >= 0 && x < PlotW)
+        gBmp.Dot(x, y);
       px = x; py = y;
     }
-    int c = CursorIndex();
-    if (c >= 0)
+  }
+
+  void DrawGraph()
+  {
+    NoFlicker::Begin();
+    LabelGrid();
+    TZoomBar bar;
+    bar.Init();
+    CurveBits();
+    int c = CursorIndex(), xCur = c >= 0 ? XOf(TimeOf(c)) - PlotX : -1;
+    TColumn col;
+    col.y0 = GraphY; col.h = GraphH;
+    for (int sx = 0, d = 0; sx < W; sx++)
     {
-      int x = XOf(TimeOf(c));
-      for (int y = PlotY; y < PlotY + PlotH; y += 3)
-        if (x >= PlotX && x < PlotX + PlotW)
-          LCD::PutPixel(x, y, clrCur);
+      int x = sx - PlotX;
+      col.Begin(sx, clrBack);
+      if (x >= 0 && x < PlotW)
+      {
+        bar.Draw(col, x);
+        if (x % 3 == 0)
+          col.Set(PlotY, PlotY + PlotH, clrGrid, (PlotH - 1) / 8);
+        if (x == d * (PlotW - 1) / 10)
+        {
+          col.Set(PlotY, PlotY + PlotH, clrGrid, 3);
+          d++;
+        }
+        gBmp.Draw(x, col, PlotY, clrCurve);
+        if (x == xCur) col.Set(PlotY, PlotY + PlotH, clrCur, 3);
+      }
+      col.End();
     }
   }
 
   void DrawInfo()
   {
-    Bar(0, InfoY, W, InfoY + 14, clrBar);
+    Row r(InfoY, 14, clrBar);
     int c = CursorIndex();
     if (c < 0)
     {
-      Text(4, InfoY - 1, clrDim, nMode == ModeLog ? "F1: start the log" : "F1: run, F3: one capture");
+      r.Text(4, clrDim, nMode == ModeLog ? "F1: start the log" : "F1: run, F3: one capture");
+      r.End();
       return;
     }
     // the cursor (while it follows the last point of a log: the value
@@ -535,7 +530,8 @@ namespace
       strcpy(q, "  avg "); q += 6; q = PutSI(q, (float)(sum / n), "", 7);
       strcpy(q, " pp "); q += 4; q = PutSI(q, mx - mn, "", 3);
     }
-    Text(4, InfoY - 1, bRun && nMode == ModeLog && nCursor < 0 ? clrCurve : clrText, s);
+    r.Text(4, bRun && nMode == ModeLog && nCursor < 0 ? clrCurve : clrText, s);
+    r.End();
   }
 
   void ItemText(int it, char* s)
@@ -575,28 +571,27 @@ namespace
 
   void DrawMenu()
   {
-    Bar(0, MenuY, W, H, clrBack);
-    int x = 3, y = MenuY;
-    for (int it = 0; it < Items; it++)
+    for (int row = 0, it = 0; row < 2; row++)
     {
-      if (it == FirstRow2) { x = 3; y = MenuY + 15; }
-      char s[24];
-      ItemText(it, s);
-      int w = strlen(s) * 8;
-      bool sel = it == nItem;
-      bool off = ((it == ItCouple || it == ItVdiv) && Digital()) || (it == ItSpan && nMode == ModeLog) ||
-                 (it == ItMove && !nZoom) || (it == ItMeth && nMode != ModeLog);
-      if (sel) Bar(x - 2, y + 1, x + w + 2, y + 14, clrSel);
-      Text(x, y, sel ? clrText : off ? RGB565(505050) : clrDim, s);
-      x += w + 6;
-    }
-    // the keys, or a status
-    int w = strlen(status) * 8;
-    if (w) Text(W - w - 2, MenuY + 15, statusClr, status);
-    else
-    {
-      const char* k = nMode == ModeLog ? "F1 run F3 clear F4 CSV" : "F1 run F3 single F4 CSV";
-      Text(W - strlen(k) * 8 - 2, MenuY + 15, clrDim, k);
+      Row r(MenuY + row * 15, row ? H - MenuY - 15 : 15, clrBack);
+      int x = 3;
+      for (; it < (row ? (int)Items : (int)FirstRow2); it++)
+      {
+        char s[24];
+        ItemText(it, s);
+        bool off = ((it == ItCouple || it == ItVdiv) && Digital()) || (it == ItSpan && nMode == ModeLog) ||
+                   (it == ItMove && !nZoom) || (it == ItMeth && nMode != ModeLog);
+        if (it == nItem) r.Box(x, 2, clrText, clrSel, s);
+        else r.Text(x, off ? RGB565(505050) : clrDim, s);
+        x += strlen(s) * 8 + 6;
+      }
+      if (row)
+      {
+        // the keys, or a status
+        const char* k = status[0] ? status : nMode == ModeLog ? "F1 run F3 clear F4 CSV" : "F1 run F3 single F4 CSV";
+        r.Text(W - strlen(k) * 8 - 2, status[0] ? statusClr : clrDim, k);
+      }
+      r.End();
     }
   }
 
@@ -612,17 +607,14 @@ namespace
   {
     DrawTitle();                  // the V/div may have changed
     FollowCursor();
-    DrawZoomBar();
     UpdateScale();
-    DrawGrid();
-    DrawCurve();
+    DrawGraph();
     DrawInfo();
   }
 
   void DrawAll()
   {
-    DrawTitle();
-    DrawPlot();
+    DrawPlot();                   // with the title
     DrawMenu();
   }
 

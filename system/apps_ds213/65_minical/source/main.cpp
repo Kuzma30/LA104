@@ -29,6 +29,7 @@
 
 #include <library.h>
 #include "calib.h"
+#include "../../common/noflicker.h"
 
 using namespace BIOS;
 
@@ -140,11 +141,6 @@ namespace
     return p + strlen(p);
   }
 
-  void Text(int x, int y, uint16_t clr, uint16_t back, const char* str)
-  {
-    LCD::Print(x, y, clr, back, str);
-  }
-
   void ClearTo(int x, int y, int x2)
   {
     if (x < x2)
@@ -187,19 +183,26 @@ namespace
     return f;
   }
 
-  // the number with the selected digit highlighted, returns the width
-  int DrawEdit(int x, int y)
+  // a line of texts, drawn without clearing it before
+  struct Row : NoFlicker::Row
+  {
+    Row(int y, uint16_t bg = clrBack, int x = 0, int right = LCD::Width) : NoFlicker::Row(y, RowH, bg, x, right) {}
+    void Item(int tx, bool sel, uint16_t clr, const char* s) { if (sel) Box(tx, 2, clr, clrSel, s); else Text(tx, clr, s); }
+  };
+
+  // the number with the selected digit highlighted; the row goes on after it
+  void DrawEdit(Row& row, int x, int y)
   {
     bool sign = ed.vmin < 0;
     int chars = ed.digits + (sign ? 1 : 0) + (ed.dec ? 1 : 0) + (int)strlen(ed.unit);
-    LCD::Bar(x - 2, y, x + chars * 8 + 2, y + RowH, clrSel);
-    int x0 = x;
+    row.To(x - 2);
+    Row r(y, clrSel, x - 2, x + chars * 8 + 2);
     char c[2] = {0, 0};
     if (sign)
     {
       bool sel = ed.pos == ed.digits;
       c[0] = ed.neg ? '-' : '+';
-      Text(x, y, sel ? clrBack : clrText, sel ? clrText : clrSel, c);
+      r.Box(x, 0, sel ? clrBack : clrText, sel ? clrText : clrSel, c);
       x += 8;
     }
     bool leading = true;
@@ -210,44 +213,46 @@ namespace
         leading = false;
       bool sel = ed.pos == p;
       c[0] = '0' + digit;
-      Text(x, y, sel ? clrBack : leading ? clrDim : clrText, sel ? clrText : clrSel, c);
+      r.Box(x, 0, sel ? clrBack : leading ? clrDim : clrText, sel ? clrText : clrSel, c);
       x += 8;
       if (p == ed.dec && ed.dec)
       {
-        c[0] = '.';
-        Text(x, y, clrText, clrSel, c);
+        r.Text(x, clrText, ".");
         x += 8;
       }
     }
-    Text(x, y, clrText, clrSel, ed.unit);
-    return chars * 8;
+    r.Text(x, clrText, ed.unit);
+    r.End();
+    row = Row(y, clrBack, r.X());
   }
 
   // ------------------------------------------------------------ drawing
   void DrawTitle()
   {
-    LCD::Bar(0, 0, LCD::Width, 16, clrTitle);
-    int x = 4 + LCD::Print(4, 1, clrText, clrTitle, page ? "MiniCal - DAC (Wave Out)" : "MiniCal - CH1/CH2 calibration");
+    LCD::Bar(0, 0, LCD::Width, 1, clrTitle);
+    LCD::Bar(0, 15, LCD::Width, 16, clrTitle);
+    Row r(1, clrTitle);
+    r.Text(4, clrText, page ? "MiniCal - DAC (Wave Out)" : "MiniCal - CH1/CH2 calibration");
     if (modified)
-      LCD::Print(x + 16, 1, RGB565(ffc040), clrTitle, "not saved");
+      r.Text(r.X() + 20, RGB565(ffc040), "not saved");
+    r.End();
   }
 
   void DrawHeader()
   {
-    int y = Top;
-    LCD::Bar(0, y, LCD::Width, y + RowH, clrBack);
-    Text(4, y, clrDim, clrBack, "Range");
-    Text(colX[0], y, clrCh1, clrBack, "CH1 zero");
-    Text(colX[1], y, clrCh1, clrBack, "gain");
-    Text(colX[2], y, clrCh2, clrBack, "CH2 zero");
-    Text(colX[3], y, clrCh2, clrBack, "gain");
+    Row r(Top);
+    r.Text(4, clrDim, "Range");
+    r.Text(colX[0], clrCh1, "CH1 zero");
+    r.Text(colX[1], clrCh1, "gain");
+    r.Text(colX[2], clrCh2, "CH2 zero");
+    r.Text(colX[3], clrCh2, "gain");
+    r.End();
   }
 
   void DrawRange(int r)
   {
-    int y = RowY(RowRange0 + r);
-    LCD::Bar(0, y, LCD::Width, y + RowH, clrBack);
-    Text(4, y, r == range ? clrText : clrDim, clrBack, Cal::RangeName[r]);
+    Row line(RowY(RowRange0 + r));
+    line.Text(4, r == range ? clrText : clrDim, Cal::RangeName[r]);
     for (int c = 0; c < 4; c++)
     {
       const Cal::TCurve& cv = Curve(c / 2, r);
@@ -259,24 +264,15 @@ namespace
         strcpy(p, "%");
       } else
         PutFix(str, Round(Cal::Zero(cv, position) * 100.0f), 2);
-      bool sel = row == RowRange0 + r && col == c;
-      uint16_t back = sel ? clrSel : clrBack;
-      if (sel)
-        LCD::Bar(colX[c] - 2, y, colX[c] + 8 * 8, y + RowH, back);
-      Text(colX[c], y, clrText, back, str);
+      line.Item(colX[c], row == RowRange0 + r && col == c, clrText, str);
     }
-  }
-
-  void DrawRefSource(int y)
-  {
-    LCD::Bar(colX[2], y, LCD::Width, y + RowH, clrBack);
-    Text(colX[2], y, refFromDac ? clrOk : clrDim, clrBack, refFromDac ? "DAC (F3:ext)" : "ext (F3:DAC)");
+    line.End();
   }
 
   void DrawSetting(int r)
   {
     int y = RowY(r);
-    LCD::Bar(0, y, LCD::Width, y + RowH, clrBack);
+    Row line(y);
     char str[24];
     const char* label = "";
     switch (r)
@@ -294,37 +290,25 @@ namespace
         str[0] = 0;
         break;
     }
-    Text(4, y, clrDim, clrBack, label);
+    line.Text(4, clrDim, label);
     if ((r == RowPos && Editing(EdPos)) || (r == RowRef && Editing(EdRef)))
-    {
-      DrawEdit(colX[0], y);
-      if (r == RowRef)
-        DrawRefSource(y);
-      return;
-    }
-    if (r == RowFile)
+      DrawEdit(line, colX[0], y);
+    else if (r == RowFile)
     {
       int x = colX[0];
       for (int i = 0; i < 4; i++)
       {
         bool sel = row == RowFile && fileAction == i;
         const char* name = i == 2 && armedDefaults ? "sure? F1" : fileActions[i];
-        int w = strlen(name) * 8;
-        uint16_t back = sel ? clrSel : clrBack;
-        if (sel)
-          LCD::Bar(x - 2, y, x + w + 2, y + RowH, back);
-        Text(x, y, sel ? clrText : clrDim, back, name);
-        x += w + 24;
+        line.Item(x, sel, sel ? clrText : clrDim, name);
+        x += strlen(name) * 8 + 24;
       }
-      return;
     }
-    bool sel = row == r;
-    int w = strlen(str) * 8;
-    if (sel)
-      LCD::Bar(colX[0] - 2, y, colX[0] + w + 2, y + RowH, clrSel);
-    Text(colX[0], y, clrText, sel ? clrSel : clrBack, str);
+    else
+      line.Item(colX[0], row == r, clrText, str);
     if (r == RowRef)
-      DrawRefSource(y);
+      line.Text(colX[2], refFromDac ? clrOk : clrDim, refFromDac ? "DAC (F3:ext)" : "ext (F3:DAC)");
+    line.End();
   }
 
   void DrawLive()
@@ -761,7 +745,7 @@ namespace
   void DrawDacRow(int r)
   {
     int y = Top + r * RowH;
-    LCD::Bar(0, y, LCD::Width, y + RowH, clrBack);
+    Row line(y);
     char str[40], hint[40];
     const char* label = "";
     hint[0] = 0;
@@ -796,20 +780,17 @@ namespace
         strcpy(hint, "F1 edit");
         break;
     }
-    Text(4, y, clrDim, clrBack, label);
+    line.Text(4, clrDim, label);
     if ((r == DRowCode && Editing(EdCode)) || (r == DRowMeas && Editing(EdMeas)) ||
       (r == DRowTarget && Editing(EdTarget)))
+      DrawEdit(line, colX[0], y);
+    else
     {
-      DrawEdit(colX[0], y);
-      return;
+      line.Item(colX[0], dacRow == r, clrText, str);
+      if (dacRow == r)
+        line.Text(colX[2] + 16, clrDim, hint);
     }
-    bool sel = dacRow == r;
-    int w = strlen(str) * 8;
-    if (sel)
-      LCD::Bar(colX[0] - 2, y, colX[0] + w + 2, y + RowH, clrSel);
-    Text(colX[0], y, clrText, sel ? clrSel : clrBack, str);
-    if (sel)
-      Text(colX[2] + 16, y, clrDim, clrBack, hint);
+    line.End();
   }
 
   void DrawDacInfo()
@@ -837,8 +818,9 @@ namespace
         strcpy(p, " = ");
         p = PutVolts(p + 3, Cal::DacUv(d, dacCode) / 1000000.0f);
       }
-      LCD::Bar(0, y, LCD::Width, y + RowH, clrBack);
-      Text(4, y, i < 2 ? clrDim : clrOk, clrBack, str);
+      Row line(y);
+      line.Text(4, i < 2 ? clrDim : clrOk, str);
+      line.End();
       y += RowH;
     }
   }
@@ -1294,3 +1276,5 @@ void _HandleAssertion(const char* file, int line, const char* cond)
   BIOS::DBG::Print(" [%d]: %s\n", line, cond);
   while (1);
 }
+
+#include "../../common/smallstr.h"

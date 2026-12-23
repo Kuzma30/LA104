@@ -17,6 +17,7 @@
 #include "fra.h"
 #include "../../65_minical/source/calib.h"
 #include "../../common/adchalf.h"
+#include "../../common/noflicker.h"
 
 using namespace BIOS;
 
@@ -129,34 +130,7 @@ namespace
     return p;
   }
 
-  void Bar(int x1, int y1, int x2, int y2, uint16_t c)
-  {
-    if (x1 < 0) x1 = 0;
-    if (x2 > W) x2 = W;
-    if (y1 < 0) y1 = 0;
-    if (y2 > H) y2 = H;
-    if (x2 > x1 && y2 > y1)
-      LCD::Bar(x1, y1, x2, y2, c);
-  }
-
-  int Text(int x, int y, uint16_t c, const char* s) { return LCD::Print(x, y, c, RGBTRANS, s); }
-
-  // line inside the plot
-  void Line(int x0, int y0, int x1, int y1, uint16_t c)
-  {
-    int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
-    int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy;
-    for (int n = 0; n < 2000; n++)
-    {
-      if (x0 >= PlotX && x0 < PlotX + PlotW && y0 >= PlotY && y0 < PlotY + PlotH)
-        LCD::PutPixel(x0, y0, c);
-      if (x0 == x1 && y0 == y1) break;
-      int e2 = 2 * err;
-      if (e2 >= dy) { err += dy; x0 += sx; }
-      if (e2 <= dx) { err += dx; y0 += sy; }
-    }
-  }
+  typedef NoFlicker::Row Row;           // a line of texts, drawn without clearing it before
 
   // ------------------------------------------------------------ results
   float FreqAt(int i, int n)
@@ -256,44 +230,47 @@ namespace
 
   void DrawTitle()
   {
-    Bar(0, 0, W, TitleH, clrBar);
+    Row r(0, TitleH, clrBar);
     char s[60], *p = s;
     strcpy(p, "Freq response "); p += strlen(p);
     strcpy(p, bModeAB ? "A/B" : "A (dBV)"); p += strlen(p);
-    if (CalValid()) { strcpy(p, " cal"); p += 4; }
-    Text(4, 0, clrText, s);
+    if (CalValid()) strcpy(p, " cal");
+    r.Text(4, clrText, s);
     const char* st = eRun == Sweep ? "SWEEP" : eRun == CalSweep ? "CAL" : "";
     if (st[0])
-    {
-      int w = strlen(st) * 8;
-      Bar(W - w - 8, 1, W - 2, TitleH - 1, eRun == CalSweep ? clrWarn : clrOk);
-      Text(W - w - 5, 0, clrBack, st);
-    }
+      r.Box(W - strlen(st) * 8 - 5, 3, clrBack, eRun == CalSweep ? clrWarn : clrOk, st);
+    r.End();
   }
 
-  void DrawGrid()
+  // the curves, one bit per pixel of the plot (the plot is written column by
+  // column, nothing is cleared before: no flicker)
+  typedef NoFlicker::TBitmap<PlotW, PlotH> TBitmap;
+  __attribute__((section(".bss_hi"))) TBitmap gBmpGain;
+  TBitmap gBmpPhase;
+
+  void AxisLabel(int x, int y, uint16_t c, int v)
   {
-    Bar(0, TitleH, W, InfoY, clrBack);
+    char s[12], *p = s;
+    if (v < 0) { *p++ = '-'; v = -v; }
+    PutU(p, v);
+    y -= 7;
+    NoFlicker::Label(x < PlotX ? x - (int)strlen(s) * 8 : x, y < TitleH ? TitleH : y, c, clrBack, s);
+  }
+
+  void DrawGraph()
+  {
+    NoFlicker::Begin();
     // horizontal: 8 divisions; left gain, right phase
     for (int d = 0; d <= 8; d++)
     {
       int y = PlotY + d * PlotH / 8;
-      for (int x = PlotX; x < PlotX + PlotW; x += 3)
-        LCD::PutPixel(x, y, clrGrid);
-      char s[12];
-      int db = gTopDb - d * gStepDb;
-      char* p = s;
-      if (db < 0) { *p++ = '-'; PutU(p, -db); } else PutU(p, db);
-      Text(PlotX - 4 - strlen(s) * 8, y - 7, clrGain, s);
+      AxisLabel(PlotX - 4, y, clrGain, gTopDb - d * gStepDb);
       if (HasPhase() && (d % 2 == 0))
-      {
-        int deg = 180 - d * 45;
-        p = s;
-        if (deg < 0) { *p++ = '-'; PutU(p, -deg); } else PutU(p, deg);
-        Text(PlotX + PlotW + 3, y - 7, clrPhase, s);
-      }
+        AxisLabel(PlotX + PlotW + 3, y, clrPhase, 180 - d * 45);
     }
     // vertical: 1, 2, 5 of every decade
+    struct { int16_t x, step; } line[20];
+    int lines = 0, lastEnd = 0;
     float f0 = arrFreq[nStart], f1 = arrFreq[nStop];
     for (float dec = 1; dec <= 1e6f; dec *= 10)
     {
@@ -301,59 +278,76 @@ namespace
       for (int m = 0; m < 3; m++)
       {
         float f = dec * mult[m];
-        if (f < f0 * 0.999f || f > f1 * 1.001f) continue;
+        if (f < f0 * 0.999f || f > f1 * 1.001f || lines >= 20) continue;
         int x = XFreq(f);
-        for (int y = PlotY; y < PlotY + PlotH; y += (m == 0 ? 2 : 4))
-          LCD::PutPixel(x, y, m == 0 ? RGB565(505050) : clrGrid);
+        line[lines].x = x; line[lines++].step = m == 0 ? 2 : 4;
         if (m == 0 || (f1 / f0 <= 1000))
         {
           char s[12];
           PutSI(s, f, "");
           int w = strlen(s) * 8;
           int tx = x - w / 2;
-          if (tx + w > W) tx = W - w;
-          Text(tx, PlotY + PlotH - 1, clrDim, s);
+          // beside the labels of the axes, not over the last one
+          if (tx < PlotX - 3) tx = PlotX - 3;
+          int right = HasPhase() ? PlotX + PlotW + 2 : W;
+          if (tx + w > right) tx = right - w;
+          if (tx < lastEnd + 2) continue;
+          NoFlicker::Label(tx, PlotY + PlotH - 1, clrDim, clrBack, s);
+          lastEnd = tx + w;
         }
       }
     }
-  }
-
-  void DrawCurves()
-  {
+    // the curves
+    gBmpGain.Clear();
+    gBmpPhase.Clear();
     int px = -1, pyG = 0, pyP = 0;
     for (int i = 0; i < gCount; i++)
     {
       if (!gPt[i].ok) { px = -1; continue; }
-      int x = XFreq(gPt[i].f);
-      int yG = YGain(GainDb(i));
-      int yP = HasPhase() ? YPhase(Fra::PhaseDeg(Response(i))) : 0;
+      int x = XFreq(gPt[i].f) - PlotX;
+      int yG = YGain(GainDb(i)) - PlotY;
+      int yP = HasPhase() ? YPhase(Fra::PhaseDeg(Response(i))) - PlotY : 0;
       if (px >= 0)
       {
-        Line(px, pyG, x, yG, clrGain);
+        gBmpGain.Line(px, pyG, x, yG);
         // no line over the +-180 wrap
         if (HasPhase() && (pyP - yP < PlotH / 2 && yP - pyP < PlotH / 2))
-          Line(px, pyP, x, yP, clrPhase);
+          gBmpPhase.Line(px, pyP, x, yP);
       }
-      Bar(x - 1, yG - 1, x + 2, yG + 2, clrGain);
-      if (HasPhase()) Bar(x - 1, yP - 1, x + 2, yP + 2, clrPhase);
+      gBmpGain.Dot(x, yG);
+      if (HasPhase()) gBmpPhase.Dot(x, yP);
       px = x; pyG = yG; pyP = yP;
     }
-    // cursor
-    if (nCursor < gCount && gPt[nCursor].ok)
+    int xCur = nCursor < gCount && gPt[nCursor].ok ? XFreq(gPt[nCursor].f) : -1;
+
+    NoFlicker::TColumn<InfoY - TitleH> col;
+    col.y0 = TitleH; col.h = InfoY - TitleH;
+    for (int x = 0; x < W; x++)
     {
-      int x = XFreq(gPt[nCursor].f);
-      for (int y = PlotY; y < PlotY + PlotH; y += 3)
-        LCD::PutPixel(x, y, clrCur);
+      col.Begin(x, clrBack);
+      if (x >= PlotX && x < PlotX + PlotW)
+      {
+        if ((x - PlotX) % 3 == 0)
+          col.Set(PlotY, PlotY + PlotH + 1, clrGrid, PlotH / 8);
+        for (int i = 0; i < lines; i++)
+          if (line[i].x == x)
+            col.Set(PlotY, PlotY + PlotH, line[i].step == 2 ? RGB565(505050) : clrGrid, line[i].step);
+        gBmpGain.Draw(x - PlotX, col, PlotY, clrGain);
+        gBmpPhase.Draw(x - PlotX, col, PlotY, clrPhase);
+        if (x == xCur) col.Set(PlotY, PlotY + PlotH, clrCur, 3);
+      }
+      col.End();
     }
   }
 
   void DrawInfo()
   {
-    Bar(0, InfoY, W, InfoY + 14, clrBar);
+    Row r(InfoY, 14, clrBar);
     if (nCursor >= gCount || !gPt[nCursor].ok)
     {
-      Text(4, InfoY - 1, clrDim, bModeAB ? "B: Wave Out / circuit input, A: output" :
+      r.Text(4, clrDim, bModeAB ? "B: Wave Out / circuit input, A: output" :
                                             "A: circuit output (Wave Out on its input)");
+      r.End();
       return;
     }
     const TPoint& p = gPt[nCursor];
@@ -364,7 +358,8 @@ namespace
     if (HasPhase()) { q = PutFix(q, Fra::PhaseDeg(Response(nCursor)), 1); strcpy(q, "deg "); q += 4; }
     strcpy(q, "A "); q = PutSI(q + 2, Fra::Mag(p.a), "V");
     if (bModeAB) { strcpy(q, " B "); q = PutSI(q + 3, Fra::Mag(p.b), "V"); }
-    Text(4, InfoY - 1, clrText, s);
+    r.Text(4, clrText, s);
+    r.End();
   }
 
   void ItemText(int it, char* s)
@@ -383,21 +378,20 @@ namespace
 
   void DrawMenu()
   {
-    Bar(0, MenuY, W, H, clrBack);
-    int x = 3, y = MenuY;
+    Row r(MenuY, 14, clrBack);
+    int x = 3;
     for (int it = 0; it < Items; it++)
     {
       char s[20];
       ItemText(it, s);
-      int w = strlen(s) * 8;
-      bool sel = it == nItem;
-      if (sel) Bar(x - 2, y + 1, x + w + 2, y + 14, clrSel);
-      Text(x, y, sel ? clrText : clrDim, s);
-      x += w + 8;
+      if (it == nItem) r.Box(x, 2, clrText, clrSel, s); else r.Text(x, clrDim, s);
+      x += strlen(s) * 8 + 8;
     }
-    Text(3, MenuY + 14, clrDim, "F1 sweep  F3 cal  F4 CSV  F2 exit");
-    int w = strlen(status) * 8;
-    if (w) Text(W - w - 2, MenuY + 14, statusClr, status);
+    r.End();
+    Row keys(MenuY + 14, H - MenuY - 14, clrBack);
+    keys.Text(3, clrDim, "F1 sweep  F3 cal  F4 CSV  F2 exit");
+    if (status[0]) keys.Text(W - strlen(status) * 8 - 2, statusClr, status);
+    keys.End();
   }
 
   void Status(uint16_t c, const char* s)
@@ -411,8 +405,7 @@ namespace
   void DrawPlot()
   {
     UpdateScale();
-    DrawGrid();
-    DrawCurves();
+    DrawGraph();
     DrawInfo();
   }
 
@@ -854,3 +847,5 @@ void _HandleAssertion(const char* file, int line, const char* cond)
   BIOS::DBG::Print(" [%d]: %s\n", line, cond);
   while (1);
 }
+
+#include "../../common/smallstr.h"
