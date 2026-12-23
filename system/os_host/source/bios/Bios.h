@@ -215,7 +215,7 @@ namespace BIOS
   {
     struct TProc { const char* name; uintptr_t proc; };
     // app: 1 oscilloscope, 2 logic analyzer, 3 frequency response, 4 f(t),
-    // 5 multimeter
+    // 5 multimeter, 6 FPGA tester
     bool Start(int app, const TProc* procs, int count);
     bool Poll();
     bool Active();

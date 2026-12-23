@@ -1,4 +1,4 @@
-// node test/test_pages.js: the data of the pages fra, ftime, dmm (decoding
+// node test/test_pages.js: the data of the pages fra, ftime, dmm, fpgatest (decoding
 // of the bulk answers, measurements, time axis, CSV), the routing table and
 // the link (common/link.js) against a simulated device with the commands of
 // the programs (FRA::Read, FT::Read, SYS::App). The page osc/ has its own
@@ -9,16 +9,17 @@ global.Route = require('../common/route.js');
 const { Ui } = require('../common/ui.js');
 global.Ui = Ui;
 const Fra = require('../fra/fra.js'), Ft = require('../ftime/ftime.js'), Dmm = require('../dmm/dmm.js');
+const { Fpt, FptSeries } = require('../fpgatest/fpgatest.js');
 let fails = 0, checks = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log('FAIL', m); } };
 const near = (a, b, e, m) => ok(Math.abs(a - b) <= e, m + ': ' + a + ' vs ' + b);
 
 // versions in step (the pages refuse old files of the cache)
-for (const o of [Fra, Ft, Dmm, Route]) ok(o.ver === Ui.ver, 'version ' + o.ver);
+for (const o of [Fra, Ft, Dmm, Fpt, Route]) ok(o.ver === Ui.ver, 'version ' + o.ver);
 
 // ------------------------------------------------------------ routing
 ok(Route.url(1, false) === '../osc/' && Route.url(2, true) === 'la/' && Route.url(0, false) === '../index.html', 'urls');
-ok(Object.keys(Route.pages).length === 5 && Route.url(5, true) === 'dmm/' && Route.elf[5] === 'dmm.elf', 'five programs');
+ok(Object.keys(Route.pages).length === 6 && Route.url(5, true) === 'dmm/' && Route.elf[5] === 'dmm.elf' && Route.url(6, false) === '../fpgatest/', 'six programs');
 
 // ------------------------------------------------------------ fra
 {
@@ -68,6 +69,24 @@ ok(Object.keys(Route.pages).length === 5 && Route.url(5, true) === 'dmm/' && Rou
   ok(Dmm.logStep.length === 7 && Dmm.funcs.length === 7 && Dmm.Fields === 15, 'dmm tables as dmm.elf');
 }
 
+// ------------------------------------------------------------ fpgatest
+{
+  const names = (m, rc) => Fpt.fitting(m, rc).map(i => Fpt.groups[i].name).join();
+  ok(names(1) === 'A-A,T-A,P-A' && names(2) === 'A-B,T-B' && names(4) === 'A-C' && names(8) === 'A-D' && names(0) === '', 'fpt one probe');
+  ok(names(7) === 'A-C,A-A,A-B,T-A,T-B,P-A' && names(15) === 'A-C,A-D,A-A,A-B,T-A,T-B,P-A', 'fpt several probes ' + names(7));
+  ok(names(15, true) === 'A-C,A-A,B,T-A,P-A', 'fpt group B wiring ' + names(15, true));
+  ok(Fpt.wiring(31).rc && Fpt.wiring(31).mask === 15 && !Fpt.wiring(15).rc && !Fpt.wiring(19).rc && Fpt.wiring(19).mask === 3, 'fpt detect');
+  // the lines of one measurement have one key whatever they say
+  const same = [['OK   72M: 12/12, fs 72.0M, at 150, wrong 0', 'FAIL 72M: 11/12 0>1.5', 'FAIL 72M: no square, half 3'],
+    ['OK   A 12..200, level 106, quiet: no trig', 'FAIL A 13..201, level 107, quiet: fired'],
+    ['OK   C 100k: 49950/49950 (50000)', 'FAIL C 100k: 49950/49951 (50000)'], ['OK   version 271 (status 43c0)', 'FAIL version 266 (status 4280)'],
+    ['OK   A clear 0, 100000 pulses: 100000/100000', 'FAIL A clear 3, 100000 pulses: 99999/100000'],
+    ['OK   levels A 12..200, thr 106/23', 'FAIL levels A 0..3, trigger level 1'], ['info C 12M: 0/0 (6000000)', 'info C 12M: 5/4 (6000000)']];
+  const keys = same.map(l => { const k = new Set(l.map(t => Fpt.key(t))); ok(k.size === 1, 'fpt key ' + [...k].join(' | ')); return [...k][0]; });
+  ok(new Set(keys).size === same.length, 'fpt keys differ ' + keys.join(' | '));
+  ok(Fpt.duration(65000) === '1:05' && Fpt.duration(3725000) === '1:02:05', 'fpt duration');
+}
+
 // ------------------------------------------------------------ the link with a simulated program
 class FakeDev {
   constructor(app) { this.app = app; this.inq = []; this.wait = null; this.log = []; }
@@ -92,6 +111,7 @@ class FakeDev {
       else if ((m = /FT::Read\((\d+),(\d+)\)/.exec(cmd))) bulk(new Uint8Array(Float32Array.from({ length: +m[2] }, (_, i) => 1000 + +m[1] + i).buffer));
       else if (/FRA::Read/.test(cmd)) bulk(new Uint8Array(Float32Array.from([50, 1, 0, 1, 1, 1]).buffer));
       else if (/DMM::Meas/.test(cmd)) bulk(new Uint8Array(Float32Array.from({ length: 16 }, (_, i) => i).buffer));
+      else if (this.fpt && /FPT::/.test(cmd)) this.fpt(cmd, text, bulk);
       else text('{ret:-1}');
     }, 1);
     return {};
@@ -110,6 +130,54 @@ class FakeDev {
   ok(p.length === 1 && p[0].f === 50, 'FRA::Read through the link');
   const dm = Dmm.meas(Dmm.floats(await l.bulk('DMM::Meas();')));
   ok(dm && dm.vmin === 7 && dm.stat.n === 14 && dm.shown === 15, 'DMM::Meas through the link');
+
+  // a tester: every group gives 3 lines, one per 3 commands; group 5 fails in
+  // its second run
+  const tester = () => {
+    const t = { group: -1, lines: [], shown: 0, finished: 0, runs: [], stopped: 0, n: 0 };
+    const f = (cmd, text, bulk) => {
+      t.n++;
+      if (t.group >= 0 && t.n % 3 === 0 && ++t.shown > 3) { t.shown = 3; t.group = -1; t.finished++; }
+      let m;
+      if (/Stop/.test(cmd)) { t.stopped++; if (t.group >= 0) { t.group = -1; t.finished++; } text('{ret:0}'); }
+      else if ((m = /Run\((\d)\)/.exec(cmd))) {
+        if (t.group >= 0) return text('{ret:-1}');
+        t.group = +m[1]; t.runs.push(t.group); t.shown = 0;
+        const k = t.runs.filter(x => x === t.group).length;
+        t.lines = [[1, 'OK   version 271 (status 43c0)'], t.group === 5 && k === 2 ? [2, 'FAIL 72M: 11/12 x'] : [1, 'OK   72M: 12/12, fs 72.0M, at ' + (149 + k) + ', wrong 0'], [0, 'info x: ' + k]];
+        text('{ret:0}');
+      } else if ((m = /Result\((\d)\)/.exec(cmd))) {
+        const l = t.lines[+m[1]];
+        bulk(Uint8Array.from([l[0], ...new TextEncoder().encode(l[1])]));
+      } else if ((m = /Get\((\d)\)/.exec(cmd))) text('{ret:' + [271, t.group >= 0 ? 1 : 0, t.group, t.shown, 0, 0, t.finished, 0][+m[1]] + '}');
+      else text('{ret:-1}');
+    };
+    return [t, f];
+  };
+  const series = async (o, during) => {
+    const [t, f] = tester(); d.fpt = f;
+    const s = new FptSeries(l, { wait: () => new Promise(r => setTimeout(r, 1)), wiring: 'W', ...o });
+    const p = s.start();
+    if (during) await during(s);
+    await p;
+    return [s, t];
+  };
+  {
+    let [s, t] = await series({ groups: [2, 5], runs: 1 });
+    ok(s.state === 'done' && t.runs.join() === '2,5' && s.passed === 4 && s.failed === 0 && s.rows.length === 6 && s.version === 271, 'fpt series once ' + s.state + ' ' + s.error);
+    [s, t] = await series({ groups: [2, 5], runs: 3 });
+    ok(s.state === 'done' && t.runs.join() === '2,5,2,5,2,5' && s.runsDone === 3 && s.failed === 1 && s.fails[0].run === 2 && s.stats.get(5).bad === 1 && s.stats.get(2).bad === 0, 'fpt series 3 times');
+    const r = s.report();
+    ok(/T-A .*: 2 \/ 3/.test(r) && r.includes('at 150…152, wrong 0') && r.includes('FAIL 1/3') && r.includes('FPGA 2.71') && r.includes('run 2, T-A: 72M: 11/12 x'), 'fpt report\n' + r);
+    ok(s.csv().split('\n').length === 1 + 18 + 1 && s.csv().includes('2;T-A;fail;"72M: 11/12 x"'), 'fpt csv');
+    [s, t] = await series({ groups: [2, 5], runs: 0, stopOnFail: true });
+    ok(s.state === 'failed' && t.runs.join() === '2,5,2,5' && s.runsDone === 1, 'fpt stops at a failure');
+    [s, t] = await series({ groups: [2], runs: 0 }, async s => { while (s.runsDone < 4) await new Promise(r => setTimeout(r, 5)); s.stop(); });
+    ok(s.state === 'stopped' && s.runsDone >= 4 && t.stopped === 1 && s.failed === 0, 'fpt until stopped');
+    d.fpt = null;
+    s = new FptSeries(l, { groups: [2], runs: 1, wait: () => Promise.resolve() });
+    ok(await s.start() === 'error', 'fpt no tester: an error, no endless loop');
+  }
   ok(d.log.every(c => c.length <= 63), 'commands fit in a packet');
   console.log(fails ? fails + ' failed of ' + checks : 'all ok (' + checks + ')');
   process.exit(fails ? 1 : 0);

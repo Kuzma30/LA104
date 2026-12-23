@@ -43,6 +43,7 @@ connects by itself when it is opened directly.
 | freq.elf | 3 | `fra/` | frequency response: the items of the device, sweep / calibration, gain and phase, cursor, CSV |
 | ftime.elf | 4 | `ftime/` | frequency over time: the items, run / stop, one capture or clear the log, the curve with the cursor, CSV |
 | dmm.elf | 5 | `dmm/` | multimeter: the reading, min / max / mean, all values of the input, the trend of the device, hold, rel, the settings, CSV |
+| fpgatest.elf | 6 | `fpgatest/` | the FPGA tester: the groups that fit the wiring of the probes (Wave Out on one or several channels, found by itself with Detect) as a series, once, N times or until stopped; passes, failures and the range of every number over the runs, report, CSV |
 
 The device keeps its own screen and keys in every program: what is changed
 on the device shows on the page (the settings are read again about once a
@@ -72,7 +73,7 @@ Text commands `NS::Func(args);` one at a time (at most 63 bytes), answer
 `{ret:N}`; bulk answers `{bulk:N,bps:24}`, N bytes, `{ret:0}`. Arguments:
 up to 6 integers (decimal, negative, 0x hex) or "strings".
 
-- OS (all programs): `SYS::App()` (1 osc, 2 la, 3 fra, 4 ftime, 5 dmm),
+- OS (all programs): `SYS::App()` (1 osc, 2 la, 3 fra, 4 ftime, 5 dmm, 6 fpgatest),
   `SYS::Web()` (version 1), `MEM::Read32 / Write32`, `MEM::GetBufferSize()`
   (2048: the page checks that the answers are in step), `CAL::Load()`
   (MINICAL.CFG in the RAM, its address).
@@ -103,6 +104,14 @@ up to 6 integers (decimal, negative, 0x hex) or "strings".
 - dmm.elf: `DMM::Get(id) / Set(id, v)`, `DMM::Meas()` (16 floats: the
   values, the valid functions, min / max / mean / count, the value shown),
   `DMM::Read(from, n)` (the trend, floats, NaN: none), `DMM::Clear()`.
+- fpgatest.elf: `FPT::Run(group)` (0..7: A-C, A-D, A-A, A-B, B, T-A, T-B,
+  P-A; answers at once, -1: a group runs), `FPT::Get(id)` (0 FPGA version, 1
+  running, 2 group, 3 results, 4 passed, 5 failed, 6 groups finished, 7
+  stopped), `FPT::Result(i)` (bulk: a byte 0 info / 1 ok / 2 fail, the text),
+  `FPT::Detect()` (bits 0..3: Wave Out on CH_A..CH_D, bit 4: CH_B through the
+  RC of group B), `FPT::Stop()`. While a group runs a command is answered
+  between two measurements only (up to about 2 s later). The series is made
+  by the page (`FptSeries` in fpgatest.js).
 
 ## Files
 
@@ -110,9 +119,9 @@ up to 6 integers (decimal, negative, 0x hex) or "strings".
 index.html, start.js     the start page
 common/link.js           UsbLink: commands, bulk answers, raw upload
 common/route.js          SYS::App -> page, connect without a click, back on loss
-common/ui.js, site.css   the common part of the start page, fra, ftime, dmm
+common/ui.js, site.css   the common part of the start page, fra, ftime, dmm, fpgatest
 osc/                     the oscilloscope page (osc/README.md, osc/wasm: decoder.wasm from 58_gabmini)
-fra/ ftime/ dmm/         the pages (data in fra.js / ftime.js / dmm.js, DOM in page.js)
+fra/ ftime/ dmm/ fpgatest/   the pages (data in fra.js / ftime.js / dmm.js / fpgatest.js, DOM in page.js)
 la/                      the logic analyzer page (la/wasm: la_decoder.wasm from 66_logic decode.h)
 la/sigrok/               the sigrok decoders (GPL-3.0-or-later): decoders.zip, decoders.json, the Pyodide worker
 serve.py / .sh / .bat    http://localhost:8203/ without caching
@@ -121,7 +130,7 @@ serve.py / .sh / .bat    http://localhost:8203/ without caching
 ## Tests
 
 ```
-node test/test_pages.js        fra / ftime / dmm data, routing, the link with a simulated program
+node test/test_pages.js        fra / ftime / dmm / fpgatest data, routing, the link with a simulated program
 node osc/test/test_usb.js      (and test_dsp, test_gen, test_decoder) the oscilloscope page
 node la/test/test_la.js        the logic analyzer page against the C++ of the device
 node la/test/test_usb.js       RPC, bulk, upload of the generator

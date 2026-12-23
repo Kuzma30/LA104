@@ -1,15 +1,15 @@
 // One site for all programs of the DS203: the page of the running program.
 // The OS (BIOS::WEB) gives the WebUSB device only while a program with a
-// web page runs (miniosc, logic, freq, ftime, dmm); SYS::App() tells which one.
+// web page runs (miniosc, logic, freq, ftime, dmm, fpgatest); SYS::App() tells which one.
 // A page connects by itself to a device allowed before (getDevices, no
 // click needed), goes to the page of another program when that one runs,
 // and back to the start page (index.html, which waits for the device) when
 // the program ends (the device disconnects).
 
 const Route = {
-  ver: '20261216a',
-  pages: { 1: 'osc', 2: 'la', 3: 'fra', 4: 'ftime', 5: 'dmm' },
-  elf: { 1: 'miniosc.elf', 2: 'logic.elf', 3: 'freq.elf', 4: 'ftime.elf', 5: 'dmm.elf' },
+  ver: '20261223a',
+  pages: { 1: 'osc', 2: 'la', 3: 'fra', 4: 'ftime', 5: 'dmm', 6: 'fpgatest' },
+  elf: { 1: 'miniosc.elf', 2: 'logic.elf', 3: 'freq.elf', 4: 'ftime.elf', 5: 'dmm.elf', 6: 'fpgatest.elf' },
 
   // the page of a program (from a page in a folder, or from the start page)
   url(app, root) {

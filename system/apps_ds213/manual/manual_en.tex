@@ -2250,7 +2250,7 @@ reading in the browser (section~\ref{sec:6.6}).
 
 \chapter{The programs in the browser (WebUSB)}\label{sec:6}
 
-The usual programs \file{miniosc.elf}, \file{logic.elf}, \file{freq.elf}, \file{ftime.elf} and \file{dmm.elf} also have a web page;
+The usual programs \file{miniosc.elf}, \file{logic.elf}, \file{freq.elf}, \file{ftime.elf}, \file{dmm.elf} and \file{fpgatest.elf} also have a web page;
 there are no separate web programs. The WebUSB link is a part of the OS (flash the
 \file{system\_ds203.hex} of this release): a program opens it at its start and the computer sees the
 device 1209:db42 instead of the USB disk; at the exit of the program (\key{F2}) the disk comes
@@ -2469,6 +2469,26 @@ probe, the step and the trend (\ui{off} hides the plot on the page too and enlar
 \caption{The multimeter page: DC voltage of CH A and its trend.}\label{fig:6.6}
 \end{figure}
 
+\section{FPGA test (\file{fpgatest/})}\label{sec:6.7}
+
+The page of \file{fpgatest.elf} (figure~\ref{fig:6.7}) runs the tests of the FPGA as a series. Connect the
+generator output Wave Out to one or several inputs, mark these channels in \ui{Wiring} (or press
+\ui{Detect}): the page shows the groups of tests that run without moving the probes; those not
+wanted can be switched off. \ui{Repeat}: \ui{once}, \ui{N times} (the number is set) or \ui{until stopped};
+\ui{Stop at the first failure} ends the series after a group with a failure. Every line shows how many
+runs passed and the range of its numbers over all runs (min…max), at the top are the last failures with
+the run and the time. \ui{Save report} and \ui{Copy} give a text, \ui{Save CSV} all results. \key{F2} on the
+device leaves the program after the current group; the results stay on the page.
+
+Group B needs an RC network: Wave Out directly to CH\_A and CH\_C and through 10~k$\Omega$ to CH\_B and CH\_D,
+which are connected together and through 33~nF to ground.
+
+\begin{figure}[htbp]
+\centering
+\shot[0.990]{figs/en/s137.png}
+\caption{The FPGA test page: a series of six runs, three probes (data of a simulator, with two failures made on purpose).}\label{fig:6.7}
+\end{figure}
+
 \chapter{Troubleshooting and FAQ}\label{sec:7}
 
 \begin{description}
@@ -2525,7 +2545,7 @@ shorter part or lower the rate.
 \file{minical.elf} & manual calibration of CH1 / CH2 (MiniCal) \\
 \file{logic.elf} & logic analyzer \\
 \file{LAFPGA.BIN} & FPGA image of the logic analyzer (30000 to 140000 bytes, version 9.01 .. 9.06) \\
-\file{fpgatest.elf} & tester of the FPGA 2.67 / 2.68 \\
+\file{fpgatest.elf} & tester of the FPGA 2.67 .. 2.71, with a web page (section~\ref{sec:6.7}) \\
 \file{fpgaload.elf} & FPGA loader from the disk (test load, backup \file{FPGABAK.BIN}, flash write) \\
 \file{freq.elf} & frequency response analyzer, Bode plot \\
 \file{ftime.elf} & frequency over time (capture and log) \\

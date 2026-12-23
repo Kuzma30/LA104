@@ -13,6 +13,22 @@ made on Wave Out (PB6) by TIM4 or by the CPU (exact number of pulses).
 
 Keys: Left / Right page, F2 exit.
 
+## Web page
+
+`system/web/fpgatest` (https://kuzma30.github.io/LA104/ opens it when the
+program runs; needs the OS with BIOS::WEB, patch 0101 or newer). Choose the
+channels Wave Out is connected to (or Detect), the page offers the groups
+that fit this wiring and runs them as a series: once, N times or until
+stopped, also up to the first failure. For every line it shows how many runs
+passed and the range of the numbers; the report is a text or CSV. Several
+probes at once are fine: with Wave Out on CH_A, CH_B and CH_C the series is
+A-C, A-A, A-B, T-A, T-B, P-A.
+
+The screen of the device shows the running group. F2 leaves the program after
+the group. The USB disk is away while the program runs, as with the other
+programs with a web page. The commands are answered between two measurements
+only, so that the USB does not disturb them.
+
 ## Page Tests
 
 Up / Down chooses the group (A-C, A-D, A-A, A-B, B, T-A, T-B, P-A), F1 runs it. Every
@@ -42,7 +58,8 @@ CH_B (group A-B), one connection each.
   rising and falling exactly 100000
 - square bursts of 0.5 s at 1 MHz and 3 MHz (exact within 0.5 %), 6 MHz
   information only (the analog input stage)
-- the other channel: 0 edges
+- the other channel: 0 edges; information only when it has the signal too
+  (Wave Out on CH_A and CH_B at once)
 - sampling 6 MHz (5 us/div): 2 MHz exact; 4 MHz information only, it is
   above half the sampling rate and is counted wrong (aliasing)
 - 2000 reads while the counter runs at 1 MHz: it moves, never back, no jump
@@ -86,7 +103,7 @@ FIFO is read as the oscilloscope does.
     a trigger that fires must have the edge in the right direction at
     sample ~150 (`at 151`: the position of the rising edge)
   - FAIL lists the cases that went wrong
-- at 72 MHz: the number of wrong samples (one or two samples away from both
+- at 72 MHz also (`wrong 0`, in the same line): the number of wrong samples (one or two samples away from both
   neighbours by a quarter of the swing). 2.71 must have 0; before it the ADC
   runs beyond its limit there, the number is information only
 - the same rising trigger at 3 MHz through BIOS::ADC::ConfigureTrigger

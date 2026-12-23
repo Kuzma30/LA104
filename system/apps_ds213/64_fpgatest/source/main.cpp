@@ -12,6 +12,9 @@
 //   Quad   both quadrature decoders live, control presets (Up / Down),
 //          F3 sets the zero of the display, F4 measures the thresholds
 // F2 leaves the application.
+//
+// The groups can also be run from the web page (system/web/fpgatest, WebUSB
+// of the OS, app 6): FPT::Run, Get, Result, Detect, Stop (see WebRun)
 
 #include <library.h>
 #include "fpga.h"
@@ -142,6 +145,15 @@ namespace
   int resultCount = 0;
   int passed = 0, failed = 0;
 
+  // The web page: commands are taken between the measurements only (when a
+  // result is ready and before every step of a group), never inside one
+  bool running = false, stopRun = false;
+  bool Stopped()
+  {
+    WEB::Poll();
+    return stopRun;
+  }
+
   void Result(int state, const char* format, ...)
   {
     if (resultCount >= (int)COUNT(results))
@@ -154,6 +166,7 @@ namespace
     r.state = state;
     if (state == 1) passed++;
     if (state == 2) failed++;
+    WEB::Poll();
   }
 
   void Check(bool ok, const char* format, ...)
@@ -170,6 +183,7 @@ namespace
     strcat(r.text, buf);
     r.state = ok ? 1 : 2;
     if (ok) passed++; else failed++;
+    WEB::Poll();
   }
 
   uint32_t Diff(uint32_t a, uint32_t b) { return a > b ? a - b : b - a; }
@@ -217,6 +231,8 @@ namespace
     static const uint32_t freqs[] = {1000, 100000, 1000000, 6000000, 9000000, 12000000};
     for (uint32_t freq : freqs)
     {
+      if (Stopped())
+        return;
       Fpga::ClearEdges();
       uint32_t real = Wave::Square(freq);
       uint32_t t0 = SYS::GetTick();
@@ -234,6 +250,9 @@ namespace
       else
         Check(ok, "%c %u%s: %u/%u (%u)", name, fk, real >= 1000000 ? "M" : "k", up, down, expect);
     }
+
+    if (Stopped())
+      return;
 
     // reading while counting: the Gray code latch gives no jumps
     Fpga::ClearEdges();
@@ -259,6 +278,8 @@ namespace
   // square bursts of 0.5 s, rising = falling = f * t (0.5 % + 3: the ms tick)
   void Burst(char name, int r, int f, uint32_t freq, bool info, const char* note = "")
   {
+    if (Stopped())
+      return;
     Fpga::ClearEdges();
     uint32_t real = Wave::Square(freq);
     uint32_t t0 = SYS::GetTick();
@@ -290,6 +311,8 @@ namespace
     MeasureThresholds();           // the other channel gets a threshold above its range
     Wave::Low();
     bool levels = ch == 0 ? thresholds.validA : thresholds.validB;
+    // Wave Out on both channels at once: the other one counts too
+    bool both = thresholds.valid;
     if (ch == 0)
       Check(levels, "levels A %d..%d, thr %d/%d", thresholds.minA, thresholds.maxA, thresholds.thrA, thresholds.hysA);
     else
@@ -324,13 +347,19 @@ namespace
       Burst(name, r, f, freq, false);
     Burst(name, r, f, 6000000, true);
     uint32_t q = Fpga::Edges(ro) + Fpga::Edges(ro + 1);
-    Check(q == 0, "CH_%c without signal: %u edges", other, q);
+    if (both)
+      Result(0, "info CH_%c has the signal too: %u edges", other, q);
+    else
+      Check(q == 0, "CH_%c without signal: %u edges", other, q);
 
     // half the sampling rate: MCI 6 MHz, 2 MHz is exact, 4 MHz is above fs/2
     Sampling(5e-6f);
     SYS::DelayMs(5);
     Burst(name, r, f, 2000000, false, " fs6M");
     Burst(name, r, f, 4000000, true, " fs6M");
+
+    if (Stopped())
+      return;
 
     // reading while counting: no jumps
     Sampling(500e-9f);
@@ -369,7 +398,7 @@ namespace
       return;
     }
 
-    for (int dir = 0; dir < 2; dir++)
+    for (int dir = 0; dir < 2 && !Stopped(); dir++)
     {
       // A = CH_A, B = CH_B (delayed: forward), then swapped; Z = CH_C
       uint8_t ctrl = dir == 0 ? Fpga::QuadCtrl(0, 1, 2, true, false) : Fpga::QuadCtrl(1, 0, 2, true, false);
@@ -612,6 +641,8 @@ namespace
 
     for (const TRate& rate : trigRates)
     {
+      if (Stopped())
+        break;
       ADC::ConfigureTimebase(rate.timePerDiv);
       uint32_t freq = Wave::Square(rate.fs / 200);   // a level lasts 100 samples
       SYS::DelayMs(5);
@@ -654,21 +685,26 @@ namespace
           strcat(bad, c.name);
         }
       }
+      // the ADC beyond its 40 MS/s (before 2.71) gives single wrong samples
+      // (in the same line: the page has 11)
+      int wrong = -1;
       if (rate.fs == 72000000 && TrigAcquire(ch, 0x20, level, 0, rate.fs))
-      {
-        // the ADC beyond its 40 MS/s (before 2.71) gives needles
-        int needles = TrigNeedles(lo, hi);
-        if ((Fpga::Status() >> 6) >= 271)
-          Check(needles == 0, "72M: %d wrong samples", needles);
-        else
-          Result(0, "info 72M: %d wrong samples", needles);
-      }
+        wrong = TrigNeedles(lo, hi);
       Wave::Low();
-      if (ok == (int)COUNT(trigCases))
+      if (ok == (int)COUNT(trigCases) && wrong >= 0)
+        Check(wrong == 0 || (Fpga::Status() >> 6) < 271, "%s: 12/12, fs %u.%uM, at %d, wrong %d", rate.name,
+              fsReal / 1000000, fsReal / 100000 % 10, pos, wrong);
+      else if (ok == (int)COUNT(trigCases))
         Check(true, "%s: 12/12, fs %u.%uM, at %d", rate.name,
               fsReal / 1000000, fsReal / 100000 % 10, pos);
       else
         Check(false, "%s: %d/12%s", rate.name, ok, bad);
+    }
+
+    if (Stopped())
+    {
+      ADC::ConfigureTrigger(0, 0, ADC::ETriggerType::None, ADC::EInput::CH1);
+      return;
     }
 
     // the path of the oscilloscope app: BIOS::ADC::ConfigureTrigger (SYS)
@@ -804,6 +840,8 @@ namespace
 
   void RunTests()
   {
+    running = true;
+    stopRun = false;
     resultCount = 0;
     passed = failed = 0;
     testsRun = true;
@@ -823,6 +861,7 @@ namespace
       TestPeak();
     AdcFast();
     Fpga::SetThresholds(thresholds.thrA, thresholds.hysA, thresholds.thrB, thresholds.hysB);
+    running = false;
   }
 
   // ------------------------------------------------------------ edges page
@@ -992,6 +1031,91 @@ namespace
         break;
     }
   }
+
+  // ------------------------------------------------------------ web page
+  // FPT::Run(group)  runs a group (0..7: the order of the page Tests); it is
+  //                  started from the main loop, the answer comes at once:
+  //                  0, or -1 while a group runs
+  // FPT::Get(id)     0 FPGA version, 1 a group runs (or will), 2 group,
+  //                  3 results, 4 passed, 5 failed, 6 groups finished,
+  //                  7 the last one was stopped
+  // FPT::Result(i)   bulk: the state (0 info, 1 ok, 2 fail), the text
+  // FPT::Detect()    where Wave Out is connected: bits 0..3 CH_A..CH_D, bit 4
+  //                  CH_B smaller than CH_A (the RC of group B); -1: running
+  // FPT::Stop()      ends the running group before its next step
+  int webGroup = -1, finished = 0;
+
+  int WebRun(int group)
+  {
+    if (running || webGroup >= 0 || group < 0 || group > 7)
+      return -1;
+    webGroup = group;
+    return 0;
+  }
+
+  int WebGet(int id)
+  {
+    switch (id)
+    {
+      case 0: return Fpga::Status() >> 6;
+      case 1: return running || webGroup >= 0;
+      case 2: return testGroup;
+      case 3: return testsRun ? resultCount : 0;
+      case 4: return passed;
+      case 5: return failed;
+      case 6: return finished;
+      case 7: return stopRun;
+    }
+    return -1;
+  }
+
+  int webResult, webPos;
+  int WebResult(int i)
+  {
+    int n = 0;
+    if (i >= 0 && i < resultCount)
+      n = 1 + strlen(results[i].text);
+    WEB::Print("{bulk:%d,bps:24}", n);
+    webResult = i;
+    webPos = 0;
+    return WEB::Bulk(n, [](uint8_t* buf, int bytes)
+    {
+      const TResult& r = results[webResult];
+      for (int k = 0; k < bytes; k++, webPos++)
+        buf[k] = webPos ? r.text[webPos - 1] : r.state;
+    }) ? 0 : -1;
+  }
+
+  int WebDetect()
+  {
+    if (running || webGroup >= 0)
+      return -1;
+    Wave::Square(1000);
+    MeasureThresholds();
+    Fpga::ClearEdges();
+    SYS::DelayMs(50);
+    uint32_t c = Fpga::Edges(0), d = Fpga::Edges(2);
+    Wave::Low();
+    int swingA = thresholds.maxA - thresholds.minA, swingB = thresholds.maxB - thresholds.minB;
+    int mask = (thresholds.validA ? 1 : 0) | (thresholds.validB ? 2 : 0) | (c >= 40 ? 4 : 0) | (d >= 40 ? 8 : 0);
+    if (thresholds.valid && swingB * 100 < swingA * 85)
+      mask |= 16;
+    return mask;
+  }
+
+  int WebStop()
+  {
+    webGroup = -1;
+    if (running)
+      stopRun = true;
+    return 0;
+  }
+
+  const WEB::TProc arrWeb[] = {
+    { "FPT::Run", (uintptr_t)WebRun }, { "FPT::Get", (uintptr_t)WebGet },
+    { "FPT::Result", (uintptr_t)WebResult }, { "FPT::Detect", (uintptr_t)WebDetect },
+    { "FPT::Stop", (uintptr_t)WebStop },
+  };
 }
 
 #ifdef _ARM
@@ -1012,9 +1136,26 @@ int _main(void)
   Fpga::SetThresholds(thresholds.thrA, thresholds.hysA, thresholds.thrB, thresholds.hysB);
 
   Redraw();
+  WEB::Start(6, arrWeb, COUNT(arrWeb));
   uint32_t lastDraw = 0;
   while (true)
   {
+    WEB::Poll();
+    if (webGroup >= 0)
+    {
+      testGroup = webGroup;
+      testsRun = false;
+      page = EPage::Tests;
+      Redraw();
+      running = true;
+      webGroup = -1;
+      RunTests();
+      finished++;
+      DrawTests();
+      // a key pressed meanwhile: only F2 (exit, also in the middle of a series)
+      if (KEY::GetKey() == KEY::Escape)
+        break;
+    }
     KEY::EKey key = KEY::GetKey();
     if (key == KEY::Escape)
       break;
@@ -1030,6 +1171,7 @@ int _main(void)
     }
   }
 
+  WEB::Stop();
   Wave::Low();
   Fpga::SetParam(0x0F, Fpga::QuadCtrlDefault);
   return 0;
