@@ -66,7 +66,7 @@ docker/dev.sh ds disk        # або одразу команда
 | `ds serve` | http://localhost:8203/ — WebUSB працює в Chrome / Edge на вашому комп'ютері |
 | `ds release` | нова тека `output/ds203-…` і zip |
 
-Yosys, nextpnr і icestorm закріплено за версіями, якими зібрано образи 2.70 і
+Yosys, nextpnr і icestorm закріплено за версіями, якими зібрано образи 2.71 і
 LAFPGA 9.07: із незмінених джерел `ds fpga` дає ті самі файли біт у біт.
 Образи в `tools/fpga` команда не змінює, скопіюйте новий туди самі.
 

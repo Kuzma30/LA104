@@ -15,10 +15,10 @@ module tb_scope;
     wire [15:0] DB;
 
 `ifdef STOCK_DIN_REG
-    // the original with the input registers of FPGA 2.67 in front of it
-    // (two registers; they start with 0 after the inversion)
-    reg [17:0] DinP = 18'h00000, DinR = 18'h0ffff;
-    always @(posedge MCI) begin DinP <= Din; DinR <= DinP; end
+    // the original with the input registers of FPGA 2.67 (two) and the two of
+    // 2.71 (AdcHalf.v) in front of it (they start with 0 after the inversion)
+    reg [17:0] DinP = 18'h00000, DinR = 18'h0ffff, DinS = 18'h00000, DinT = 18'h00000;
+    always @(posedge MCI) begin DinP <= Din; DinS <= DinP; DinT <= DinS; DinR <= DinT; end
     FIFO dut( .ClrW(ClrW), .MCI(MCI), .nRD(nRD), .CE(CE), .H_L(H_L), .C_D(C_D),
         .SCK(SCK), .SDA(SDA), .Din(DinR), .nPD(nPD), .CKA(CKA), .CKB(CKB), .DB(DB) );
 `else
@@ -501,7 +501,7 @@ module tb_scope;
         set_param(5, 8'h18); C_D = 1; H_L = 0; #GPIO; bus_read(w); C_D = 0;
         check("id 0xC0D2", w == 16'hC0D2);
         H_L = 0; #GPIO; bus_read(w);
-        check("version 2.70 in status", (w >> 6) == 270);
+        check("version 2.71 in status", (w >> 6) == 271);
 
         // counts since power up equal the model
         read_cnt(8'h10, cr); read_cnt(8'h12, cf); read_cnt(8'h14, dr); read_cnt(8'h16, df);
@@ -661,6 +661,7 @@ module tb_scope;
         qmove(300);
         #3000000;
         zval = 220; #3000000; zval = 30; #3000000;
+        #4999998;                       // 2.71: two samples more on the way (3 MCI: same phase)
         read_win;
         $display("     too fast: errors in the window %0d", (w_err - w_errp) & 8'hff);
         check("window: errors of the window", ((w_err - w_errp) & 8'hff) > 10);

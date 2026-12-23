@@ -4,7 +4,7 @@
 *******************************************************************************/
 
 module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,  
-                Depth, PerCnt, OsSize, Delay1,
+                Depth, PerCnt, OsSize, AdcCfg, Delay1,
                 nPD, Trigg_Mode, Vthreshold, Tthreshold, CtrlReg, 
                 C_Rise, C_Fall, D_Rise, D_Fall, CntClr,
                 A_Edges, B_Edges, InitA, InitB,
@@ -40,6 +40,7 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   //   Select 0x1B: ID 0xC0D8. The trigger delay (0x0A..0x0D of the original)
   //   and the measurement registers (Select 0x00..0x0E) are removed.
   output    [15:0]OsSize;       // peak detection, K - 1
+  output    [ 1:0]AdcCfg;       // FPGA 2.71: AdcHalf.v
   // the trigger delay of the original is 0 after the configuration and 1
   // after a write of the trigger mode (0x00); only these two values are kept
   output    Delay1;
@@ -140,6 +141,7 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   reg       [11:0]Depth;       
   reg       [11:0]PerCnt;                         
   reg       [15:0]OsSize;
+  reg       [ 1:0]AdcCfg;
   reg       Delay1;
 
   reg       [ 7:0]CntCtrl;
@@ -153,12 +155,12 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
   reg      [127:0]HoldQ;
   reg       [15:0]HoldZ;
   wire      [15:0]HoldW;
-  // version in the status word (SYS: FPGAVER = status >> 6): "2.70"
+  // version in the status word (SYS: FPGAVER = status >> 6): "2.71"
   // (2.65 was a variant with a smaller buffer, not this line)
-  wire      [ 9:0]Version = 10'd270;
+  wire      [ 9:0]Version = 10'd271;
 
   initial begin
-    CntCtrl = 0; OsSize = 0; Tthreshold = 0; Delay1 = 0;
+    CntCtrl = 0; OsSize = 0; AdcCfg = 0; Tthreshold = 0; Delay1 = 0;
     QCtrl = 8'h0e; AThr = 128; AHys = 8; BThr = 128; BHys = 8;   // A = CH_C, B = CH_D
     HoldQ = 0; HoldZ = 0;
   end
@@ -243,6 +245,7 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
             Depth      <= 4095;
             PerCnt     <= 150;
             OsSize     <= 0;
+            AdcCfg     <= 0;
             Delay1     <= 1;
             Tthreshold[31:16] <= 0;
           end
@@ -265,6 +268,7 @@ module IO_Ctrl( CE, nRD, SCK, SDA, Dout, Start, Full, Empty, H_L, C_D, Ready,
           8'h11:  AHys      [ 7:0] <= DataBuff;
           8'h12:  BThr      [ 7:0] <= DataBuff;
           8'h13:  BHys      [ 7:0] <= DataBuff;
+          8'h1A:  AdcCfg    [ 1:0] <= DataBuff[1:0];
         endcase 
       end
     end 

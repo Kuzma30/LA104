@@ -109,7 +109,12 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
   always @( posedge MCI ) Din_RawR <= Din;
   assign  Din_Raw = Din_RawR;
 `endif
-  wire    [17:0]Din_Pre = { Din_Raw[17:16], ~Din_Raw[15:8], ~Din_Raw[7:0] };
+  // FPGA 2.71: the ADC at half the sample clock for 72 MS/s (AdcHalf.v)
+  wire    [17:0]Din_Pre;
+  wire    [ 1:0]AdcCfg_Link;
+  wire    ClkA_Link, ClkB_Link;
+  AdcHalf U11( .Mclk( MCI ), .Raw( Din_Raw ), .Cfg( AdcCfg_Link ),
+    .ClkA( ClkA_Link ), .ClkB( ClkB_Link ), .CKA( CKA ), .CKB( CKB ), .Q( Din_Pre ) );
   reg     [17:0]Din_Reg;
   initial Din_Reg = 0;
   always @( posedge MCI ) Din_Reg <= Din_Pre;
@@ -161,8 +166,8 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
     .Sampled(Sampled_Link),
     .CtrlReg( Ctrl_Link ),
     .Start( Start_Link ),
-    .ClkA( CKA ),
-    .ClkB( CKB )
+    .ClkA( ClkA_Link ),
+    .ClkB( ClkB_Link )
   );
 
   EdgeCnt U5( .Pin( Din[16] ), .Clr( CntClr_Link ), .GrayR( CR_Link ), .GrayF( CF_Link ) );
@@ -197,6 +202,7 @@ module FIFO( ClrW, MCI, nRD, CE, H_L, C_D, SCK, SDA, Din,
     .Depth( Depth_Link ), 
     .PerCnt( PerCnt_Link ), 
     .OsSize( OsSize_Link ),
+    .AdcCfg( AdcCfg_Link ),
     .Delay1( Delay1_Link ),
     .nPD( nPD ),
     .Trigg_Mode( Tm_Link ), 

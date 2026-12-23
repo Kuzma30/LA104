@@ -23,3 +23,10 @@ else
 fi
 
 vvp -n $OUT/counters | grep -v '^R '
+
+# CH_A / CH_B at 72 MS/s (2.71) with a model of the converter (AD9288-40)
+# over the delay of the clock out
+for D in 4000 8000 12000; do
+  iverilog -g2005 -DCLK_OUT=$D -o $OUT/half tb_half.v ../scope/*.v
+  vvp -n $OUT/half
+done

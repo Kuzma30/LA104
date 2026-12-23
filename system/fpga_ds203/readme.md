@@ -1,4 +1,4 @@
-# DS203 FPGA (HW 2.6x, iCE65L04) with edge counters, a quadrature decoder with gate windows and peak detection (FPGA 2.70)
+# DS203 FPGA (HW 2.6x, iCE65L04) with edge counters, a quadrature decoder with gate windows and peak detection (FPGA 2.71)
 
 - `stock_v25/` original FPGA source of e-Design (FPGA CFG Ver 2.5, MIT
   license, from [matthiasbock/dso203](https://github.com/matthiasbock/dso203),
@@ -29,8 +29,8 @@ Reading the low word latches the whole 32 bit value, the high word comes
 from the latch. The values are in Gray code (converted by the MCU), so a
 value read while the input toggles is always the old or the new one.
 
-The status word (H_L = 0, C_D = 0) has the version 270 in bits 15..6,
-SYS `__Get(FPGAVER)` shows "2.70". The other bits are as in the original.
+The status word (H_L = 0, C_D = 0) has the version 271 in bits 15..6,
+SYS `__Get(FPGAVER)` shows "2.71". The other bits are as in the original.
 (2.64: without the counters of CH_A / CH_B; 2.65 was a variant with a
 smaller buffer, not part of this line; 2.66: the trigger fails at 36 / 72
 MHz sampling, see below.)
@@ -182,6 +182,28 @@ the steps of the decoder in MCI since Z. The Z pulse is sampled in MCI in
 both cases, so a revolution was never counted faster than the sampling.
 
 Version 269 or later in the status word.
+
+## CH_A / CH_B at 72 MS/s (FPGA 2.71, `scope/AdcHalf.v`)
+
+The ADC, an AD9288-40, takes 40 MS/s per converter and clock pulses of 8 ns
+at least. Up to 2.70 it got MCI = 72 MHz (6.9 ns): most samples were good,
+single ones were wrong by up to half the range, next to the edges of a
+square of 1 MHz (device, 2.69 and 2.70; another oscilloscope shows a clean
+signal). Register `0x1A`, cleared by the trigger mode (register 0) as the
+peak detection is, so SYS and older programs work as before:
+
+| bit | |
+|---|---|
+| 0 Half | the converters run from MCI / 2, the sample between two is their mean |
+| 1 Align | CH_C / CH_D delayed by the latency of the ADC (5 MCI, with Half 10); 0: CH_A / CH_B 4..5 samples late, as before |
+
+The programs write 3 at 72 MS/s and 2 at the slower rates after the trigger
+mode. All samples are two MCI later than in 2.70 (all channels alike; the
+reference of the regression gets the same two registers). `tb/tb_half.v`:
+squares with edges of 90 ns through a model of the converter, 4 / 8 / 12 ns
+from MCI to its clock: no unknown sample, no step above that of the edge,
+the lanes aligned within one sample, both triggers at sample 150.
+3106 logic cells, MCI estimate 67.0 MHz (seed 1; seeds 1..13: 56..67 MHz).
 
 ## Synthesis of FPGA 2.70: the same functions, smaller and faster
 
@@ -342,7 +364,7 @@ files replace or wrap them:
   pin 15 (`SB_GB_IO`).
 
 `./build_l04.sh` writes `build/V270L04.BIN` (`SEED=26` for the image in
-`tools/fpga/ds203_hw26x_V270FPGA`; 2.69 was seed 7, 2.68 seed 3, 2.67 seed 4).
+`tools/fpga/ds203_hw26x_V270FPGA`, `SEED=1` for V271; 2.69 was seed 7, 2.68 seed 3, 2.67 seed 4).
 2.70: 3002 logic cells, MCI estimate 67.8 MHz (seeds 1..30: 57..68 MHz, all
 routed, about 45 s each).
 2.69: 3386 logic cells, MCI estimate 48.4 MHz (seed 7; seeds 2, 4, 6, 9:
