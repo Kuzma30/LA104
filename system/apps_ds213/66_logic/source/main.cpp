@@ -31,6 +31,7 @@
 #include "../../65_minical/source/calib.h"
 #include "../../common/lang.h"
 #include "../../common/system.h"
+#include "../../common/noflicker.h"
 
 using namespace BIOS;
 
@@ -60,7 +61,7 @@ namespace
 
   // ------------------------------------------------------------ layout
   const int W = 400, H = 240;
-  const int TitleH = 16, RulerY = 17, RulerH = 14;
+  const int TitleH = 15, RulerY = 15, RulerH = 16;   // the ruler: a text, 2 rows of ticks
   // the zoom bar under the ruler: the whole capture, the shown part of it
   const int BarY = RulerY + RulerH, BarH = 6;
   const int LaneTop = BarY + BarH + 1, LaneH = 36, Lanes = 4;
@@ -260,6 +261,8 @@ namespace
   }
 
   // ------------------------------------------------------------ time / view
+  typedef NoFlicker::Row Row;           // a line of texts, drawn without clearing it before
+
   float SamplesToSec(int64_t n) { return (float)n / gRate; }
   uint32_t Total8() { return (gEnd ? gEnd : 1) << 3; }
   uint32_t Span8() { return (uint32_t)PlotW * scale; }
@@ -326,7 +329,7 @@ namespace
   // ------------------------------------------------------------ drawing
   void DrawTitle()
   {
-    Bar(0, 0, W, TitleH, clrBar);
+    Row r(0, TitleH, clrBar);
     char s[120], *p = s;
     p = Put(p, "Logic ");
     if (gHave && gViewFile[0])
@@ -353,24 +356,20 @@ namespace
       strcpy(p, " +Gen");
       p += 5;
     }
-    int x = 4 + Text(4, 0, clrText, clrBar, s);
-    int stateX = W;
+    r.Text(4, clrText, Lang::T(s));
     const char* st = Lang::T(eRun == Waiting ? "WAIT" : eRun == Filling ? "TRIG" : gHave ? "STOP" : "");
     uint16_t c = eRun == Waiting ? clrWarn : eRun == Filling ? clrOk : clrTrig;
-    if (st[0])
-    {
-      int w = Lang::Width(st);
-      stateX = W - w - 8;
-      Bar(W - w - 8, 1, W - 2, TitleH - 1, c);
-      Text(W - w - 5, 0, clrBack, RGBTRANS, st);
-    }
+    int stateX = st[0] ? W - Lang::Width(st) - 8 : W;
     if (gHave)
     {
       p = s; p = PutU(p, gEvents); p = Put(p, " ch ");
       p = PutSI(p, SamplesToSec(gEnd), "s");
-      if (x + 8 + Lang::Width(s) <= stateX - 4)
-        Text(x + 8, 0, clrDim, RGBTRANS, s);
+      if (r.X() + 8 + Lang::Width(s) <= stateX - 4)
+        r.Text(r.X() + 8, clrDim, s);
     }
+    if (st[0])
+      r.Box(stateX + 3, 3, clrBack, c, st);
+    r.End();
   }
 
   // ruler label: 3 digits without trailing zeros (20us, 1.5ms, 0)
@@ -423,36 +422,49 @@ namespace
     return d;
   }
 
+  typedef NoFlicker::TColumn<Lanes * LaneH> TColumn;
+
   void DrawRuler()
   {
-    Bar(0, RulerY, W, RulerY + RulerH, clrBack);
-    if (!gHave)
-      return;
-    float step = RulerStep();
-    // times relative to the trigger
-    float tLeft = SamplesToSec((int64_t)XToSample(0) - gTrig);
-    float tRight = SamplesToSec((int64_t)XToSample(PlotW - 1) - gTrig);
-    int k0 = (int)(tLeft / step) - 1, k1 = (int)(tRight / step) + 1;
-    int lastEnd = -100;
-    for (int k = k0; k <= k1; k++)
+    int tick[40], ticks = 0;
+    NoFlicker::Begin();
+    if (gHave)
     {
-      float t = k * step;
-      int64_t s = (int32_t)(t * gRate + (t < 0 ? -0.5f : 0.5f)) + gTrig;
-      if (s < 0) continue;
-      int x = SampleToX((uint32_t)s);
-      if (x < 0 || x >= PlotW) continue;
-      char str[16];
-      RulerLabel(str, k == 0 ? 0.0f : t);
-      Bar(PlotX + x, RulerY + RulerH - 3, PlotX + x + 1, RulerY + RulerH, clrDim);
-      int w = strlen(str) * 8;
-      int tx = PlotX + x - w / 2;
-      if (tx < 0) tx = 0;
-      if (tx + w > W) tx = W - w;
-      // never over the previous label (at the edges of the screen)
-      if (tx < lastEnd + 4)
-        continue;
-      Text(tx, RulerY - 2, clrDim, RGBTRANS, str);
-      lastEnd = tx + w;
+      float step = RulerStep();
+      // times relative to the trigger
+      float tLeft = SamplesToSec((int64_t)XToSample(0) - gTrig);
+      float tRight = SamplesToSec((int64_t)XToSample(PlotW - 1) - gTrig);
+      int k0 = (int)(tLeft / step) - 1, k1 = (int)(tRight / step) + 1;
+      int lastEnd = -100;
+      for (int k = k0; k <= k1 && ticks < 40; k++)
+      {
+        float t = k * step;
+        int64_t s = (int32_t)(t * gRate + (t < 0 ? -0.5f : 0.5f)) + gTrig;
+        if (s < 0) continue;
+        int x = SampleToX((uint32_t)s);
+        if (x < 0 || x >= PlotW) continue;
+        char str[16];
+        RulerLabel(str, k == 0 ? 0.0f : t);
+        tick[ticks++] = PlotX + x;
+        int w = strlen(str) * 8;
+        int tx = PlotX + x - w / 2;
+        if (tx < 0) tx = 0;
+        if (tx + w > W) tx = W - w;
+        // never over the previous label (at the edges of the screen)
+        if (tx < lastEnd + 4)
+          continue;
+        NoFlicker::Label(tx, RulerY, clrDim, clrBack, str);
+        lastEnd = tx + w;
+      }
+    }
+    TColumn c;
+    c.y0 = RulerY; c.h = RulerH;
+    for (int x = 0; x < W; x++)
+    {
+      c.Begin(x, clrBack);
+      for (int i = 0; i < ticks; i++)
+        if (tick[i] == x) c.Set(RulerY + RulerH - 3, RulerY + RulerH, clrDim);
+      c.End();
     }
   }
 
@@ -542,10 +554,10 @@ namespace
     return true;
   }
 
-  // frames of a lane: boxes from yT, 17 pixels high
-  void DrawFrames(int lane, int yT)
+  // the texts of the frames of a lane: boxes from yT, 17 pixels high (the
+  // boxes: TFrameBox, column by column)
+  void LabelFrames(int lane, int yT)
   {
-    const int yB = yT + 17;
     int textEnd = -100;                 // no overlapping labels
     for (int i = 0; i < gFrameN; i++)
     {
@@ -555,57 +567,106 @@ namespace
       int x0 = SampleToX(f.t0), x1 = SampleToX(f.t1 + 1);
       if (x1 < 0) continue;
       if (x0 >= PlotW) break;
-      uint16_t c = FrameColor(f);
+      bool point = f.flags & Dec::FlPoint;
+      int cx0 = x0 < 0 ? 0 : x0, cx1 = x1 > PlotW ? PlotW : x1;
+      if (point ? x0 < 0 : cx1 - cx0 < 3)
+        continue;
       char s[24];
       FrameText(i, s, sizeof(s), false);
-      int tw = strlen(s) * 8;
-      if (f.flags & Dec::FlPoint)
+      int tw = strlen(s) * 8, tx;
+      if (point)
       {
         // a point: line and the text at its right when the next frame of
         // the lane leaves room
-        if (x0 < 0) continue;
-        Bar(PlotX + x0, yT, PlotX + x0 + 2, yB, c);
         int next = PlotW;
         for (int j = i + 1; j < gFrameN; j++)
           if (gFrames[j].lane == lane) { next = SampleToX(gFrames[j].t0); break; }
-        if (x0 + 3 > textEnd && x0 + 3 + tw <= next - 1 && x0 + 3 + tw <= PlotW)
+        tx = x0 + 3;
+        if (tx + tw > next - 1 || tx + tw > PlotW) continue;
+      }
+      else
+      {
+        // the text; too long: its first word (pulse width without the duty
+        // cycle), never a cut value
+        int room = (cx1 - cx0 - 2) / 8;
+        if (room <= 0) continue;
+        if ((int)strlen(s) > room)
         {
-          Text(PlotX + x0 + 3, yT + 1, c, RGBTRANS, s);
-          textEnd = x0 + 3 + tw;
+          char* sp = f.kind == Dec::Pulse ? strchr(s, ' ') : nullptr;
+          if (!sp || sp - s > room) continue;
+          *sp = 0;
+          tw = strlen(s) * 8;
         }
-        continue;
+        tx = (cx0 + cx1 - tw) / 2;
       }
-      int cx0 = x0 < 0 ? 0 : x0, cx1 = x1 > PlotW ? PlotW : x1;
-      if (cx1 - cx0 < 3)
+      if (tx > textEnd)
       {
-        Bar(PlotX + cx0, yT + 4, PlotX + cx0 + (cx1 > cx0 ? cx1 - cx0 : 1), yB - 4, c);
-        continue;
-      }
-      Bar(PlotX + cx0, yT, PlotX + cx1, yT + 1, c);
-      Bar(PlotX + cx0, yB - 1, PlotX + cx1, yB, c);
-      if (x0 >= 0) Bar(PlotX + x0, yT, PlotX + x0 + 1, yB, c);
-      if (x1 <= PlotW) Bar(PlotX + x1 - 1, yT, PlotX + x1, yB, c);
-      // the text; too long: its first word (pulse width without the duty
-      // cycle), never a cut value
-      int room = (cx1 - cx0 - 2) / 8;
-      if (room > 0 && (int)strlen(s) > room)
-      {
-        char* sp = f.kind == Dec::Pulse ? strchr(s, ' ') : nullptr;
-        if (!sp || sp - s > room) continue;
-        *sp = 0;
-        tw = strlen(s) * 8;
-      }
-      if (room > 0)
-      {
-        int tx = (cx0 + cx1 - tw) / 2;
-        if (tx > textEnd)
-        {
-          Text(PlotX + tx, yT + 1, c, RGBTRANS, s);
-          textEnd = tx + tw;
-        }
+        NoFlicker::Label(PlotX + tx, yT + 1, FrameColor(f), clrBack, s);
+        textEnd = tx + tw;
       }
     }
   }
+
+  // the boxes of the frames of a lane for the columns from the left to the
+  // right (the frames are sorted by their start; a frame may start a little
+  // before the end of the one before it: two at once)
+  struct TFrameBox
+  {
+    struct TBox { int x0, x1; uint16_t c; uint8_t kind; bool edgeL, edgeR; };   // columns x0 .. x1 - 1
+    enum { Full = 1, Short = 2 };       // kind: 0 box, a line of the whole height, a short one
+    int lane, yT;
+    int i = -1;
+    TBox a = {}, b = {};                // the frame now, the next one
+    void Next()
+    {
+      a = b;
+      Load();
+    }
+    void Load()
+    {
+      while (++i < gFrameN)
+      {
+        const Dec::TFrame& f = gFrames[i];
+        if (f.lane != lane) continue;
+        int x0 = SampleToX(f.t0), x1 = SampleToX(f.t1 + 1);
+        if (x1 < 0) continue;
+        if (x0 >= PlotW) break;
+        b.edgeL = x0 >= 0; b.edgeR = x1 <= PlotW;
+        b.kind = 0;
+        if (f.flags & Dec::FlPoint)
+        {
+          if (x0 < 0) continue;
+          x1 = x0 + 2;
+          b.kind = Full;
+        }
+        if (x0 < 0) x0 = 0;
+        if (x1 > PlotW) x1 = PlotW;
+        if (!b.kind && x1 - x0 < 3) b.kind = Short;
+        b.x0 = x0; b.x1 = x1 > x0 ? x1 : x0 + 1;
+        b.c = FrameColor(f);
+        return;
+      }
+      b.x0 = b.x1 = PlotW + 1;          // no more
+    }
+    void Piece(TColumn& col, int x, const TBox& f)
+    {
+      const int yB = yT + 17;
+      if (f.kind == Short) col.Set(yT + 4, yB - 4, f.c);
+      else if (f.kind == Full || (f.edgeL && x == f.x0) || (f.edgeR && x == f.x1 - 1)) col.Set(yT, yB, f.c);
+      else { col.Set(yT, yT + 1, f.c); col.Set(yB - 1, yB, f.c); }
+    }
+    void Draw(TColumn& col, int x)
+    {
+      while (a.x1 <= x) Next();
+      if (a.x0 <= x) Piece(col, x, a);
+      while (b.x0 <= x)
+      {
+        Piece(col, x, b);
+        if (b.x1 > x + 1) break;
+        Load();
+      }
+    }
+  };
 
   // column x of the lane: state and whether it changes inside the column
   void DrawLane(int lane)
@@ -629,97 +690,89 @@ namespace
       yHi = y0 + (h - sw - 2) / 2;
       yLo = yHi + sw;
     }
-    Bar(0, y0, W, y0 + h, clrBack);
-    Bar(0, y0 + h - 1, W, y0 + h, clrGrid);
+    NoFlicker::Begin();
     int ny = role[0] ? (decoded ? y0 + 2 : (yHi + yLo) / 2 - 15) : (yHi + yLo) / 2 - 7;
-    Text(4, ny, clrLane[lane], RGBTRANS, nameLane[lane]);
+    NoFlicker::Label(4, ny, clrLane[lane], clrBack, nameLane[lane]);
     if (role[0])
-      Text(2, ny + 17, clrDim, RGBTRANS, role);
-    if (!gHave || gEvents == 0)
-      return;
-    if (decoded)
-      DrawFrames(lane, yLo + 5);
+      NoFlicker::Label(2, ny + 17, clrDim, clrBack, Lang::T(role));
+    const bool have = gHave && gEvents != 0;
+    if (decoded && have)
+      LabelFrames(lane, yLo + 5);
+    TFrameBox box;
+    box.lane = lane; box.yT = yLo + 5;
+    // the trigger and X1 / X2: dotted lines over all lanes
+    int mark[3] = { -1, -1, -1 };
+    if (gHave) { mark[0] = SampleToX(gTrig); mark[1] = SampleToX(cur[0]); mark[2] = SampleToX(cur[1]); }
+    static const uint16_t clrMark[3] = { clrTrig, clrX1, clrX2 };
+    TColumn col;
+    col.y0 = y0; col.h = h;
     int bit = bitLane[lane];
     uint16_t c = clrLane[lane];
-    int i = La::Find(gEv, gEvents, XToSample(0));
-    int segStart = 0, segLevel = -1;
-    for (int x = 0; x <= PlotW; x++)
+    int i = have ? La::Find(gEv, gEvents, XToSample(0)) : 0;
+    int prev = -1;                      // the level at the end of the last column (-1: none)
+    for (int sx = 0; sx < W; sx++)
     {
-      int level = -1;
-      bool edge = false;
-      if (x < PlotW)
+      int x = sx - PlotX;
+      col.Begin(sx, clrBack);
+      col.Set(y0 + h - 1, y0 + h, clrGrid);
+      if (x >= 0 && x < PlotW)
       {
-        uint32_t s0 = XToSample(x), s1 = XToSample(x + 1);
-        if (s1 > s0) s1--;
-        if (s0 >= gEnd) { level = -2; }
-        else
+        if (have)
         {
-          while (i + 1 < gEvents && La::Time(gEv[i + 1]) <= s0) i++;
-          level = (La::State(gEv[i]) & bit) ? 1 : 0;
-          // changes of this bit within the column
-          for (int j = i + 1; j < gEvents && La::Time(gEv[j]) <= s1; j++)
-            if (((La::State(gEv[j]) & bit) ? 1 : 0) != level) { edge = true; break; }
+          if (decoded) box.Draw(col, x);
+          uint32_t s0 = XToSample(x), s1 = XToSample(x + 1);
+          if (s1 > s0) s1--;
+          if (s0 >= gEnd)
+            prev = -1;
+          else
+          {
+            while (i + 1 < gEvents && La::Time(gEv[i + 1]) <= s0) i++;
+            int level = (La::State(gEv[i]) & bit) ? 1 : 0;
+            // changes of this bit within the column
+            bool edge = false;
+            for (int j = i + 1; j < gEvents && La::Time(gEv[j]) <= s1; j++)
+              if (((La::State(gEv[j]) & bit) ? 1 : 0) != level) { edge = true; break; }
+            int y = level ? yHi : yLo;
+            // a vertical line at a level change between columns or inside a column
+            if (edge || (prev >= 0 && level != prev)) col.Set(yHi, yLo + 2, c);
+            else col.Set(y, y + 2, c);
+            prev = level;
+            if (edge)
+            {
+              // the level at the end of the column
+              uint32_t e = XToSample(x + 1);
+              prev = (La::State(gEv[La::Find(gEv, gEvents, e > 0 ? e - 1 : 0)]) & bit) ? 1 : 0;
+            }
+          }
         }
+        for (int m = 0; m < 3; m++)
+          if (mark[m] == x)
+            for (int y = LaneTop; y < y0 + h; y += 4)
+              col.Set(y, y + 2, clrMark[m]);
       }
-      if (level != segLevel || edge || x == PlotW)
-      {
-        // finish the horizontal segment
-        if (segLevel >= 0 && x > segStart)
-        {
-          int y = segLevel ? yHi : yLo;
-          Bar(PlotX + segStart, y, PlotX + x, y + 2, c);
-        }
-        // vertical line at a level change between columns or inside a column
-        if (x < PlotW && level >= 0 && (edge || (segLevel >= 0 && level != segLevel)))
-          Bar(PlotX + x, yHi, PlotX + x + 1, yLo + 2, c);
-        segStart = x;
-        segLevel = level;
-        if (edge)
-        {
-          // the level at the end of the column
-          uint32_t s1 = XToSample(x + 1);
-          int j = La::Find(gEv, gEvents, s1 > 0 ? s1 - 1 : 0);
-          segLevel = (La::State(gEv[j]) & bit) ? 1 : 0;
-          segStart = x + 1;
-        }
-      }
-    }
-  }
-
-  void DrawMarkers()
-  {
-    if (!gHave)
-      return;
-    int xs[3] = { SampleToX(gTrig), SampleToX(cur[0]), SampleToX(cur[1]) };
-    uint16_t cs[3] = { clrTrig, clrX1, clrX2 };
-    for (int m = 0; m < 3; m++)
-    {
-      int x = xs[m];
-      if (x < 0 || x >= PlotW) continue;
-      for (int y = LaneTop; y < InfoY - 1; y += 4)
-        Bar(PlotX + x, y, PlotX + x + 1, y + 2, cs[m]);
+      col.End();
     }
   }
 
   void DrawInfo()
   {
-    Bar(0, InfoY, W, InfoY + 14, clrBar);
+    Row r(InfoY, 14, clrBar);
     if (!gHave)
+      r.Text(4, clrDim, Lang::T("F1 run   inputs: A, B (threshold), C, D"));
+    else
     {
-      Text(4, InfoY - 1, clrDim, RGBTRANS, "F1 run   inputs: A, B (threshold), C, D");
-      return;
+      char s[64], *p = s;
+      float t1 = SamplesToSec((int64_t)cur[0] - gTrig), t2 = SamplesToSec((int64_t)cur[1] - gTrig);
+      strcpy(p, "X1 "); PutSI(p + 3, t1, "s");
+      r.Text(4, clrX1, s);
+      strcpy(p, "X2 "); PutSI(p + 3, t2, "s");
+      r.Text(r.X() + 8, clrX2, s);
+      float dt = t2 - t1;
+      strcpy(p, "dX "); p = PutSI(p + 3, dt, "s");
+      if (dt != 0) { strcpy(p, " "); p = PutSI(p + 1, 1.0f / (dt < 0 ? -dt : dt), "Hz"); }
+      r.Text(r.X() + 8, clrText, s);
     }
-    char s[64], *p = s;
-    float t1 = SamplesToSec((int64_t)cur[0] - gTrig), t2 = SamplesToSec((int64_t)cur[1] - gTrig);
-    int x = 4;
-    p = s; strcpy(p, "X1 "); p = PutSI(p + 3, t1, "s");
-    x += Text(x, InfoY - 1, clrX1, RGBTRANS, s) + 8;
-    p = s; strcpy(p, "X2 "); p = PutSI(p + 3, t2, "s");
-    x += Text(x, InfoY - 1, clrX2, RGBTRANS, s) + 8;
-    float dt = t2 - t1;
-    p = s; strcpy(p, "dX "); p = PutSI(p + 3, dt, "s");
-    if (dt != 0) { strcpy(p, " "); p = PutSI(p + 1, 1.0f / (dt < 0 ? -dt : dt), "Hz"); }
-    Text(x, InfoY - 1, clrText, RGBTRANS, s);
+    r.End();
   }
 
   void ItemText(int it, char* s)
@@ -758,29 +811,32 @@ namespace
 
   void DrawMenu()
   {
-    Bar(0, MenuY, W, H, clrBack);
     // row 1: settings, row 2: view items
-    int x = 3, y = MenuY;
-    for (int it = 0; it < Items; it++)
+    for (int row = 0, it = 0; row < 2; row++)
     {
-      if (it == ItView) { x = 3; y = MenuY + 14; }
-      char s[48];
-      ItemText(it, s);
-      int w = Lang::Width(s);
-      bool sel = it == nItem;
-      if (sel) Bar(x - 2, y + 1, x + w + 2, y + 14, clrSel);
-      Text(x, y, sel ? clrText : clrDim, RGBTRANS, s);
-      x += w + 6;
+      Row r(MenuY + row * 14, row ? H - MenuY - 14 : 14, clrBack);
+      int x = 3;
+      for (; it < (row ? (int)Items : (int)ItView); it++)
+      {
+        char s[48];
+        ItemText(it, s);
+        const char* t = Lang::T(s);
+        if (it == nItem) r.Box(x, 2, clrText, clrSel, t); else r.Text(x, clrDim, t);
+        x += Lang::Width(t) + 6;
+      }
+      if (row)
+      {
+        // status at the right, its end cut when it would cover the items
+        char st[sizeof(status)];
+        strcpy(st, status);
+        int room = (W - 2 - (x + 2)) / 8;
+        if (room < 0) room = 0;
+        Lang::Cut(st, room);
+        if (st[0])
+          r.Text(W - Lang::Width(st) - 2, statusClr, Lang::T(st));
+      }
+      r.End();
     }
-    // status at the right of row 2, its end cut when it would cover the items
-    char st[sizeof(status)];
-    strcpy(st, status);
-    int room = (W - 2 - (x + 2)) / 8;
-    if (room < 0) room = 0;
-    Lang::Cut(st, room);
-    int w = Lang::Width(st);
-    if (w)
-      Text(W - w - 2, MenuY + 14, statusClr, RGBTRANS, st);
   }
 
   void Status(uint16_t c, const char* s)
@@ -795,30 +851,42 @@ namespace
   // with its edges in the color of the lane, the trigger and X1 / X2
   void DrawZoomBar()
   {
-    Bar(0, BarY, W, BarY + BarH, clrBack);
-    if (!gHave || !gEnd)
-      return;
     const int w = PlotW;
-    Bar(PlotX - 1, BarY, PlotX + w + 1, BarY + BarH, RGB565(505050));
-    uint64_t total = Total8();
-    int a = (int)((uint64_t)viewLeft * w / total), b = (int)(((uint64_t)viewLeft + Span8()) * w / total);
-    if (b < a + 3) b = a + 3;           // a short view stays visible
-    if (b > w) { a -= b - w; b = w; }
-    Bar(PlotX + a, BarY + 1, PlotX + b, BarY + BarH - 1, clrBack);
-    for (int i = 1; i < gEvents; i++)
+    int a = 0, b = 0, mk[3] = { -1, -1, -1 };
+    const bool have = gHave && gEnd;
+    if (have)
     {
-      int ch = La::State(gEv[i]) ^ La::State(gEv[i - 1]);
-      int x = PlotX + (int)((uint64_t)La::Time(gEv[i]) * w / gEnd);
-      for (int l = 0; l < Lanes; l++)
-        if (ch & bitLane[l])
-          Bar(x, BarY + 1 + l, x + 1, BarY + 2 + l, clrLane[l]);
+      uint64_t total = Total8();
+      a = (int)((uint64_t)viewLeft * w / total); b = (int)(((uint64_t)viewLeft + Span8()) * w / total);
+      if (b < a + 3) b = a + 3;         // a short view stays visible
+      if (b > w) { a -= b - w; b = w; }
+      const uint32_t t[3] = { gTrig, cur[0], cur[1] };
+      for (int m = 0; m < 3; m++)
+        mk[m] = (int)((uint64_t)(t[m] < gEnd ? t[m] : gEnd - 1) * w / gEnd);
     }
-    uint32_t mk[3] = { gTrig, cur[0], cur[1] };
-    uint16_t cs[3] = { clrTrig, clrX1, clrX2 };
-    for (int m = 0; m < 3; m++)
+    static const uint16_t cs[3] = { clrTrig, clrX1, clrX2 };
+    NoFlicker::Begin();
+    TColumn col;
+    col.y0 = BarY; col.h = BarH;
+    int i = 1;
+    for (int sx = 0; sx < W; sx++)
     {
-      int x = PlotX + (int)((uint64_t)(mk[m] < gEnd ? mk[m] : gEnd - 1) * w / gEnd);
-      Bar(x, BarY, x + 1, BarY + BarH, cs[m]);
+      int x = sx - PlotX;
+      bool in = have && x >= -1 && x <= w;
+      col.Begin(sx, in ? RGB565(505050) : clrBack);
+      if (in && x >= a && x < b) col.Set(BarY + 1, BarY + BarH - 1, clrBack);
+      if (in)
+      {
+        // the edges of this column
+        int ch = 0;
+        for (; i < gEvents && (int)((uint64_t)La::Time(gEv[i]) * w / gEnd) <= x; i++)
+          ch |= La::State(gEv[i]) ^ La::State(gEv[i - 1]);
+        for (int l = 0; l < Lanes; l++)
+          if (ch & bitLane[l]) col.Set(BarY + 1 + l, BarY + 2 + l, clrLane[l]);
+        for (int m = 0; m < 3; m++)
+          if (mk[m] == x) col.Set(BarY, BarY + BarH, cs[m]);
+      }
+      col.End();
     }
   }
 
@@ -826,10 +894,8 @@ namespace
   {
     DrawRuler();
     DrawZoomBar();
-    Bar(0, LaneTop, W, InfoY - 1, clrBack);
     for (int l = 0; l < Lanes; l++)
       DrawLane(l);
-    DrawMarkers();
     DrawInfo();
   }
 
@@ -2399,58 +2465,58 @@ namespace
   void DrawSetup(int sel, int top)
   {
     Sanitize();
-    Bar(0, 0, W, TitleH, clrBar);
-    Text(4, 0, clrText, clrBar, gPage ? "Generator (Wave Out)" : "Decoder setup");
-    Bar(0, TitleH, W, H - 34, clrBack);
+    { Row r(0, TitleH, clrBar); r.Text(4, clrText, Lang::T(gPage ? "Generator (Wave Out)" : "Decoder setup")); r.End(); }
+    Bar(0, TitleH, W, SetupY, clrBack);
     TParam* p = gPar;
     int n = PageParams(p);
     const int rows = SetupRows();
-    for (int r = 0; r < rows; r++)
+    for (int k = 0; k < rows; k++)
     {
-      int i = top + r;
-      if (i >= n) break;
-      int y = SetupY + r * SetupH;
+      int i = top + k;
       bool hl = i == sel;
-      if (p[i].kind == PkHead)
+      Row r(SetupY + k * SetupH, SetupH, hl ? clrSel : clrBack);
+      if (i < n && p[i].kind == PkHead)
+        r.Text(4, clrWarn, Lang::T(p[i].name));
+      else if (i < n)
       {
-        Text(4, y, clrWarn, RGBTRANS, p[i].name);
-        continue;
-      }
-      if (hl) Bar(0, y, W, y + SetupH, clrSel);
-      Text(12, y, hl ? clrText : clrDim, RGBTRANS, p[i].name);
-      char s[48];
-      ParamText(p[i], s);
-      int x = 148;
-      Text(x, y, clrText, RGBTRANS, s);
-      if (hl && p[i].kind == PkCamIv)
-      {
-        int k = CamIvChar(gDigit);
-        char d[2] = { s[k], 0 };
-        Text(x + k * 8, y, clrBack, clrWarn, d);
-      }
-      if (hl && (p[i].kind == PkHex || p[i].kind == PkDec))
-      {
+        r.Text(12, hl ? clrText : clrDim, Lang::T(p[i].name));
+        char str[48];
+        ParamText(p[i], str);
+        const char* s = Lang::T(str);
         // the edited digit
-        int off = p[i].kind == PkHex ? 2 : 0, nd = Digits(p[i]);
-        int k = off + nd - 1 - gDigit;
-        char d[2] = { s[k], 0 };
-        Text(x + k * 8, y, clrBack, clrWarn, d);
+        int dig = !hl ? -1 : p[i].kind == PkCamIv ? CamIvChar(gDigit) :
+          p[i].kind == PkHex ? 1 + Digits(p[i]) - gDigit : p[i].kind == PkDec ? Digits(p[i]) - 1 - gDigit : -1;
+        if (dig < 0)
+          r.Text(148, clrText, s);
+        else
+        {
+          char d[2] = { str[dig], 0 };
+          str[dig] = 0;
+          r.Text(148, clrText, str);
+          r.Box(148 + dig * 8, 0, clrBack, clrWarn, d);
+          r.Text(r.X(), clrText, str + dig + 1);
+        }
       }
+      // scroll marks
+      if ((k == 0 && top > 0) || (k == rows - 1 && top + rows < n))
+        r.Text(W - 12, clrDim, k ? "v" : "^");
+      r.End();
     }
-    // scroll marks
-    if (top > 0) Text(W - 12, SetupY, clrDim, RGBTRANS, "^");
-    if (top + rows < n) Text(W - 12, SetupY + (rows - 1) * SetupH, clrDim, RGBTRANS, "v");
-    if (gPage)
     {
-      // what will be generated
-      char s[120];
-      GenInfo(s);
-      Lang::Cut(s, 49);
-      Text(4, SetupY + rows * SetupH, clrOk, RGBTRANS, s);
+      const int y = SetupY + rows * SetupH;
+      Row r(y, H - 34 - y, clrBack);
+      if (gPage)
+      {
+        // what will be generated
+        char s[120];
+        GenInfo(s);
+        Lang::Cut(s, 49);
+        r.Text(4, clrOk, Lang::T(s));
+      }
+      r.End();
     }
-    Bar(0, H - 34, W, H, clrBar);
-    Text(4, H - 33, clrDim, RGBTRANS, "Up/Down item  Left/Right change");
-    Text(4, H - 17, clrDim, RGBTRANS, "F1 digit  F2/F3/F4 back (saved)");
+    { Row r(H - 34, 17, clrBar); r.Text(4, clrDim, Lang::T("Up/Down item  Left/Right change")); r.End(); }
+    { Row r(H - 17, 17, clrBar); r.Text(4, clrDim, Lang::T("F1 digit  F2/F3/F4 back (saved)")); r.End(); }
   }
 
   // ------------------------------------------------------------ cam switch: the diagram in a file
@@ -2754,7 +2820,6 @@ namespace
 
   void DrawList(int top, int sel)
   {
-    Bar(0, 0, W, TitleH, clrBar);
     char s[96], *p;
     strcpy(s, Dec::ProtoName[(int)dc.proto]);
     p = s + strlen(s);
@@ -2762,30 +2827,28 @@ namespace
     // the summary of the decoder (Encoder: steps, revolution, duty, phase)
     if (gDecNote[0]) { strcpy(p, "  "); Lang::Copy(p + 2, gDecNote, (int)(sizeof(s) - (p + 2 - s))); }
     Lang::Cut(s, 49);
-    Text(4, 0, clrText, clrBar, s);
-    Bar(0, TitleH, W, H - 16, clrBack);
-    for (int r = 0; r < ListRows; r++)
+    { Row r(0, TitleH, clrBar); r.Text(4, clrText, Lang::T(s)); r.End(); }
+    Bar(0, TitleH, W, ListY, clrBack);
+    for (int k = 0; k < ListRows; k++)
     {
-      int i = top + r;
-      if (i >= gFrameN) break;
-      int y = ListY + r * ListH;
-      if (i == sel) Bar(0, y, W, y + ListH, clrSel);
-      ListLine(i, s, sizeof(s));
-      s[49] = 0;                        // LCD::Print does not clip
-      Text(4, y, i == sel ? clrText : FrameColor(gFrames[i]), RGBTRANS, s);
+      int i = top + k;
+      Row r(ListY + k * ListH, ListH, i == sel ? clrSel : clrBack);
+      if (i < gFrameN)
+      {
+        const Dec::TFrame& f = gFrames[i];
+        // marks of the frames under X1 / X2
+        bool m1 = f.t0 == cur[0];
+        bool m2 = f.t1 + 1 == cur[1] || (f.t0 == cur[1] && (f.flags & Dec::FlPoint));
+        ListLine(i, s, sizeof(s));
+        s[m1 ? 45 : m2 ? 47 : 49] = 0;  // LCD::Print does not clip
+        r.Text(4, i == sel ? clrText : FrameColor(f), Lang::T(s));
+        if (m1) r.Box(W - 36, 0, clrBack, clrX1, "X1");
+        if (m2) r.Box(W - 18, 0, clrBack, clrX2, "X2");
+      }
+      r.End();
     }
-    Bar(0, H - 16, W, H, clrBar);
-    Text(4, H - 16, clrDim, RGBTRANS, "F1 X1  F3 X2  F4 CSV  F2 back");
-    // marks of the frames under X1 / X2
-    for (int r = 0; r < ListRows; r++)
-    {
-      int i = top + r;
-      if (i >= gFrameN) break;
-      int y = ListY + r * ListH;
-      if (gFrames[i].t0 == cur[0]) Text(W - 36, y, clrBack, clrX1, "X1");
-      if (gFrames[i].t1 + 1 == cur[1] || (gFrames[i].t0 == cur[1] && (gFrames[i].flags & Dec::FlPoint)))
-        Text(W - 18, y, clrBack, clrX2, "X2");
-    }
+    Bar(0, ListY + ListRows * ListH, W, H - 16, clrBack);
+    { Row r(H - 16, 16, clrBar); r.Text(4, clrDim, Lang::T("F1 X1  F3 X2  F4 CSV  F2 back")); r.End(); }
   }
 
   // F1: X1 to the start of the selected frame, F3: X2 to its end; back with
@@ -3197,10 +3260,10 @@ namespace
   {
     static const char* const label[GcRows] = { "X", "Y", "Gate", "Gate edge", "Mode", "Count", "X edges", "Y edges", "Sample rate", "Filter" };
     static const char* const edges[3] = { "rising", "falling", "both" };
-    Bar(0, 18, W, 18 + 5 * 15, clrBack);
     for (int r = 0; r < GcRows; r++)
     {
-      int x = r < 5 ? 4 : 200, y = 18 + (r % 5) * 15;
+      int x = r < 5 ? 0 : 196;
+      Row row(18 + (r % 5) * 15, 15, clrBack, x, r < 5 ? 196 : W);
       char s[32];
       if (r < 3) { s[0] = "ABCD"[(int)gcLane[r]]; s[1] = 0; }
       else if (r == 3) strcpy(s, Lang::T(gcFall ? "falling" : "rising"));
@@ -3209,11 +3272,11 @@ namespace
       else if (r < 8) strcpy(s, gcQuad ? "-" : Lang::T(edges[gcEdge[r - 6]]));
       else if (r == 8) PutSI(s, 72e6f / arrDiv[nRate], "S/s");
       else { char* p = PutU(s, gcFlt); strcpy(p, " = "); PutSI(p + 3, (gcFlt + 1) * arrDiv[nRate] / 72e6f, "s"); }
-      Text(x, y, clrDim, RGBTRANS, label[r]);
-      int vx = x + 92, w = Lang::Width(s);
-      if (r == sel) Bar(vx - 3, y, vx + w + 3, y + 15, clrSel);
-      uint16_t c = r < 3 ? clrLane[(int)gcLane[r]] : clrText;
-      Text(vx, y, r == sel ? clrText : c, RGBTRANS, s);
+      row.Text(x + 4, clrDim, Lang::T(label[r]));
+      const char* t = Lang::T(s);
+      if (r == sel) row.Box(x + 96, 3, clrText, clrSel, t);
+      else row.Text(x + 96, r < 3 ? clrLane[(int)gcLane[r]] : clrText, t);
+      row.End();
     }
   }
 
@@ -3238,14 +3301,20 @@ namespace
   const int GcListY = 112, GcLines = 6;
   void GcDrawList()
   {
-    Bar(0, GcListY - 16, W, GcListY + GcLines * 15, clrBack);
-    Text(4, GcListY - 16, clrDim, RGBTRANS, gcQuad ? "window  steps x4    errors     time" : "window      X          Y          time");
+    Row head(GcListY - 16, 16, clrBack);
+    head.Text(4, clrDim, Lang::T(gcQuad ? "window  steps x4    errors     time" : "window      X          Y          time"));
+    head.End();
     int first = gcRows > GcLines ? gcRows - GcLines : 0;
-    for (int i = first; i < gcRows; i++)
+    for (int k = 0; k < GcLines; k++)
     {
-      char s[48];
-      GcRowText(s, GcLog()[i]);
-      Text(4, GcListY + (i - first) * 15, clrText, RGBTRANS, s);
+      Row r(GcListY + k * 15, 15, clrBack);
+      if (first + k < gcRows)
+      {
+        char s[48];
+        GcRowText(s, GcLog()[first + k]);
+        r.Text(4, clrText, s);
+      }
+      r.End();
     }
   }
   // the window now (running) and the totals of the list
@@ -3253,20 +3322,23 @@ namespace
   {
     char s[64], *p;
     int y = GcListY + GcLines * 15 + 1;
-    Bar(0, y, W, H - 16, clrBack);
+    Row r(y, H - 16 - y, clrBack);
     bool open = g.tr >> 31;
     p = s;
     strcpy(p, Lang::T(open ? "open:" : "closed:")); p += strlen(p);
     strcpy(p, "  X "); p = gcQuad ? PutI(p + 4, (int32_t)g.xr) : PutU(p + 4, g.xr);
     strcpy(p, "  Y "); p = PutU(p + 4, g.yr);
     strcpy(p, "  "); PutSI(p + 2, (g.tr & 0x7fffffff) * (float)arrDiv[nRate] / 72e6f, "s");
-    Text(4, y, open ? clrOk : clrDim, RGBTRANS, s);
+    r.Text(4, open ? clrOk : clrDim, s);
     p = s;
     strcpy(p, Lang::T("windows")); p += strlen(p); *p++ = ' ';
     p = PutU(p, g.n);
     if (missed) { strcpy(p, Lang::T(", not in the list ")); p += strlen(p); p = PutU(p, missed); }
     if (gcRows >= GcMax) { strcpy(p, Lang::T(", list full")); }
-    Text(200, y, missed || gcRows >= GcMax ? clrWarn : clrDim, RGBTRANS, s);
+    int x = r.X() > 192 ? r.X() + 8 : 200;
+    Lang::Cut(s, (W - x) / 8);
+    r.Text(x, missed || gcRows >= GcMax ? clrWarn : clrDim, s);
+    r.End();
   }
 
   // GATEnnn.CSV; the name (or the error) on the right of the bottom line
@@ -3649,3 +3721,5 @@ void _HandleAssertion(const char* file, int line, const char* cond)
   BIOS::DBG::Print(" [%d]: %s\n", line, cond);
   while (1);
 }
+
+#include "../../common/smallstr.h"
