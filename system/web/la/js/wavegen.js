@@ -5,7 +5,7 @@
 // (the check of what is generated). Pure functions (test/test_wavegen.js).
 
 const WaveGen = {
-  ver: '20261223c',
+  ver: '20261224a',
   Clock: 72e6,
   MinDiv: 18,
   MaxRuns: 8192,
@@ -394,7 +394,7 @@ const WaveGen = {
     let arr = Math.floor((total + Math.floor(psc / 2)) / psc);
     if (arr < 4) arr = 4;
     const d = Math.max(1, Math.min(99, Math.round(duty)));
-    return { psc, arr, ccr: Math.floor(arr * (100 - d) / 100), real: this.Clock / (psc * arr), duty: d };
+    return { psc, arr, ccr: Math.floor(arr * d / 100), real: this.Clock / (psc * arr), duty: d };
   },
 };
 

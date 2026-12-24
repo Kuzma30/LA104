@@ -729,7 +729,7 @@ static void _BestRational(float x, int nMaxDen, int& p, int& q)
 	// TIM4 channel 1 drives PB6, set the exact timing directly
 	REG32(0x4000082C) = plan.nCnt - 1;      // TIM4_ARR
 	REG32(0x40000828) = plan.nDiv - 1;      // TIM4_PSC
-	REG32(0x40000834) = plan.nCnt * (100 - Settings.Gen.nDuty) / 100; // TIM4_CCR1, same polarity as BIOS
+	REG32(0x40000834) = min(plan.nCnt * Settings.Gen.nDuty / 100, 0xffff); // TIM4_CCR1: the high part (PWM mode 1)
 	REG32(0x40000814) = 1;                  // TIM4_EGR = UG
 #endif
 }
@@ -928,7 +928,7 @@ static float _Log2(float x)
 		_Timer( CPUCLOCK / fFreq, 3, nDiv, nCnt );
 		REG32(0x4000082C) = nCnt - 1;
 		REG32(0x40000828) = nDiv - 1;
-		REG32(0x40000834) = nCnt * (100 - Settings.Gen.nDuty) / 100;
+		REG32(0x40000834) = min(nCnt * Settings.Gen.nDuty / 100, 0xffff);
 #else
 		BIOS::DAC::SetFrequency( (int)(fFreq + 0.5f) );
 #endif

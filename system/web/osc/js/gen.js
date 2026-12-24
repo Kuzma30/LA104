@@ -6,7 +6,7 @@
 // and the timer registers (MEM::Write32), as CCoreGenerator does it.
 
 const Gen = {
-  ver: '20261224a',         // the same in all files (see App.init)
+  ver: '20261224b',         // the same in all files (see App.init)
   CPU: 72e6, MinTicks: 40, SqMax: 12e6, FreqMin: 0.1, MaxSamples: 1024, PeriodSamples: 512,
   FullScaleV: 2.25,         // Wave Out at DAC 0xfff (gabmini WAVEOUT_FULLSCALE_MV)
   // volts of a DAC code and the code of volts: the DAC calibration of
@@ -481,7 +481,7 @@ const GenDev = {
       await link.call('GEN::SetDuty(' + g.duty + ');');
       await this.w32(link, 0x4000082C, r.plan.cnt - 1);    // TIM4_ARR
       await this.w32(link, 0x40000828, r.plan.div - 1);    // TIM4_PSC
-      await this.w32(link, 0x40000834, Math.floor(r.plan.cnt * (100 - g.duty) / 100));   // TIM4_CCR1
+      await this.w32(link, 0x40000834, Math.min(0xffff, Math.floor(r.plan.cnt * g.duty / 100)));   // TIM4_CCR1: the high part
       await this.w32(link, 0x40000814, 1);                 // TIM4_EGR = UG
     } else {
       await this.writeBuf(link, ptr, r.buf);
@@ -518,7 +518,7 @@ const GenDev = {
     if (r.kind === 'square') {
       await this.w32(link, 0x4000082C, t.cnt - 1);
       await this.w32(link, 0x40000828, t.div - 1);
-      await this.w32(link, 0x40000834, Math.floor(t.cnt * (100 - g.duty) / 100));
+      await this.w32(link, 0x40000834, Math.min(0xffff, Math.floor(t.cnt * g.duty / 100)));
     } else {
       await this.w32(link, 0x4000142C, t.cnt - 1);
       await this.w32(link, 0x40001428, t.div - 1);

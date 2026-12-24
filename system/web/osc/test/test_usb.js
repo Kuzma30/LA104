@@ -232,9 +232,11 @@ class FakeDev {
     await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
     ok(/MEM::Read32\(0x40007400\).*MEM::Mask32\(0x40020444,0x1,0x0\).*MEM::Write32\(0x40007408,/.test(dev.log.join(' ')) && GenDev.hwActive, 'noise ' + dev.log.slice(-8).join(' '));
     dev.log = [];
-    Object.assign(g, { wave: 5 });
+    Object.assign(g, { wave: 5, duty: 20 });
     await GenDev.apply(link, g, Gen.update(g), 0x200052c8);
-    ok(/MEM::Mask32\(0x40007400,0x1fff,0x3\); MEM::Write32\(0x40001404,0x3\); GEN::SetMode\(1,0,0\);.*GEN::SetDuty\(50\);.*0x4000082c/.test(dev.log.join(' ')) && !GenDev.hwActive, 'square after noise ' + dev.log.join(' '));
+    ok(/MEM::Mask32\(0x40007400,0x1fff,0x3\); MEM::Write32\(0x40001404,0x3\); GEN::SetMode\(1,0,0\);.*GEN::SetDuty\(20\);.*0x4000082c/.test(dev.log.join(' ')) && !GenDev.hwActive, 'square after noise ' + dev.log.join(' '));
+    // TIM4 channel 1 is PWM mode 1, active high: CCR1 / (ARR + 1) is the duty
+    ok(Math.abs(dev.regs.get(0x40000834) / (dev.regs.get(0x4000082c) + 1) - 0.2) < 0.001, 'duty 20 %: ' + dev.regs.get(0x40000834));
   }
   // miniosc.elf: a setting changed with the keys of the device comes to the page
   {

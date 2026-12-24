@@ -2249,7 +2249,7 @@ namespace
     DAC::SetDuty(gc.duty);
     Reg(TIM4_ARR) = arr - 1;
     Reg(TIM4_PSC) = psc - 1;
-    Reg(TIM4_CCR1) = arr * (100 - gc.duty) / 100;     // same polarity as BIOS
+    Reg(TIM4_CCR1) = arr * gc.duty / 100;             // the high part (PWM mode 1)
     Reg(TIM4_EGR) = 1;
     return true;
   }

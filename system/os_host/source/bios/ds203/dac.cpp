@@ -90,6 +90,14 @@ namespace BIOS
     int duty = 50;
     bool square = true;     // TIM4 drives the square output (not logic high/low)
 
+    // TIM4 channel 1: PWM mode 1, active high, CCR is the high part (it was
+    // the low one: 20 % gave 80 %). 100 % at the longest period: 16 bits
+    int Compare()
+    {
+      int c = (arr + 1) * duty / 100;
+      return c > 0xffff ? 0xffff : c;
+    }
+
     void SetFrequency(int freqHz) 
     {
 		if ( freqHz < 1 )
@@ -115,7 +123,7 @@ namespace BIOS
                           arr = 2;
 			if (arr>0xffff)
                           arr = 0xffff;
-                        ccr = arr * (100-duty) / 100;
+                        ccr = Compare();
 
 			__Set(DIGTAL_PSC, psc);
 			__Set(DIGTAL_ARR, arr);
@@ -138,7 +146,7 @@ namespace BIOS
       duty = dutyPercent;
       if (wave || !square)
         return;             // used by the next square (it was written to TIM4 in any mode)
-      ccr = arr * (100-duty) / 100;
+      ccr = Compare();
       __Set(DIGTAL_CCR, ccr);
     }
 
@@ -153,7 +161,6 @@ namespace BIOS
 
     int GetDuty() 
     {
-      // ccr is the low part (100-duty): the value set (was 100-duty)
       return duty;
     }
 
