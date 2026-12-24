@@ -12,7 +12,8 @@
 //   Left / Right  change the selected value (held: faster)
 //   F1            zero column: automatic zero (input to ground),
 //                 gain column: automatic gain (Ref voltage on the input),
-//                 File row: the action
+//                 File row: the action (AutoGain: the gain of all ranges of
+//                 both channels, Wave Out on CH1 and CH2)
 //   F4            save
 //   F2            exit (twice when not saved)
 //
@@ -49,7 +50,7 @@ namespace
   // rows
   enum { RowRange0 = 0, RowPos = Cal::Ranges, RowRef, RowFile, RowCount };
   const int colX[4] = {64, 136, 224, 296};
-  const char* const fileActions[4] = {"Save", "Reload", "Defaults", "DAC"};
+  const char* const fileActions[5] = {"Save", "Reload", "Defaults", "DAC", "AutoGain"};
 
   Cal::TData data;
   uint8_t sector[512];
@@ -296,12 +297,12 @@ namespace
     else if (r == RowFile)
     {
       int x = colX[0];
-      for (int i = 0; i < 4; i++)
+      for (int i = 0; i < 5; i++)
       {
         bool sel = row == RowFile && fileAction == i;
         const char* name = i == 2 && armedDefaults ? "sure? F1" : fileActions[i];
         line.Item(x, sel, sel ? clrText : clrDim, name);
-        x += strlen(name) * 8 + 24;
+        x += strlen(name) * 8 + 16;
       }
     }
     else
@@ -583,6 +584,89 @@ namespace
     p = PutFix(p + 6, Round(nk * 10000.0f / Cal::KOne), 2);
     strcpy(p, " %");
     Status(clrOk, str);
+  }
+
+  // gain of all ranges, both channels on the calibrated Wave Out
+  void AutoGainAll()
+  {
+    Cal::TDac def;
+    Cal::Default(def);
+    if (data.dac.code[1] == def.code[1] && data.dac.uv[1] == def.uv[1])
+    {
+      Status(clrFail, "AutoGain: calibrate the DAC first (DAC)");
+      return;
+    }
+    int32_t k[2][Cal::AutoRanges];
+    bool good[2] = {true, true};
+    bool stop = false;
+    for (int r = 0; r < Cal::AutoRanges && !stop && (good[0] || good[1]); r++)
+    {
+      char str[52];
+      strcpy(str, "AutoGain, Wave Out on CH1 and CH2: ");
+      strcat(str, Cal::RangeName[r]);
+      Status(clrText, str);
+      int32_t uv = 0, raw[2] = {0, 0};
+      bool clip[2] = {false, false}, captured = true;
+      for (int i = 0; i < 2 * Cal::AutoSteps && !stop; i++)
+      {
+        bool high = i >= Cal::AutoSteps;
+        int code = Cal::DacCode(data.dac, Cal::AutoUv(r, high, i % Cal::AutoSteps));
+        DacOutput(code);
+        TMeas m;
+        if (!Capture(r, Cal::AutoPos(i % Cal::AutoSteps), i % Cal::AutoSteps ? 120 : 250, m))
+        {
+          captured = false;
+          break;
+        }
+        int32_t v = Cal::DacUv(data.dac, code);
+        uv += high ? v : -v;
+        for (int ch = 0; ch < 2; ch++)
+        {
+          raw[ch] += high ? m.mean2048[ch] : -m.mean2048[ch];
+          if (m.min[ch] <= 1 || m.max[ch] >= 254)
+            clip[ch] = true;
+        }
+        stop = KEY::GetKey() == KEY::Escape;
+      }
+      for (int ch = 0; ch < 2; ch++)
+      {
+        k[ch][r] = captured && !clip[ch] ? Cal::AutoK(r, uv, raw[ch]) : 0;
+        if (!k[ch][r])
+          good[ch] = false;
+      }
+    }
+    configKey = 0xffffffff;
+    DacRefApply();
+    if (stop)
+    {
+      Status(RGB565(ffc040), "AutoGain: stopped, nothing changed");
+      return;
+    }
+    for (int ch = 0; ch < 2; ch++)
+      if (good[ch])
+      {
+        int32_t sum = 0;
+        for (int r = 0; r < Cal::Ranges; r++)
+        {
+          Cal::TCurve& cv = Curve(ch, r);
+          if (r < Cal::AutoRanges)
+          {
+            sum += k[ch][r];
+            Cal::SetGain(cv, k[ch][r]);
+          } else if (cv.k == Cal::KOne)     // not calibrated by hand
+            Cal::SetGain(cv, sum / Cal::AutoRanges);
+        }
+      }
+    if (good[0] || good[1])
+      SetModified();
+    for (int r = 0; r < Cal::Ranges; r++)
+      DrawRange(r);
+    if (good[0] && good[1])
+      Status(clrOk, "AutoGain: done, F4 saves (5V, 10V: estimated)");
+    else if (good[0] || good[1])
+      Status(RGB565(ffc040), good[0] ? "AutoGain: CH1 done, CH2: no Wave Out?" : "AutoGain: CH2 done, CH1: no Wave Out?");
+    else
+      Status(clrFail, "AutoGain: no Wave Out on CH1 and CH2?");
   }
 
   bool Save()
@@ -1136,7 +1220,7 @@ namespace
           DacRefApply();
         break;
       case RowFile:
-        fileAction = (fileAction + (d > 0 ? 1 : 3)) % 4;
+        fileAction = (fileAction + (d > 0 ? 1 : 4)) % 5;
         armedDefaults = false;
         break;
     }
@@ -1155,6 +1239,9 @@ namespace
         break;
       case 3:
         EnterDac();
+        break;
+      case 4:
+        AutoGainAll();
         break;
       default:
         if (!armedDefaults)

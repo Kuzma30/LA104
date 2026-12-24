@@ -128,6 +128,30 @@ namespace Cal
     c.k = k;
   }
 
+  // Automatic gain of the ranges up to 2 V/div from the DAC: two voltages,
+  // each as AutoSteps points spread over about one ADC step and over several
+  // positions (the mean is finer than the 8 bits of the ADC and evens out
+  // its unequal steps). The gain comes from the difference,
+  // so the zero has no influence. On 5 and 10 V/div the DAC (2.5 V) moves
+  // the ADC by a few steps only: too coarse, they get the mean of the others.
+  enum { AutoRanges = 6, AutoSteps = 8, AutoLowMv = 100 };
+  inline int AutoPos(int i) { return 80 + 5 * i; }
+  inline int32_t AutoUv(int r, bool high, int i)
+  {
+    static const int16_t top[AutoRanges] = {200, 400, 800, 2000, 2500, 2450};
+    return (high ? top[r] : AutoLowMv) * 1000 + RangeMv[r] * 5 * i;
+  }
+  // K from the difference of the voltages and of the ADC values (1/2048), both
+  // sums of AutoSteps points; 0: no signal or not plausible
+  inline int32_t AutoK(int r, int32_t uv, int32_t raw2048)
+  {
+    // less than half a division: the channel is not on the Wave Out
+    if (raw2048 < 16 * 2048 * AutoSteps)
+      return 0;
+    float k = (uv / 1000.0f) * 65536.0f * 2048.0f / ((float)raw2048 * RangeMv[r]);
+    return k < KMin || k > KMax ? 0 : (int32_t)(k + 0.5f);
+  }
+
   // zero from measured points: pos[i], mean ADC value in 1/2048 (n of them,
   // ascending positions). With fewer than three the line goes through the
   // measured ones; with one point the slope of the old curve is kept.

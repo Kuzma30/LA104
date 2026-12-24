@@ -18,7 +18,7 @@ Range  CH1 zero  gain     CH2 zero  gain
 10V    128.10    100.00%  127.40     99.85%
 Position  128
 Ref       1.000 V              for the gain (F1)
-File      Save   Reload   Defaults   DAC
+File      Save  Reload  Defaults  DAC  AutoGain
 CH1 1V pos 128  ADC 128.37 (127-130)
 Vavg 8.1 mV   zero 128.33
 <status>
@@ -63,6 +63,16 @@ Gain, per channel and range, after its zero:
 2. Set Ref to that voltage (Left / Right on the Ref row).
 3. Select the range row and the gain column of the channel, F1.
 4. Check: Vavg = Ref. With a negative voltage set Ref negative.
+
+All gains at once (`AutoGain` on the File row): Wave Out on CH1 and CH2, the DAC
+calibrated before (its page, with a voltmeter). For 50 mV .. 2 V/div the DAC
+gives two voltages, each as 8 points spread over one ADC step and over the
+positions 80 .. 115; the gain is made from the difference, the zeros stay as they are (measure
+them with the inputs on ground, not with the DAC: near 0 V it is not linear).
+It takes about 20 s, F2 stops it. On 5 and 10 V/div the 2.5 V of the DAC are a few
+ADC steps only: a gain that is still 100 % becomes the mean of the others, one set
+by hand stays. For an exact one use an external source (at least 6.5 V and 13 V).
+A channel without the signal is not changed. F4 saves.
 
 The probe setting of the oscilloscope is not used here: calibrate with the
 voltage on the input (x1).

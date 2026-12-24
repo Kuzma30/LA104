@@ -42,6 +42,28 @@ int main()
   ok(!DacCal::Load(sector) && DacCal::Mv(29491) == 1240, "a wrong sum changes nothing");
   memset(sector, 0xff, sizeof(sector));
   ok(!DacCal::Load(sector), "no file");
+  // AutoGain of MiniCal against a channel with a gain error, an offset, 8 bits
+  d.dac.code[0] = 143; d.dac.uv[0] = 100000; d.dac.code[1] = 1476; d.dac.uv[1] = 1000000;
+  for (int r = 0; r < Cal::AutoRanges; r++)
+    for (int k = 2048; k <= 3000; k += 34)
+      for (int zero = -4; zero <= 4; zero++)
+      {
+        int32_t uv = 0, raw = 0;
+        bool clip = false;
+        for (int i = 0; i < 2 * Cal::AutoSteps; i++)
+        {
+          int s = i >= Cal::AutoSteps ? 1 : -1;
+          int code = Cal::DacCode(d.dac, Cal::AutoUv(r, s > 0, i % Cal::AutoSteps));
+          int32_t v = Cal::DacUv(d.dac, code);
+          int adc = (int)(zero + Cal::AutoPos(i % Cal::AutoSteps) + v / 1000.0 * 65536 / k / Cal::RangeMv[r] + 0.5);
+          clip = clip || adc >= 254;
+          uv += s * v;
+          raw += s * adc * 2048;
+        }
+        ok(!clip, "AutoGain in the range of the ADC");
+        ok(abs(Cal::AutoK(r, uv, raw) - k) <= k / 100, "AutoGain within 1 %");
+      }
+  ok(Cal::AutoK(4, 2380000 * 8, 2048) == 0, "no signal");
   printf(fails ? "%d failed\n" : "all ok\n", fails);
   return fails != 0;
 }

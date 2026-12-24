@@ -292,7 +292,7 @@ Both write \file{MINICAL.CFG} on the disk; the oscilloscope reads it at start.
 
 \file{minical.elf} edits the table of zero and gain for every V/div range (50 mV to 10 V) of CH1
 and CH2. The screen has a table (\ui{Range}, \ui{CH1 zero}, \ui{gain}, \ui{CH2 zero}, \ui{gain}), the rows \ui{Position},
-\ui{Ref} (the known voltage for the gain) and \ui{File} (\ui{Save}, \ui{Reload}, \ui{Defaults}), and two lines of a
+\ui{Ref} (the known voltage for the gain) and \ui{File} (\ui{Save}, \ui{Reload}, \ui{Defaults}, \ui{DAC}, \ui{AutoGain}), and two lines of a
 live measurement (mean of 60 ms, whole periods of 50 and 60 Hz).
 
 {\tablefont
@@ -323,6 +323,13 @@ the row \ui{Point 1}. Do the same with the code 3072 and \ui{Point 2}. Do not ta
 the output is not linear near its limits. Check some voltages in \ui{Target}, save with \key{F4}. The \ui{DC}
 level of the generators in the oscilloscope and \file{minigen.elf} and of the web page follows this
 calibration; without it 0 to 2.75 V are assumed.
+
+\textbf{All gains at once.} After the calibration of the DAC connect the Wave Out to CH1 and CH2, select
+\ui{AutoGain} in the row \ui{File}, press \key{F1}; after about 20 s save with \key{F4} (\key{F2} during the
+measurement stops it without a change). The ranges 50 mV to 2 V are measured; for 5 and 10 V the
+voltage of the generator is too low: a gain that is still 100 \% becomes the mean of the others. More
+exact: an external source of at least 6.5 and 13 V. The zeros are not changed, calibrate them
+with the inputs on ground. A channel without the signal stays as it was.
 
 \chapter{Oscilloscope (\file{miniosc})}\label{sec:3}
 
