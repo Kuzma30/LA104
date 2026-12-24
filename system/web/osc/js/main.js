@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261224c',
+  ver: '20261224d',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
@@ -45,7 +45,16 @@ const App = {
     Scope.onStatus = (text, kind) => this.setStatus(text, kind);
     Scope.onState = () => this.renderHeader();
     Scope.onDevice = () => { Scope.save(); this.renderAll(); };
-    Scope.onConnect = () => { GenDev.mirror = null; GenDev.hwActive = false; GenDev.r = null; if (Scope.S.gen.on) this.genApply(); this.renderAll(); };
+    Scope.onConnect = () => {
+      GenDev.mirror = null; GenDev.hwActive = false; GenDev.r = null; GenDev.syn = null;
+      // the generator of the device as it is; an older miniosc.elf: the page's
+      Scope.job('genopen', async link => {
+        if (await GenDev.synOpen(link)) await this.genPull(link);
+        else if (Scope.S.gen.on) this.genApply();
+      });
+      this.renderAll();
+    };
+    Scope.onGenPoll = link => this.genPull(link);
     this.genPreview();
     setInterval(() => this.genTick(), 40);
     this.pidTimer();
@@ -1063,7 +1072,8 @@ const App = {
     const r = g.on ? this.genR : Gen.update(Object.assign({}, g, { wave: 0, offset: 0, mod: 0 }));
     Scope.job('gen', async link => {
       try {
-        await GenDev.apply(link, g, r, Scope.bufPtr);
+        if (GenDev.syn) await GenDev.push(link, g);
+        else await GenDev.apply(link, g, r, Scope.bufPtr);
         this.genError = '';
       } catch (e) {
         this.genError = e.message;
@@ -1073,13 +1083,26 @@ const App = {
       }
     });
   },
+  // the settings of the generator of the device into the page
+  async genPull(link) {
+    const S = Scope.S;
+    // not while the page changes them or its PID regulator has the output
+    const busy = () => this.genT || performance.now() - (this.genLive || -1e4) < 1500 || Scope.hasJob('gen') || S.pid.mode !== 'off';
+    if (!GenDev.syn || busy() || !(await GenDev.pull(link)) || busy()) return;
+    if (!GenDev.merge(S.gen)) return;
+    this.genPreview(); Scope.save();
+    this.renderHeader(); this.updateFront();
+    if (S.panel === 'gen') this.renderPanel();
+    this.updateLive();
+  },
   genChanged(live) {
+    this.genLive = live ? performance.now() : 0;    // a slider is being moved
     this.genPreview();
     this.drawGen();
     this.updateLive();
     Scope.save();
     clearTimeout(this.genT);
-    if (!live) this.genT = setTimeout(() => this.genApply(), 120);
+    this.genT = live ? null : setTimeout(() => { this.genT = null; this.genApply(); }, 120);
   },
   genTick() {
     const S = Scope.S;
@@ -1100,7 +1123,7 @@ const App = {
       if (r.kind === 'square') L.push('TIM4 ' + r.plan.div + ' × ' + r.plan.cnt);
       else L.push(r.plan.samples + ' ' + t('samples') + (r.plan.cycles > 1 ? ', ' + r.plan.cycles + ' ' + t('periods') : '') + ', ' + DS.si(fsr, 'S/s'));
       if (r.kind === 'hw') L.push(t('DAC hardware wave') + ', ' + t('amplitude') + ' ' + r.hw.peak + ' ' + t('codes'));
-      if (r.mod) L.push(r.exactMod ? t('Modulation in the buffer (exact)') : t('Modulation by the page (about 25 steps/s)') +
+      if (r.mod) L.push((r.exactMod ? t('Modulation in the buffer (exact)') : GenDev.syn ? t('Modulation by the device') : t('Modulation by the page (about 25 steps/s)')) +
         (r.mod === M.Am && GenDev.r && GenDev.r.amMissing ? ' — ' + t('not in miniosc.elf') : ''));
       else if (g.mod && !r.mod) L.push(t('No AM for this wave'));
     }
@@ -1192,6 +1215,9 @@ const App = {
         this.liveSpan('gampl', () => g.ampl + ' %')));
       p.append(this.row(g.wave === W.Dc ? t('Level') : t('Offset'), this.slider(0, 100, g.offset, v => set('offset', v, true), v => set('offset', v)),
         this.liveSpan('goff', () => DS.si(Gen.volts(4095 * g.offset / 100), 'V'))));
+      if (g.wave === W.Dc) p.append(this.row('', this.num(+Gen.volts(4095 * g.offset / 100).toFixed(3), v => {
+        set('offset', Math.round(Gen.code(v) / 4095 * 10000) / 100); this.renderPanel();
+      }, { step: 0.01, min: 0 }), 'V'));
       if (g.wave !== W.Dc && g.wave !== W.Noise && g.wave !== W.TriHw) p.append(this.row('', this.check(t('DDS (more periods in the buffer, exact frequency)'), g.dds, v => set('dds', v))));
     }
     const pre = h('pre', { class: 'readout' });
@@ -1210,7 +1236,7 @@ const App = {
         p.append(this.row(t('Time'), this.num(g.sweepTime, v => set('sweepTime', Math.max(0.01, v)), { step: 'any' }), 's'));
         p.append(this.row(t('Scale'), this.seg([[false, t('Linear')], [true, t('Log')]], !!g.sweepLog, v => set('sweepLog', v))));
       }
-      if (g.mod) p.append(h('p', { class: 'hint' }, t('AM / FM faster than 1/128 of the carrier is exact (in the buffer); slower ones and the sweep are done by the page, about 25 steps per second (the device does 500).')));
+      if (g.mod && !GenDev.syn) p.append(h('p', { class: 'hint' }, t('AM / FM faster than 1/128 of the carrier is exact (in the buffer); slower ones and the sweep are done by the page, about 25 steps per second (the device does 500).')));
     }
     if (g.wave === W.Volatile) {
       p.append(this.section(t('Custom wave')));
@@ -1248,7 +1274,10 @@ const App = {
     p.append(this.section(t('PID regulator')));
     p.append(this.row(t('Mode'), this.seg([['off', t('Off')], ['sim', t('Simulation')], ['run', t('Run')]], P.mode, v => {
       P.mode = v; this.pid.reset(0); this.pidSim = 0; Scope.save();
-      if (v === 'off') { GenDev.r = null; this.genApply(); }
+      GenDev.r = null;
+      if (v === 'off') this.genApply();
+      // the generator of the device stops its own modulation first
+      else if (v === 'run' && GenDev.syn) Scope.job('gen', link => GenDev.push(link, Object.assign({}, S.gen, { on: false })));
       this.pidTimer(); this.renderPanel();
     })));
     if (P.mode !== 'off') {

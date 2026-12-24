@@ -19,6 +19,10 @@
 //   GEN::SetMode / SetFrequency / GetFrequency / SetDuty (the DAC of the
 //   BIOS), GEN::Am (0: not here), MEM::GetBufferPtr (the wave buffer of the
 //   generator of miniosc, 1024 samples), MEM::Write(address, "hex"),
+//   GEN::Ptr(0 the settings from Gen.Wave on, 1 the custom wave, 2 its
+//   length): the page reads and writes them with MEM::*, GEN::Update()
+//   applies them (the generator of the device makes the signal, its screen
+//   shows them), GEN::Sum(): changes with any of them (keys of the device)
 //   MEM::Mask32(address, mask, value)
 // The device changes its settings with its keys; the page reads them back
 // (OSC::Get / Set):
@@ -303,6 +307,44 @@ namespace OscWeb
 	}
 	static int GenAm() { return 0; }
 
+	// the settings of the generator as the page knows them (web/osc gen.js
+	// GenDev.F): the offsets from Gen.Wave
+	#pragma GCC diagnostic push
+	#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+	typedef CSettings::Generator TGen;
+	#define GEN_AT( f, n ) static_assert( offsetof( TGen, f ) - offsetof( TGen, Wave ) == n, #f )
+	GEN_AT( nScale, 16 ); GEN_AT( nOffset, 20 ); GEN_AT( nDuty, 24 ); GEN_AT( nFrequency, 32 );
+	GEN_AT( nModMode, 36 ); GEN_AT( fModRate, 40 ); GEN_AT( fModDepth, 44 ); GEN_AT( fSweepFrom, 48 );
+	GEN_AT( fSweepTo, 52 ); GEN_AT( fSweepTime, 56 ); GEN_AT( nSweepLog, 60 ); GEN_AT( nDds, 61 );
+	#pragma GCC diagnostic pop
+
+	static uint8_t* GenPtr(int id)
+	{
+		return id == 0 ? (uint8_t*)&Settings.Gen.Wave :
+			id == 1 ? CCoreGenerator::GetVolatile() : (uint8_t*)&CCoreGenerator::GetVolatileLen();
+	}
+	static int GenSum()
+	{
+		uint32_t s = 0;
+		for ( int i = 0; i < 62 + 256 + 4; i++ )
+			s = s * 33 + ( i < 62 ? GenPtr( 0 )[i] : i < 62 + 256 ? GenPtr( 1 )[i - 62] : GenPtr( 2 )[i - 62 - 256] );
+		return s & 0x7fffffff;
+	}
+	static int GenUpdate()
+	{
+		CCoreGenerator::Update();
+		CWnd& menu = app.m_wndMenuGenerator;
+		if ( menu.IsVisible() )
+		{
+			// the items take the settings
+			menu.OnMessage( NULL, ToWord('L', 'D'), 0 );
+			menu.OnMessage( NULL, ToWord('L', 'E'), 0 );
+		}
+		s_bDirty = true;
+		s_lChanged = BIOS::SYS::GetTick();
+		return GenSum();
+	}
+
 	static int Key(int k) { g_nWebKey = k; return 0; }
 	static int Auto() { app.AutoSet(); return 0; }
 
@@ -317,6 +359,7 @@ namespace OscWeb
 		{ "OSC::FreqHw", (uintptr_t)FreqHw },
 		{ "GEN::SetMode", (uintptr_t)BIOS::DAC::SetMode }, { "GEN::SetFrequency", (uintptr_t)BIOS::DAC::SetFrequency },
 		{ "GEN::GetFrequency", (uintptr_t)BIOS::DAC::GetFrequency }, { "GEN::SetDuty", (uintptr_t)BIOS::DAC::SetDuty },
+		{ "GEN::Ptr", (uintptr_t)GenPtr }, { "GEN::Sum", (uintptr_t)GenSum }, { "GEN::Update", (uintptr_t)GenUpdate },
 		{ "GEN::Am", (uintptr_t)GenAm }, { "MEM::GetBufferPtr", (uintptr_t)GetBufferPtr },
 		{ "MEM::Write", (uintptr_t)MemWrite }, { "MEM::Mask32", (uintptr_t)Mask32 },
 	};

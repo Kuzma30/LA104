@@ -70,7 +70,9 @@ generator with `GEN::*` and `MEM::*`); miniosc.elf
 - Mask test: Reset, Collect, Expand, Blur, pass / fail counters, beep / stop.
 - FFT (Hann, rectangle, Blackman, flat top) with the fundamental, H2..H9 in dBc
   and THD.
-- Generator (Wave Out) as on the device (`js/gen.js` is gabmini
+- Generator (Wave Out): one with that of the device, both ways (its keys show
+  on the page within a second; before 0158 the page set the registers). As
+  on the device (`js/gen.js` is gabmini
   CoreGenerator, tested against it): DC, sine HQ / LQ, triangle, sawtooth,
   square (duty), cardiac, noise and triangle of the DAC hardware, a custom wave
   (drawn, from a wave, from a period of CH1, CSV); amplitude, offset, the

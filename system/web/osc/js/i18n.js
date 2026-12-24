@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261224c',         // the same in all files (see App.init)
+  ver: '20261224d',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -93,6 +93,7 @@ const I18n = {
     'DDS (more periods in the buffer, exact frequency)': 'DDS (кілька періодів у буфері, точна частота)',
     'DC level': 'Рівень', 'set': 'задано', 'periods': 'періодів', 'DAC hardware wave': 'апаратний сигнал ЦАП',
     'amplitude': 'амплітуда', 'codes': 'кодів', 'Modulation in the buffer (exact)': 'Модуляція в буфері (точна)',
+    'Modulation by the device': 'Модуляція приладом',
     'Modulation by the page (about 25 steps/s)': 'Модуляція сторінкою (близько 25 кроків/с)',
     'not in miniosc.elf': 'немає в miniosc.elf', 'No AM for this wave': 'Для цього сигналу AM немає',
     'Swing': 'Розмах', 'p-p': 'p-p', 'middle': 'середина', 'Not connected: preview only': 'Не з\'єднано: лише перегляд',

@@ -1,7 +1,7 @@
 // Settings, the device (configuration, acquisition loop) and the demo signals.
 
 const Scope = {
-  ver: '20261224c',         // the same in all files (see App.init)
+  ver: '20261224d',         // the same in all files (see App.init)
   S: null,            // settings (saved in the browser)
   link: null,         // UsbLink when connected
   demo: false,
@@ -246,6 +246,11 @@ const Scope = {
         await this.pollFreqHw();
         // the settings changed with the keys of the device
         await this.pollDevice();
+        // the generator: changed with the keys of the device, or read back
+        if (this.onGenPoll && performance.now() - (this.genPoll || 0) >= 1000) {
+          this.genPoll = performance.now();
+          await this.onGenPoll(this.link);
+        }
         if (this.state === 'stop') { await this.sleep(30); continue; }
         const mode = this.S.trig.mode;
         const ready = await this.link.ret('OSC::Ready();');

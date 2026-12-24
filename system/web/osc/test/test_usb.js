@@ -45,6 +45,9 @@ class FakeDev {
       } else if (/OSC::Ready/.test(cmd)) text('{ret:' + (this.ready++ % 3 === 2 ? 1 : 0) + '}');
       else if (/MEM::GetBufferPtr/.test(cmd)) text('{ret:536871000}');
       else if (/OSC::SetPeak/.test(cmd)) text('{ret:1}');
+      else if (this.gen && (m = /GEN::Ptr\((\d)\)/.exec(cmd))) text('{ret:' + [0x20006900, 0x20006a01, 0x20006b04][+m[1]] + '}');
+      else if (this.gen && /GEN::(Sum|Update)/.test(cmd)) { let s = 0; for (const [a, v] of this.mem) if (a >= 0x20006900 && a < 0x20006b08) s = (s * 33 + v * (a & 0xfff)) % 2147483647; text('{ret:' + s + '}'); }
+      else if (/GEN::Ptr/.test(cmd)) text('{ret:-2}');
       else if (/GEN::Am/.test(cmd)) text('{ret:536880000}');
       else if (/OSC::FreqHw/.test(cmd)) text('{ret:' + (this.fhw ? this.fhw.shift() : 0) + '}');
       else if (/CAL::Load/.test(cmd)) text('{ret:' + (this.cal ? 0x20005408 : 0) + '}');
@@ -59,6 +62,7 @@ class FakeDev {
         else { let v = 0; for (let i = 3; i >= 0; i--) v = v * 256 + (this.mem.get(a + i) || 0); text('{ret:' + (v | 0) + '}'); }
       }
       else if (/MEM::GetBufferSize/.test(cmd)) text('{ret:2048}');
+      else if ((m = /MEM::Write32\(0x(2[0-9a-f]{7}),0x([0-9a-f]+)\)/.exec(cmd))) { const a = parseInt(m[1], 16), v = parseInt(m[2], 16); for (let i = 0; i < 4; i++) this.mem.set(a + i, (v >>> (8 * i)) & 255); text('{ret:0}'); }
       else if ((m = /MEM::Write32\(0x([0-9a-f]+),0x([0-9a-f]+)\)/.exec(cmd))) { this.regs.set(parseInt(m[1], 16), parseInt(m[2], 16)); text('{ret:0}'); }
       else if ((m = /MEM::Mask32\(0x([0-9a-f]+),0x([0-9a-f]+),0x([0-9a-f]+)\)/.exec(cmd))) {
         const a = parseInt(m[1], 16), o = this.regs.has(a) ? this.regs.get(a) : 3;
@@ -266,6 +270,56 @@ class FakeDev {
     dev.old = true; dev.log = []; dev.get = dev.get.slice(); dev.get[2] = 3;
     Scope.devPoll = 0; await Scope.pollDevice(); Scope.devPoll = 0; await Scope.pollDevice();
     ok(changed === 3 && S.ch[0].range === 3 && dev.log.length === 43, 'older miniosc.elf: one by one ' + dev.log.length);
+  }
+  // the settings of the generator of miniosc.elf, both ways
+  {
+    const link = new UsbLink(), dev = new FakeDev('split');
+    link.device = dev; link.readLoop();
+    ok(!(await GenDev.synOpen(link)) && GenDev.syn === null, 'older miniosc.elf: no GEN::Ptr');
+    dev.gen = true;
+    const B = 0x20006900, raw = new Uint8Array(64), dv = new DataView(raw.buffer);
+    const put = () => raw.forEach((v, i) => dev.mem.set(B + i, v));
+    const get = () => { const b = Uint8Array.from({ length: 64 }, (x, i) => dev.mem.get(B + i) || 0); return GenDev.decode(b); };
+    // the device: DC 45 %, sine settings behind it
+    raw[0] = 0; dv.setInt32(16, 0x10000, true); dv.setInt32(20, 29491, true); dv.setInt32(24, 50, true); dv.setFloat32(32, 1234.5, true);
+    dv.setFloat32(40, 10, true); dv.setFloat32(44, 50, true); dv.setFloat32(48, 100, true); dv.setFloat32(52, 10000, true); dv.setFloat32(56, 5, true); raw[60] = 1; raw[61] = 1;
+    put();
+    const g = Object.assign(Gen.defaults(), { on: false, wave: 0, offset: 27 });
+    ok(await GenDev.synOpen(link) && await GenDev.pull(link) && GenDev.merge(g), 'device settings read');
+    ok(g.on && g.wave === 0 && g.offset === 45 && g.freq === 1234.5, 'device -> page ' + JSON.stringify([g.on, g.wave, g.offset, g.freq]));
+    ok(!(await GenDev.pull(link)) && !GenDev.merge(g), 'nothing new');
+    // the page: another level, only this field is written
+    dev.log = []; g.offset = 31.5;
+    await GenDev.push(link, g);
+    ok(dev.log.length === 2 && /^MEM::Write\(0x20006914,/.test(dev.log[0]) && dev.log[1] === 'GEN::Update();' && get().offset === 20644, 'page -> device ' + dev.log.join(' '));
+    // a key of the device since the last reading stays when the page changes another field
+    dev.mem.set(B + 24, 20);
+    g.offset = 40; await GenDev.push(link, g);
+    ok(get().duty === 20 && await GenDev.pull(link) && GenDev.merge(g) && g.duty === 20 && g.offset === 40, 'both at once ' + JSON.stringify([get().duty, g.duty, g.offset]));
+    // a level of 10 mV steps of the device is not moved by the page
+    const lv = new DataView(new ArrayBuffer(4)); lv.setInt32(0, 23622, true); for (let i = 0; i < 4; i++) dev.mem.set(B + 20 + i, lv.getUint8(i));
+    await GenDev.pull(link); GenDev.merge(g); g.freq = 2e6; await GenDev.push(link, g);
+    ok(get().offset === 23622 && get().freq === 2e6, 'exact level kept ' + get().offset);
+    // off and on again
+    g.wave = 1; g.offset = 50; await GenDev.push(link, g);
+    g.on = false; await GenDev.push(link, g);
+    ok(get().wave === 0 && get().offset === 0, 'off: DC 0');
+    await GenDev.pull(link);
+    ok(!GenDev.merge(g) && !g.on && g.wave === 1 && g.offset === 50, 'off read back: the wave is kept');
+    g.on = true; await GenDev.push(link, g);
+    ok(get().wave === 1 && get().offset === 32768, 'on again ' + JSON.stringify(get()));
+    // the keys of the device: off by DC 0
+    dev.mem.set(B, 0); for (let i = 0; i < 4; i++) dev.mem.set(B + 20 + i, 0);
+    await GenDev.pull(link);
+    ok(GenDev.merge(g) && !g.on && g.wave === 1, 'device off');
+    // the custom wave, both ways
+    Object.assign(g, { on: true, wave: 9, offset: 50, vol: Array.from({ length: 64 }, (x, i) => i * 4), volLen: 64 });
+    await GenDev.push(link, g);
+    ok(dev.mem.get(0x20006a01 + 63) === 252 && dev.mem.get(0x20006b04) === 64 && get().wave === 9, 'custom wave written');
+    dev.mem.set(0x20006a01 + 5, 99); await GenDev.pull(link);
+    ok(GenDev.merge(g) && g.vol[5] === 99 && g.vol.length === 64, 'custom wave read');
+    ok(dev.log.every(c => c.length < 64), 'commands fit a packet');
+    GenDev.syn = null;
   }
   console.log(fails ? fails + ' failed' : 'all ok');
   process.exit(fails ? 1 : 0);

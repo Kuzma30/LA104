@@ -6,7 +6,7 @@
 // and the timer registers (MEM::Write32), as CCoreGenerator does it.
 
 const Gen = {
-  ver: '20261224c',         // the same in all files (see App.init)
+  ver: '20261224d',         // the same in all files (see App.init)
   CPU: 72e6, MinTicks: 40, SqMax: 12e6, FreqMin: 0.1, MaxSamples: 1024, PeriodSamples: 512,
   FullScaleV: 2.75,         // Wave Out at DAC 0xfff without a calibration (common/daccal.h)
   // volts of a DAC code and the code of volts: the DAC calibration of
@@ -410,6 +410,113 @@ const GenDev = {
     if (!R) return '';
     return 'DMA ' + this.hex(R.cmar) + ' n=' + R.cndtr + ' ccr=' + this.hex(R.ccr) + '\nTIM7 psc=' + R.psc + ' arr=' + R.arr +
       ' cr1=' + this.hex(R.cr1) + ' dier=' + this.hex(R.dier) + '\nDAC_CR ' + this.hex(R.dac) + '  ' + (this.lastCheck || '');
+  },
+
+  // ---- the generator of the device (miniosc.elf 0158) -----------------
+  // The settings are those of the device (Settings.Gen): the page writes
+  // what changed and GEN::Update applies it, the keys of the device change
+  // them too (GEN::Sum differs, read again). The device makes the signal,
+  // the slow modulations and the sweep. Older programs: syn is null, the
+  // page sets the registers itself (apply).
+  // F: offset from Gen.Wave and type (b byte, i int, f float), checked by
+  // the static_asserts of OscWeb.cpp
+  F: { wave: [0, 'b'], scale: [16, 'i'], offset: [20, 'i'], duty: [24, 'i'], freq: [32, 'f'], mod: [36, 'b'], modRate: [40, 'f'],
+       modDepth: [44, 'f'], sweepFrom: [48, 'f'], sweepTo: [52, 'f'], sweepTime: [56, 'f'], sweepLog: [60, 'b'], dds: [61, 'b'] },
+  Size: 64,
+  syn: null,          // { set, vol, len (addresses), sum, raw (bytes read last), wave (the custom wave of the device) }
+
+  async synOpen(link) {
+    this.syn = null;
+    const p = [];
+    for (let i = 0; i < 3; i++) p.push((await link.ret('GEN::Ptr(' + i + ');')) >>> 0);
+    if (p.some(a => a < 0x20000000 || a >= 0x20010000)) return false;
+    this.syn = { set: p[0], vol: p[1], len: p[2], sum: null, raw: null, wave: null };
+    return true;
+  },
+  async rdBytes(link, a, n) {
+    const b = new Uint8Array((n + 3) & ~3), dv = new DataView(b.buffer);
+    for (let i = 0; i < n; i += 4) dv.setUint32(i, (await link.ret('MEM::Read32(' + this.hex(a + i) + ');')) >>> 0, true);
+    return b.slice(0, n);
+  },
+  async wrBytes(link, a, b) {
+    for (let o = 0; o < b.length; o += 16)
+      await link.call('MEM::Write(' + this.hex(a + o) + ',"' + Array.from(b.slice(o, o + 16), x => x.toString(16).padStart(2, '0')).join('') + '");');
+  },
+  // the settings of the page as the fields of the device; off: DC, 0 V
+  fields(g) {
+    return { wave: g.on ? g.wave : 0, scale: Math.round(g.ampl * 655.36), offset: g.on ? Math.round(g.offset * 655.36) : 0, duty: Math.round(g.duty),
+             freq: Math.fround(g.freq), mod: g.mod, modRate: Math.fround(g.modRate), modDepth: Math.fround(g.modDepth), sweepFrom: Math.fround(g.sweepFrom),
+             sweepTo: Math.fround(g.sweepTo), sweepTime: Math.fround(g.sweepTime), sweepLog: g.sweepLog ? 1 : 0, dds: g.dds ? 1 : 0 };
+  },
+  decode(raw) {
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.length), o = {};
+    for (const k in this.F) { const [a, t] = this.F[k]; o[k] = t === 'b' ? raw[a] : t === 'i' ? dv.getInt32(a, true) : dv.getFloat32(a, true); }
+    return o;
+  },
+  // levels: the page has them in percent (1/4096 is one code of the DAC)
+  sameField(k, a, b) { return k === 'scale' || k === 'offset' ? Math.abs(a - b) <= 4 : a === b; },
+  // the settings read from the device; true: read (it had changed)
+  async pull(link) {
+    const s = this.syn, sum = await link.ret('GEN::Sum();');
+    if (sum === s.sum) return false;
+    s.raw = await this.rdBytes(link, s.set, this.Size);
+    if (s.raw[0] === Gen.W.Volatile) {
+      const n = new DataView((await this.rdBytes(link, s.len, 4)).buffer).getInt32(0, true);
+      s.wave = n > 0 && n <= 256 ? await this.rdBytes(link, s.vol, n) : null;
+    }
+    s.sum = sum;
+    return true;
+  },
+  // what the device has, into the settings of the page; true: changed
+  merge(g) {
+    const s = this.syn, d = this.decode(s.raw), have = this.fields(g);
+    let ch = false;
+    const num = v => { const x = +v.toPrecision(7); return Math.fround(x) === v ? x : +v.toPrecision(9); };
+    for (const k in this.F) {
+      if (this.sameField(k, have[k], d[k])) continue;
+      ch = true;
+      // off (DC, 0 V): the page keeps its wave and level for On
+      if ((k === 'wave' || k === 'offset') && d.wave === 0 && d.offset === 0) continue;
+      if (k === 'scale') g.ampl = Math.round(d.scale / 65.536) / 10;
+      else if (k === 'offset') g.offset = Math.round(d.offset / 6.5536) / 100;
+      else if (k === 'sweepLog' || k === 'dds') g[k] = !!d[k];
+      else g[k] = this.F[k][1] === 'f' ? num(d[k]) : d[k];
+    }
+    if (!ch && d.wave !== Gen.W.Volatile) return false;
+    const on = !(d.wave === 0 && d.offset === 0);
+    if (g.on !== on) {
+      g.on = on; ch = true;
+      if (on) { g.wave = d.wave; g.offset = Math.round(d.offset / 6.5536) / 100; }
+    }
+    if (d.wave === Gen.W.Volatile && s.wave && (!g.vol || g.vol.length !== s.wave.length || s.wave.some((x, i) => x !== g.vol[i]))) {
+      g.vol = Array.from(s.wave); g.volLen = g.vol.length; ch = true;
+    }
+    return ch;
+  },
+  // the settings of the page to the device
+  async push(link, g) {
+    const s = this.syn;
+    if (!s.raw) await this.pull(link);
+    const want = this.fields(g), have = this.decode(s.raw), raw = s.raw.slice(), dv = new DataView(raw.buffer);
+    if (want.wave === Gen.W.Volatile) {
+      const v = Uint8Array.from(Gen.vol(g));
+      if (!s.wave || s.wave.length !== v.length || v.some((x, i) => x !== s.wave[i])) {
+        await this.wrBytes(link, s.vol, v);
+        await this.w32(link, s.len, v.length);
+        s.wave = v;
+      }
+    }
+    for (const k in this.F) {
+      if (this.sameField(k, want[k], have[k]) && !(k === 'offset' && !g.on && have.offset)) continue;
+      const [a, t] = this.F[k];
+      if (t === 'b') raw[a] = want[k]; else if (t === 'i') dv.setInt32(a, want[k], true); else dv.setFloat32(a, want[k], true);
+      await this.wrBytes(link, s.set + a, raw.slice(a, a + (t === 'b' ? 1 : 4)));
+    }
+    await link.ret('GEN::Update();');
+    s.raw = raw;
+    s.sum = null;                       // read back at the next poll
+    // the buffer and the DAC are now as the device has set them
+    this.mirror = null; this.hwActive = false; this.r = null; this.lastRegs = null;
   },
 
   // the first word of the buffer read back
