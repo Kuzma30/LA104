@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261224b',         // the same in all files (see App.init)
+  ver: '20261224c',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -105,8 +105,8 @@ const I18n = {
       'Малюйте період мишею; 0 .. 255 — повний розмах амплітуди. Щонайменше 16 вибірок ЦАП на період.',
     'PID regulator': 'ПІД-регулятор', 'Simulation': 'Симуляція', 'Set point': 'Уставка', 'Period': 'Період',
     'Measured': 'Виміряно', 'Error': 'Похибка', 'Steps': 'Кроків', 'no new capture': 'немає нового захоплення',
-    'Run: CH1 (the mean of the newest samples) is the measured value, Wave Out a DC level 0 .. 2.25 V. Simulation: a first order system (0.5 s), no output.':
-      'Запуск: CH1 (середнє найновіших вибірок) — виміряне значення, Wave Out — постійний рівень 0 .. 2,25 В. Симуляція: система першого порядку (0,5 с), без виходу.',
+    'Run: CH1 (the mean of the newest samples) is the measured value, Wave Out a DC level 0 .. 2.75 V. Simulation: a first order system (0.5 s), no output.':
+      'Запуск: CH1 (середнє найновіших вибірок) — виміряне значення, Wave Out — постійний рівень 0 .. 2,75 В. Симуляція: система першого порядку (0,5 с), без виходу.',
     'USB speed test': 'Тест швидкості USB', 'Measuring...': 'Вимірювання...', 'Not connected': 'Не з\'єднано',
     'Answer (command + reply)': 'Відповідь (команда + відповідь)', 'Bulk rate (without the command)': 'Швидкість потоку (без команди)',
     'Stream of the logic analyzer': 'Потік логічного аналізатора', 'changes/s (18 bit words)': 'змін/с (18-бітні слова)',

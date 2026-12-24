@@ -2,6 +2,7 @@
 #include <MainWnd.h>
 #include <Oscilloscope/Meas/MeasCore.h>
 #include <Oscilloscope/Core/CoreOscilloscope.h>
+#include "../../../../common/daccal.h"
 
 namespace Tools
 {
@@ -284,6 +285,8 @@ namespace Tools
 			return false;
 		bool bRead = BIOS::FAT::Read( p ) == BIOS::FAT::EOk;
 		BIOS::FAT::Close();
+		if ( bRead )
+			DacCal::Load( p );      // the voltage of the Wave Out
 		uint32_t* pHead = (uint32_t*)p;
 		// version 3: gain K after every curve (MiniCal), version 2: K = 1
 		int nItem = QinSize + QoutSize + ( pHead[1] == 3 ? 4 : 0 );

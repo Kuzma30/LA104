@@ -316,6 +316,14 @@ apply a known DC voltage (for 1 V/div: 2 to 4 V), set \ui{Ref}, select the gain 
 \ui{Vavg} = \ui{Ref}. Calibrate with the voltage on the input (probe ×1): the probe setting of the
 oscilloscope is not used here.
 
+\textbf{DAC (Wave Out).} The row \ui{File}, action \ui{DAC} (\key{F3}, then \key{F1}) opens the page that
+calibrates the output with a voltmeter; take the probes off the output. Row \ui{Code}: \key{F3} sets the
+code 1024; enter the reading of the voltmeter in \ui{Vmeas} (\key{F1}: digit by digit); press \key{F1} on
+the row \ui{Point 1}. Do the same with the code 3072 and \ui{Point 2}. Do not take the codes 0 and 4095:
+the output is not linear near its limits. Check some voltages in \ui{Target}, save with \key{F4}. The \ui{DC}
+level of the generators in the oscilloscope and \file{minigen.elf} and of the web page follows this
+calibration; without it 0 to 2.75 V are assumed.
+
 \chapter{Oscilloscope (\file{miniosc})}\label{sec:3}
 
 \section{Screen layout}\label{sec:3.1}
@@ -1164,7 +1172,7 @@ Item & Values \\
 \ui{Waveform} & \ui{DC}, \ui{Sin HQ}, \ui{Sin LQ}, \ui{Triangle}, \ui{Sawtooth}, \ui{Square}, \ui{Cardiac}, \ui{Noise}, \ui{Tri HW}, \ui{Volatile} \\
 \ui{Frequency} & from 0.1 Hz; the maximum depends on the waveform (the square wave up to 12 MHz) \\
 \ui{Amplitude} & in percent of the full scale \\
-\ui{Offset} (\ui{Level} for \ui{DC}) & in percent (for \ui{DC}: voltage) \\
+\ui{Offset} (\ui{Level} for \ui{DC}) & in percent (for \ui{DC}: the voltage by the DAC calibration, section~\ref{sec:2.6}, steps of 10 mV) \\
 \ui{Duty} & duty cycle of the \ui{Square} wave (the item appears only for it) \\
 \bottomrule
 \end{tabular}}

@@ -1,13 +1,26 @@
 #include <library.h>
 #include "MainWnd.h"
+#include "../../common/daccal.h"
 
 CMainWnd app;
+
+// the voltage of the Wave Out: MINICAL.CFG (MiniCal, page DAC)
+static __attribute__((noinline)) void _LoadDacCal()
+{
+    uint8_t sector[512];
+    if ( BIOS::FAT::Open( "MINICAL.CFG", BIOS::FAT::IoRead ) != BIOS::FAT::EOk )
+        return;
+    if ( BIOS::FAT::Read( sector ) == BIOS::FAT::EOk )
+        DacCal::Load( sector );
+    BIOS::FAT::Close();
+}
 
 #ifdef _ARM
 __attribute__((__section__(".entry")))
 #endif
 int _main(void)
 {    
+    _LoadDacCal();
     app.Create();
     app.WindowMessage( CWnd::WmPaint );
 

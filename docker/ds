@@ -113,6 +113,7 @@ t_host() {
   cpp keys ../os_host/test test_keys.cpp -std=c++17 -O1 || bad=1
   cpp usb common/test usb_test.cpp -std=c++17 -O1 -I.. || bad=1
   cpp quadrev common/test test_quadrev.cpp -std=c++17 || bad=1
+  cpp daccal common/test test_daccal.cpp -std=c++17 || bad=1
   cpp lang common/test test_lang.cpp -std=c++17 || bad=1
   for t in decode gen vcd wave; do cpp "logic $t" 66_logic/test test_$t.cpp -std=c++17 -O1 -I../source || bad=1; done
   cpp ftime 68_ftime/test test_ftime.cpp -O1 || bad=1

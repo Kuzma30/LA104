@@ -6,9 +6,9 @@
 // and the timer registers (MEM::Write32), as CCoreGenerator does it.
 
 const Gen = {
-  ver: '20261224b',         // the same in all files (see App.init)
+  ver: '20261224c',         // the same in all files (see App.init)
   CPU: 72e6, MinTicks: 40, SqMax: 12e6, FreqMin: 0.1, MaxSamples: 1024, PeriodSamples: 512,
-  FullScaleV: 2.25,         // Wave Out at DAC 0xfff (gabmini WAVEOUT_FULLSCALE_MV)
+  FullScaleV: 2.75,         // Wave Out at DAC 0xfff without a calibration (common/daccal.h)
   // volts of a DAC code and the code of volts: the DAC calibration of
   // MINICAL.CFG (MiniCal) when the device has it, else 0 .. FullScaleV
   volts(code) {
@@ -540,7 +540,7 @@ const GenDev = {
 };
 
 // PID regulator (gabmini Pid/CorePid.h): CH1 is the measured value, Wave Out
-// the output (DC level 0 .. 2.25 V)
+// the output (DC level 0 .. 2.75 V)
 class Pid {
   constructor() { this.reset(0); }
   reset(out) { this.i = out; this.first = true; this.err = this.p = this.d = 0; this.out = out; this.prev = 0; }

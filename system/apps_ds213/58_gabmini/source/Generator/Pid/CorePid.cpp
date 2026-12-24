@@ -1,9 +1,7 @@
 #include "CorePid.h"
 #include <MainWnd.h>
 
-#ifndef WAVEOUT_FULLSCALE_MV
-#define WAVEOUT_FULLSCALE_MV 2250
-#endif
+#include "../../../../common/daccal.h"
 
 namespace CorePid
 {
@@ -19,7 +17,7 @@ namespace CorePid
 
 	float OutputMax()
 	{
-		return WAVEOUT_FULLSCALE_MV / 1000.0f;
+		return DacCal::uvFull / 1000000.0f;
 	}
 
 	const CPid& Pid() { return s_pid; }
@@ -88,8 +86,7 @@ namespace CorePid
 
 		if ( s_nMode == Run )
 		{
-			int nDac = (int)(fOut / OutputMax() * BIOS::DAC::SampleMaxValue + 0.5f);
-			CCoreGenerator::PidOutput( nDac );
+			CCoreGenerator::PidOutput( DacCal::CodeOf( (int)(fOut * 1000.0f + 0.5f) ) );
 		} else
 		{
 			float fAlpha = fDt / (SimTau + fDt);

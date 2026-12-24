@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261224b',
+  ver: '20261224c',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
@@ -1264,7 +1264,7 @@ const App = {
           t('Output') + ' ' + DS.si(q.out, 'V') + '\n' + t('Error') + ' ' + DS.si(q.err, 'V') + '\n' +
           'P ' + q.p.toFixed(3) + '  I ' + q.i.toFixed(3) + '  D ' + q.d.toFixed(3) + '\n' + t('Steps') + ' ' + this.pidSteps;
       }));
-      p.append(h('p', { class: 'hint' }, t('Run: CH1 (the mean of the newest samples) is the measured value, Wave Out a DC level 0 .. 2.25 V. Simulation: a first order system (0.5 s), no output.')));
+      p.append(h('p', { class: 'hint' }, t('Run: CH1 (the mean of the newest samples) is the measured value, Wave Out a DC level 0 .. 2.75 V. Simulation: a first order system (0.5 s), no output.')));
     }
     this.drawGen();
   },
