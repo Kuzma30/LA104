@@ -859,6 +859,31 @@ module tb_scope;
         H_L = 0; #GPIO; bus_read(w);
         check("pulse 80000 > 70000: trigger", (w & 16'h0020) != 0);
 
+        // Auto without a trigger (miniosc.elf CCoreOscilloscope::ForceTrigger):
+        // the FPGA waits for an edge that does not come, then unconditional,
+        // depth, restart: one piece from the start (sample 151); the ones
+        // before it are older (Sampler::FreeSkip)
+        for (nstep = 0; nstep < 3; nstep = nstep + 1) begin
+            mci_half = nstep == 0 ? 6944 : nstep == 1 ? 6944 * 5 : 6944 * 24;
+            set_param(1, 8'd128); set_param(0, 8'h11);    // CH_C rising, CH_C is quiet
+            clr_w; #(5000 * 2 * mci_half);
+            H_L = 0; #GPIO; bus_read(w); ok = (w & 16'h0028) == 0;     // waits
+            set_param(0, 8'h20); set_param(6, 8'hff); set_param(7, 8'h0f);
+            clr_w;
+            while (!(w & 16'h0008)) begin #(1000000); H_L = 0; #GPIO; bus_read(w); end
+            npair = 0; prevmin = -1;
+            for (i = 0; i < 4096; i = i + 1) begin
+                H_L = 0; #GPIO; bus_read(hi); H_L = 1; #GPIO; bus_read(lo);
+                if (i > 151) begin
+                    if (prevmin >= 0 && ((lo[7:0] - prevmin) & 8'hff) != 3) npair = npair + 1;
+                    prevmin = lo[7:0];
+                end
+            end
+            $display("     sample clock / %0d: %0d splices in 3944 samples", mci_half / 6944, npair);
+            check("auto, no trigger: one piece", ok && npair == 0);
+        end
+        mci_half = 6944;
+
         // the FIFO still works after the counter accesses
         mci_half = 6944;
         acquire(8'h20, 8'd100, 16'd10, 4);

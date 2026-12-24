@@ -56,7 +56,7 @@ static uint32_t s_nConfigGeneration = 0;
 	FpgaBus::SetAdc( PeakFactor() == 0 && Sampler::Period( (int)Settings.Time.Resolution ) == 1 );
 }
 
-/*static*/ void CCoreOscilloscope::ApplyBuffer()
+/*static*/ void CCoreOscilloscope::ApplyBuffer(int nExtra)
 {
 	ApplyAdc();
 	// one screen: the FPGA stops writing (Full) after the screen
@@ -64,7 +64,7 @@ static uint32_t s_nConfigGeneration = 0;
 	Sampler::SetPeak( nK > 0 );
 	int nLength = BufferLength();
 	Sampler::SetLength( nLength );
-	int nCapture = Sampler::CaptureLength();
+	int nCapture = Sampler::CaptureLength() + nExtra;
 	if ( nK > 0 )
 	{
 		// two FIFO words (min, max) per sample; after the trigger mode, it
@@ -148,8 +148,24 @@ static uint32_t s_nConfigGeneration = 0;
 	s_nConfigGeneration++;
 }
 
+static bool s_bForced = false;
+
+/*static*/ bool CCoreOscilloscope::Forced()
+{
+	return s_bForced;
+}
+
+/*static*/ void CCoreOscilloscope::ForceTrigger()
+{
+	s_bForced = true;
+	BIOS::ADC::ConfigureTrigger(0, 0, BIOS::ADC::ETriggerType::None, BIOS::ADC::EInput::CH1 );
+	ApplyBuffer( Sampler::FreeSkip );
+	Sampler::RestartFree();
+}
+
 /*static*/ void CCoreOscilloscope::ConfigureTrigger()
 {
+	s_bForced = false;
 	if ( Settings.Trig.Sync == CSettings::Trigger::_None || Settings.Trig.Sync == CSettings::Trigger::_Scan )
 	{
 		BIOS::ADC::ConfigureTrigger(0, 0, BIOS::ADC::ETriggerType::None, BIOS::ADC::EInput::CH1 );

@@ -41,6 +41,13 @@ namespace Sampler
 	// restart of the acquisition; at slow time bases the reading is moved to
 	// the write pointer, so an unfinished buffer has only new samples
 	void Restart();
+	// the same for an acquisition without a trigger condition in Auto
+	// (CCoreOscilloscope::ForceTrigger): the FPGA starts at once, the 150
+	// samples (pairs) before the start are of the time before the restart.
+	// Copy leaves FreeSkip out, so all from InvalidFirst (30) on is one piece
+	enum { FreeSkip = 122 };
+	void RestartFree();
+	bool Free();
 	// the stored samples are no longer valid (time base / V/div changed while
 	// the acquisition runs): nothing is shown until new samples come
 	void Discard();

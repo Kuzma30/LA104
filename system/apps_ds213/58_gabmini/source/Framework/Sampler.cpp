@@ -274,17 +274,35 @@ namespace Sampler
 		return _Period( (int)Settings.Time.Resolution ) * BIOS::ADC::NumSamples >= 72000000LL / 20;
 	}
 
+	static bool bFree = false;              // RestartFree
+
 	void Restart()
 	{
 		BIOS::ADC::Restart(0);
 		bSynced = false;
+		bFree = false;
 #ifdef DS203
-		if ( !_Slow() || bPeakMode )
+		// None: the FPGA starts at once and fills the buffer. SkipToWrite
+		// could read a word while it starts, then the read pointer was set
+		// from the previous start: a frame of two pieces now and then
+		if ( !_Slow() || bPeakMode || Settings.Trig.Sync == CSettings::Trigger::_None )
 			return;
 		// read up to the write pointer (FIFO empty), not when the trigger
 		// started (its first read sets the read pointer)
 		bSynced = FpgaBus::SkipToWrite();
 #endif
+	}
+
+	void RestartFree()
+	{
+		BIOS::ADC::Restart(0);
+		bSynced = false;
+		bFree = true;
+	}
+
+	bool Free()
+	{
+		return bFree;
 	}
 
 	void Discard()
@@ -304,6 +322,15 @@ namespace Sampler
 		_Captured();
 		uint8_t* p = memory;
 		int nCap = _CaptureLen();
+		if ( bFree )
+		{
+			// the samples before the start (peak: pairs of words)
+			int nMax = ( bCapPeak ? (int)PeakSamples : (int)Samples ) - FreeSkip;
+			if ( nCap > nMax )
+				nCap = nMax;
+			for ( int i = FreeSkip * ( bCapPeak ? 2 : 1 ); i > 0; i-- )
+				BIOS::ADC::Get();
+		}
 		nValid = nCap;
 		if ( bNew )
 			nSequence++;

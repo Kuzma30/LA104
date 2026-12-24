@@ -1,6 +1,7 @@
 #include "MainWnd.h"
 #include <Oscilloscope/Core/Roll.h>
 #include "Oscilloscope/Core/AutoSet.h"
+#include "Oscilloscope/Core/FpgaBus.h"
 
 CMainWnd* CMainWnd::m_pInstance = nullptr;
 CSettings m_Settings; // TODO:!
@@ -349,6 +350,10 @@ void CMainWnd::AutoSet()
 	} else
 	if ( nMsg == WmTick && !DecodeUi::Hold() )
 	{
+		// restarted during a capture without the trigger condition (V/div,
+		// Run): the trigger back before that buffer is taken as triggered
+		if ( CCoreOscilloscope::Forced() && !Sampler::Free() )
+			CCoreOscilloscope::ConfigureTrigger();
 		BIOS::ADC::EState state = BIOS::ADC::GetState();
 
 		bool ready = state != BIOS::ADC::EState::Offline && state != BIOS::ADC::EState::Busy;
@@ -379,6 +384,17 @@ void CMainWnd::AutoSet()
 
 		// None: no trigger condition, the FPGA fills the buffer right after
 		// the restart: every full buffer is shown (free running)
+		if ( triggered && !bStopped && Sampler::Free() )
+		{
+			// Auto without a trigger: the whole buffer in one piece (see
+			// ForceTrigger below), then the trigger gets its chance again.
+			// m_lLastAcquired stays, the next one comes without the timeout
+			Sampler::Copy();
+			CCoreOscilloscope::ConfigureTrigger();
+			m_lLastRequested = lNow;
+			_MaskTest();
+			CWnd::WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
+		} else
 		if ( triggered && !bStopped && !m_lHoldUntil )
 		{
 			m_lLastAcquired = lNow;
@@ -420,7 +436,34 @@ void CMainWnd::AutoSet()
 		// 3 s so that the screen keeps updating (roll-like behaviour).
 		int nAutoTimeout = Settings.Runtime.m_nScreenDuration * (Sampler::Length() / 300) + 100;
 		nAutoTimeout = max(500, min(nAutoTimeout, 3000));
-		if ( lNow - m_lLastAcquired > nAutoTimeout && lNow - m_lLastRequested > screenDuration)
+		bool bTimeout = lNow - m_lLastAcquired > nAutoTimeout && lNow - m_lLastRequested > screenDuration;
+#ifdef DS203
+		// Buffers up to 0.3 s (2 ms/div): one acquisition without the trigger
+		// condition. Reading while the FPGA writes gave pieces of different
+		// time (at 2 us/div a new one every 150 samples). Slower time bases
+		// show what has come so far (below)
+		int nBufferMs = Settings.Runtime.m_nScreenDuration * Sampler::Length() / 300;
+		if ( Sampler::Free() )
+		{
+			// waits for the full buffer; it always comes, else (a program
+			// error) the trigger again
+			if ( lNow - m_lLastRequested > nBufferMs + 500 )
+			{
+				CCoreOscilloscope::ConfigureTrigger();
+				m_lLastRequested = lNow;
+			}
+		} else
+		if ( bTimeout && nBufferMs <= 300 )
+		{
+			// started meanwhile: it is the trigger, the buffer gets full
+			if ( !( FpgaBus::Status() & FpgaBus::StStart ) )
+			{
+				CCoreOscilloscope::ForceTrigger();
+				m_lLastRequested = lNow;
+			}
+		} else
+#endif
+		if ( bTimeout )
 		{
 // If we enter this point, we will lost buffer-full synchronization - because we immediatelly 
 // request new transfer after the wptr reaches end of screen. So the "FULL" flag will be never
