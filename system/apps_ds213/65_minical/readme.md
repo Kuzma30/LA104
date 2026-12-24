@@ -9,6 +9,10 @@ Build: `./build_ds203.sh` (needs `system/os_library/build/libbios_ds203.so`
 and `tools/elfstrip/elfstrip`), copy `build/65mcal03.elf` to the device
 (for example as `minical.elf`).
 
+The web page `system/web/cal` (https://kuzma30.github.io/LA104/) does the same
+from the computer, with a guided calibration; while it measures, the live
+measurement on the screen waits. Commands `MCAL::*` in `source/main.cpp`.
+
 ## Screen
 
 ```

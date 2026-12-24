@@ -3,7 +3,7 @@
 // over the link and the statistics of the results. No DOM (test_pages.js).
 
 const Fpt = {
-  ver: '20261223a',
+  ver: '20261224a',
 
   // the order of the device (FPT::Run); need: the channels Wave Out must be
   // on (bits 0..3: CH_A..CH_D); rc: the network of group B

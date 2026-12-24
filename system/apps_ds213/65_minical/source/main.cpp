@@ -1327,6 +1327,90 @@ namespace
   }
 }
 
+// ---------------------------------------------------------------- web page
+// system/web, page cal/ (BIOS::WEB, app 7): the page does the arithmetic of
+// the calibration, the device measures and keeps the data.
+//   MCAL::Get()    the calibration as the file (Cal::Write) in the sector
+//                  buffer, returns its address (read with MEM::Read32)
+//   MCAL::Apply()  the sector buffer (changed with MEM::Write32) becomes the
+//                  calibration, 0: not valid
+//   MCAL::Save()   MINICAL.CFG, 1: saved
+//   MCAL::Load()   MINICAL.CFG read again
+//   MCAL::Dac(c)   the code on the Wave Out, -1: off (or the Ref)
+//   MCAL::Meas(range, position, settle ms)  "mean1,mean2,min1,max1,min2,max2"
+//                  (the means in 1/2048), {ret:1}
+namespace
+{
+  bool webUsed = false;
+  uint32_t webTick = 0;
+
+  // the live measurement of the device waits while the page works
+  void WebMark()
+  {
+    webUsed = true;
+    webTick = SYS::GetTick();
+    configKey = 0xffffffff;
+  }
+  int WebGet()
+  {
+    Cal::Write(data, sector);           // asked every second: no WebMark
+    return (int)(uintptr_t)sector;
+  }
+  void WebRedraw(const char* str)
+  {
+    if (ed.target != EdNone)
+      EndEdit();
+    page = 0;
+    DrawAll();
+    Status(clrText, str);
+  }
+  int WebApply()
+  {
+    WebMark();
+    if (!Cal::Read(data, sector))
+      return 0;
+    modified = true;
+    WebRedraw("changed by the web page, F4 saves");
+    return 1;
+  }
+  int WebSave()
+  {
+    WebMark();
+    return Save();
+  }
+  int WebLoad()
+  {
+    WebMark();
+    Load(false);
+    return 1;
+  }
+  int WebDac(int code)
+  {
+    WebMark();
+    if (code < 0)
+      DacRefApply();
+    else
+      DacOutput(min(code, (int)Cal::DacMax));
+    return 1;
+  }
+  int WebMeas(int r, int pos, int settle)
+  {
+    WebMark();
+    TMeas m;
+    if (!Capture(r & 7, pos & 255, max(0, min(settle, 1000)), m))
+      return 0;
+    WEB::Print("%d,%d,%d,%d,%d,%d", m.mean2048[0], m.mean2048[1], m.min[0], m.max[0], m.min[1], m.max[1]);
+    webTick = SYS::GetTick();
+    return 1;
+  }
+
+  const WEB::TProc arrWeb[] = {
+    { "MCAL::Get", (uintptr_t)WebGet }, { "MCAL::Apply", (uintptr_t)WebApply },
+    { "MCAL::Save", (uintptr_t)WebSave }, { "MCAL::Load", (uintptr_t)WebLoad },
+    { "MCAL::Dac", (uintptr_t)WebDac }, { "MCAL::Meas", (uintptr_t)WebMeas },
+  };
+}
+
 #ifdef _ARM
 __attribute__((__section__(".entry")))
 #endif
@@ -1339,19 +1423,22 @@ int _main(void)
   Status(statusClr, str);
   ADC::Enable(true);
 
+  WEB::Start(7, arrWeb, sizeof(arrWeb) / sizeof(arrWeb[0]));
   uint32_t lastLive = 0;
   while (true)
   {
+    WEB::Poll();
     KEY::EKey key = KEY::GetKey();
     if (key != KEY::None && !OnKey(key))
       break;
     uint32_t now = SYS::GetTick();
-    if (page == 0 && now - lastLive >= 300 && key == KEY::None)
+    if (page == 0 && now - lastLive >= 300 && key == KEY::None && !(webUsed && now - webTick < 3000))
     {
       UpdateLive();
       lastLive = SYS::GetTick();
     }
   }
+  WEB::Stop();
   DacOff();
   return 0;
 }

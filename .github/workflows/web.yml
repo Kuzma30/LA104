@@ -34,6 +34,7 @@ jobs:
           node test/test_pages.js
           (cd osc && for t in test/test_*.js; do node $t; done)
           (cd la && for t in test/test_*.js; do node $t; done)
+          (cd cal && for t in test/test_*.js; do node $t; done)
       - name: sigrok decoders with CPython
         working-directory: system/web/la/sigrok
         run: |

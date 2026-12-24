@@ -15,6 +15,7 @@ Ui.add({
   'Frequency response': 'АЧХ', 'Frequency over time': 'Частота від часу',
   'Multimeter: voltage, frequency, duty': 'Мультиметр: напруга, частота, заповнення',
   'FPGA tester: series of tests': 'Тестер ПЛІС: серії тестів',
+  'Calibration: Wave Out, zero, gain; guided': 'Калібрування: Wave Out, нуль, підсилення; майстер',
   'While a program with a web page runs, the USB disk of the DS203 is away; it comes back at the exit of the program (F2).':
     'Поки працює програма з веб-сторінкою, USB-диск DS203 недоступний; він повертається після виходу з програми (F2).',
   'Needs Chrome or Edge, the site on https://kuzma30.github.io/LA104/ or on http://localhost:8203/ (serve.py) and the OS of patch 0101 or newer.':
@@ -45,8 +46,8 @@ const Start = {
     const apps = document.getElementById('apps');
     apps.textContent = '';
     const text = { 1: 'Oscilloscope, generator, decoders', 2: 'Logic analyzer, generator, decoders', 3: 'Frequency response', 4: 'Frequency over time',
-      5: 'Multimeter: voltage, frequency, duty', 6: 'FPGA tester: series of tests' };
-    for (const a of [1, 2, 3, 4, 5, 6])
+      5: 'Multimeter: voltage, frequency, duty', 6: 'FPGA tester: series of tests', 7: 'Calibration: Wave Out, zero, gain; guided' };
+    for (const a of [1, 2, 3, 4, 5, 6, 7])
       apps.append(h('div', { class: 'app' }, h('b', null, Route.elf[a]), T(text[a]), h('div', { class: 'hint' }, Route.pages[a] + '/')));
     document.getElementById('help').textContent = T('While a program with a web page runs, the USB disk of the DS203 is away; it comes back at the exit of the program (F2).') +
       ' ' + T('Needs Chrome or Edge, the site on https://kuzma30.github.io/LA104/ or on http://localhost:8203/ (serve.py) and the OS of patch 0101 or newer.');

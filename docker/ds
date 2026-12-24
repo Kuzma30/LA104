@@ -128,7 +128,7 @@ t_host() {
 t_web() {
   say "Тести веб-сторінок"; local bad=0 t p d
   run "pages" in_dir $S/web node test/test_pages.js || bad=1
-  for p in osc la; do
+  for p in osc la cal; do
     for t in $S/web/$p/test/test_*.js; do run "$p $(basename $t .js)" in_dir $S/web/$p node $t || bad=1; done
   done
   d=$(mktemp -d); unzip -q $S/web/la/sigrok/decoders.zip -d $d

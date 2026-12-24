@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DS203 calibration (WebUSB)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../common/site.css?v=20261224a">
+<style>
+.main { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; }
+.main h2 { margin: 0 0 6px; font: 600 18px system-ui, sans-serif; }
+.main h3 { margin: 16px 0 6px; font: 600 13px system-ui, sans-serif; color: var(--acc); }
+.main p { margin: 6px 0; max-width: 68ch; line-height: 1.45; }
+.main ol { margin: 6px 0; padding-left: 22px; max-width: 68ch; } .main li { margin: 4px 0; line-height: 1.4; }
+.scroll { overflow-x: auto; }
+table.cal { border-collapse: collapse; font: 13px/20px ui-monospace, SFMono-Regular, Consolas, monospace; }
+table.cal th { font: 600 11px system-ui, sans-serif; color: var(--dim); text-align: right; padding: 2px 8px; }
+table.cal td { padding: 2px 8px; text-align: right; border-bottom: 1px solid #17212b; white-space: nowrap; }
+table.cal tr.sel td { background: #14202c; } table.cal tr.pick { cursor: pointer; }
+table.cal td:first-child, table.cal th:first-child { text-align: left; }
+table.cal input { width: 74px; text-align: right; background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font: inherit; }
+table.cal .c1, .c1 { color: var(--c1); } table.cal .c2, .c2 { color: var(--c2); }
+.bad { color: var(--err); } .good { color: var(--ok); } .dim { color: var(--dim); } .warn { color: var(--warn); }
+.live { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 12px 0 4px; font: 13px/20px ui-monospace, monospace; }
+.live b { font-size: 24px; line-height: 30px; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; padding: 0; list-style: none; }
+.steps button { background: #161d25; box-shadow: none; border: 1px solid var(--line); color: var(--dim); }
+.steps button.now { border-color: var(--acc); color: var(--fg); background: #14283a; }
+.steps button.done { color: var(--ok); }
+.wire { display: block; width: 100%; max-width: 640px; height: auto; margin: 10px 0; background: #0b1118; border: 1px solid #1c2733; border-radius: 8px; }
+.wire text { font: 13px system-ui, sans-serif; fill: var(--fg); } .wire .s { font-size: 11px; fill: var(--dim); }
+.wire .sig { fill: none; stroke: #ff6b6b; stroke-width: 3; } .wire .gnd { fill: none; stroke: #8b98a6; stroke-width: 3; }
+.wire .dotr { fill: #ff6b6b; } .wire .dotg { fill: #8b98a6; } .wire .box { fill: #1a222b; stroke: #44515f; stroke-width: 1.5; } .wire .lcd { fill: #0a2030; stroke: #2a4a60; }
+.enter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.enter input[type=text] { width: 110px; font: 18px ui-monospace, monospace; padding: 5px 8px; background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; }
+.enter label { min-width: 210px; }
+.note { border-left: 3px solid var(--line); padding: 4px 10px; margin: 8px 0; max-width: 68ch; } .note.warn { border-color: var(--warn); color: inherit; } .note.err { border-color: var(--err); } .note.ok { border-color: var(--ok); }
+.nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid #1c2733; max-width: 68ch; }
+.nav .gap { flex: 1; }
+.bar { height: 6px; background: var(--bg3); border-radius: 3px; overflow: hidden; margin: 8px 0; max-width: 640px; } .bar i { display: block; height: 100%; width: 0; background: var(--acc); }
+.check { display: flex; gap: 8px; align-items: center; margin: 5px 0; cursor: pointer; }
+.row label { flex-basis: 96px; } .row input[type=text] { flex: 1; min-width: 0; background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font: inherit; }
+button.big { font-size: 14px; padding: 9px 14px; }
+@media (max-width: 860px) {
+  html, body { height: auto; } body { padding: 4px; }
+  .instrument { flex-direction: column; height: auto; padding: 8px; }
+  .bezel { flex: none; } .main { overflow: visible; }
+  .top { height: auto; min-height: 26px; flex-wrap: wrap; white-space: normal; padding: 5px 8px; }
+  .top .msg { flex: 1 0 100%; order: 9; text-align: left; line-height: 1.3; }
+  .panel { width: auto; overflow: visible; }
+  button { padding: 9px 12px; } .wire { min-width: 500px; }
+}
+</style>
+</head>
+<body>
+<div class="instrument">
+  <div class="bezel">
+    <div class="screen">
+      <div class="top"><span id="st" class="st">—</span><span id="tb"></span><span id="msg" class="msg"></span><span id="conn" class="conn off"></span></div>
+      <div id="main" class="main"></div>
+    </div>
+    <div class="maker"><b>DS203</b> <span>MiniCal · LA104 OS · WebUSB</span></div>
+  </div>
+  <div id="panel" class="panel"></div>
+</div>
+<script src="../common/link.js?v=20261224a"></script>
+<script src="../common/route.js?v=20261224a"></script>
+<script src="../common/ui.js?v=20261224a"></script>
+<script src="cal.js?v=20261224a"></script>
+<script src="i18n.js?v=20261224a"></script>
+<script src="wizard.js?v=20261224a"></script>
+<script src="page.js?v=20261224a"></script>
+</body>
+</html>

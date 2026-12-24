@@ -19,7 +19,7 @@ for (const o of [Fra, Ft, Dmm, Fpt, Route]) ok(o.ver === Ui.ver, 'version ' + o.
 
 // ------------------------------------------------------------ routing
 ok(Route.url(1, false) === '../osc/' && Route.url(2, true) === 'la/' && Route.url(0, false) === '../index.html', 'urls');
-ok(Object.keys(Route.pages).length === 6 && Route.url(5, true) === 'dmm/' && Route.elf[5] === 'dmm.elf' && Route.url(6, false) === '../fpgatest/', 'six programs');
+ok(Object.keys(Route.pages).length === 7 && Route.url(7, true) === 'cal/' && Route.url(5, true) === 'dmm/' && Route.elf[5] === 'dmm.elf' && Route.url(6, false) === '../fpgatest/', 'seven programs');
 
 // ------------------------------------------------------------ fra
 {

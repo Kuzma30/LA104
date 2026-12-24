@@ -44,6 +44,7 @@ connects by itself when it is opened directly.
 | ftime.elf | 4 | `ftime/` | frequency over time: the items, run / stop, one capture or clear the log, the curve with the cursor, CSV |
 | dmm.elf | 5 | `dmm/` | multimeter: the reading, min / max / mean, all values of the input, the trend of the device, hold, rel, the settings, CSV |
 | fpgatest.elf | 6 | `fpgatest/` | the FPGA tester: the groups that fit the wiring of the probes (Wave Out on one or several channels, found by itself with Detect) as a series, once, N times or until stopped; passes, failures and the range of every number over the runs, report, CSV |
+| minical.elf | 7 | `cal/` | the calibration (MINICAL.CFG): the table of zero and gain of all ranges, live voltages, Wave Out, a copy of the file; the guided calibration in steps with the wiring drawn (Wave Out with a voltmeter, zero, gain on the test voltage of Wave Out, 5 and 10 V/div on an external voltage, check and save), every step can be skipped |
 
 The device keeps its own screen and keys in every program: what is changed
 on the device shows on the page (the settings are read again about once a
@@ -73,7 +74,7 @@ Text commands `NS::Func(args);` one at a time (at most 63 bytes), answer
 `{ret:N}`; bulk answers `{bulk:N,bps:24}`, N bytes, `{ret:0}`. Arguments:
 up to 6 integers (decimal, negative, 0x hex) or "strings".
 
-- OS (all programs): `SYS::App()` (1 osc, 2 la, 3 fra, 4 ftime, 5 dmm, 6 fpgatest),
+- OS (all programs): `SYS::App()` (1 osc, 2 la, 3 fra, 4 ftime, 5 dmm, 6 fpgatest, 7 minical),
   `SYS::Web()` (version 1), `MEM::Read32 / Write32`, `MEM::GetBufferSize()`
   (2048: the page checks that the answers are in step), `CAL::Load()`
   (MINICAL.CFG in the RAM, its address).
@@ -112,6 +113,13 @@ up to 6 integers (decimal, negative, 0x hex) or "strings".
   RC of group B), `FPT::Stop()`. While a group runs a command is answered
   between two measurements only (up to about 2 s later). The series is made
   by the page (`FptSeries` in fpgatest.js).
+- minical.elf: `MCAL::Get()` (the calibration as the file, 384 bytes, its
+  address: read with `MEM::Read32`), `MCAL::Apply()` (after `MEM::Write32`
+  there; 0: not valid), `MCAL::Save()`, `MCAL::Load()`, `MCAL::Dac(code)`
+  (-1: off), `MCAL::Meas(range, position, settle)` ("mean1,mean2,min1,max1,
+  min2,max2", the means in 1/2048). The page does the arithmetic
+  (`cal/cal.js`, compared with `calib.h` by `cal/test/test_cal.js`;
+  `cal/test/sim.js` is a simulated device).
 
 ## Files
 

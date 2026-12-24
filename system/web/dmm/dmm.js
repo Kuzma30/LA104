@@ -5,7 +5,7 @@
 // the log (floats, NaN: none), point k at t0 + k * step.
 
 const Dmm = {
-  ver: '20261223a',
+  ver: '20261224a',
   // DMM::Get ids: 0 source, 1 function, 2 range (-1 auto), 3 AC, 4 probe x10,
   // 5 rel, 6 log step, 7 hold; 8 log points, 9 range now, 10 readings,
   // 11 log t0 (float bits), 12 reference (float bits), 13 sample rate,
