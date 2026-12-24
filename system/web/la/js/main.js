@@ -49,7 +49,7 @@ const GenNames = { uart: 'UART', dmx: 'DMX512', lin: 'LIN', can: 'CAN', onewire:
   manchester: 'Manchester', pulses: 'Pulses', square: 'Square wave', bits: 'Bits / levels', lane: 'Captured lane' };
 
 const App = {
-  ver: '20261224a',
+  ver: '20261224b',
   S: null,
   cap: null,
   decs: [],               // results of the decoders (same order as S.decs)

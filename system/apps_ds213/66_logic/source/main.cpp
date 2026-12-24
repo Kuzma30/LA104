@@ -1152,6 +1152,11 @@ namespace
     if (!ready)
       return false;
     int n = full ? La::MaxWords : ((wptr - (bptr - gPreWords)) & 0xfff);
+    // stopped: also the word at the write pointer, the run that lasts now
+    // (the FPGA writes it in every sample). Without it the capture ended at
+    // the last edge and the last byte of a UART had no stop bit
+    if (!full && n < La::MaxWords)
+      n++;
     int skip = (!wrapped && bptr < gPreWords) ? gPreWords - bptr : 0;
     if (n <= skip + 1)
       return false;

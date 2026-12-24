@@ -190,8 +190,9 @@ module tb_la;
             end
             read_reg(8'h50, r50);
             read_reg(8'h51, r51);
-            // not full (stopped): the words up to the write pointer
-            nwords = r51[15] ? 4095 : ((r51[11:0] - (r50[11:0] - pre)) & 12'hfff);
+            // not full (stopped): the words up to the write pointer and the
+            // word there, the run that lasts now (logic.elf ReadCapture)
+            nwords = r51[15] ? 4095 : ((r51[11:0] - (r50[11:0] - pre)) & 12'hfff) + 1;
             read_fifo(v);                       // stale output register
             for (i = 0; i < nwords; i = i + 1) begin
                 read_fifo(v);
@@ -313,6 +314,22 @@ module tb_la;
             $display("  %0d words, %0d of 16384 samples", nwords, full_words);
             check("long runs: words of 16384 samples", full_words > 10);
         end
+
+        // 5b. a few edges, then quiet for less than 16384 samples, stopped:
+        //     the run that lasts now is the last word (its state and length)
+        lc = 0; #(1000000);
+        fork
+            capture(8'h11, 4, 60, 16'd1);
+            begin : tail_gen
+                integer n;
+                for (n = 0; n < 9; n = n + 1) begin
+                    #(200 * 2 * 6944); tog_c = 1;
+                end
+            end
+        join
+        $display("  %0d words, the last one: C %0d, %0d samples", nwords, words[nwords - 1][14], words[nwords - 1][13:0] + 1);
+        verify("stopped: words = pins", 4, r50[11:0] >= 4 ? 0 : 4 - r50[11:0]);
+        check("stopped: the last run is there", !r51[15] && words[nwords - 1][14] == lc && words[nwords - 1][13:0] > 1500);
 
         // 6. no trigger (UNCONDITION): the capture starts at once
         quiet = 0; maxrun = 10;

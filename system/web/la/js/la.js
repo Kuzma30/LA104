@@ -8,7 +8,7 @@
 // Lanes in the page: 0 A, 1 B, 2 C, 3 D (lane bit: A 4, B 8, C 1, D 2).
 
 const LA = {
-  ver: '20261224a',
+  ver: '20261224b',
   Clock: 72e6,
   // dividers of 72 MHz (the time base index of LA::Setup is the index here)
   divs: [1, 2, 3, 5, 12, 24, 48, 120, 240, 480, 1200, 2400, 4800, 12000, 24000, 48000, 120000,
@@ -210,7 +210,9 @@ const LA = {
     const bptr = r50 & 0xfff, wptr = r51 & 0xfff;
     const wrapped = !!(r50 & 0x8000), full = !!(r51 & 0x8000), ready = !!(r51 & 0x4000);
     if (!ready) return null;
-    const n = full ? this.MaxWords : ((wptr - (bptr - pre)) & 0xfff);
+    let n = full ? this.MaxWords : ((wptr - (bptr - pre)) & 0xfff);
+    // stopped: also the word at the write pointer, the run that lasts now
+    if (!full && n < this.MaxWords) n++;
     const skip = (!wrapped && bptr < pre) ? pre - bptr : 0;
     if (n <= skip + 1) return null;
     return { n, skip, trigWord: pre + 1 - skip };

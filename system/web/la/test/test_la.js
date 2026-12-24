@@ -57,8 +57,9 @@ const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('FAIL:', msg);
   // ---- read plan (66_logic ReadCapture)
   ok(JSON.stringify(LA.readPlan(0x8000 | 100, 0xc000 | 50, 1023)) === JSON.stringify({ n: 4095, skip: 0, trigWord: 1024 }), 'read plan full');
   const rp = LA.readPlan(500, 0x4000 | 1500, 1023);
-  ok(rp && rp.skip === 523 && rp.n === ((1500 - (500 - 1023)) & 0xfff), 'read plan, not wrapped: ' + JSON.stringify(rp));
+  ok(rp && rp.skip === 523 && rp.n === ((1500 - (500 - 1023)) & 0xfff) + 1, 'read plan, not wrapped: ' + JSON.stringify(rp));
   ok(LA.readPlan(0, 0, 0) === null, 'read plan: not ready');
+  ok(LA.readPlan(0, 0x4000 | 1, 0).n === 2, 'read plan: a quiet line, the run that lasts now');
 
   // ---- capture plan (66_logic StartCapture)
   const s = { rate: 2, lanes: 15, pre: 25, thr: [1400, 1400], trig: { lane: 2, rise: false } };
