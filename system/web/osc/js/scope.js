@@ -1,7 +1,7 @@
 // Settings, the device (configuration, acquisition loop) and the demo signals.
 
 const Scope = {
-  ver: '20261208b',         // the same in all files (see App.init)
+  ver: '20261224a',         // the same in all files (see App.init)
   S: null,            // settings (saved in the browser)
   link: null,         // UsbLink when connected
   demo: false,
@@ -303,7 +303,13 @@ const Scope = {
     if (this.pending.length || now - (this.devPoll || 0) < 1000) return;
     this.devPoll = now;
     const v = [];
-    for (let i = 0; i < 21; i++) v.push(await this.link.ret('OSC::Get(' + i + ');'));
+    // all in one answer; miniosc.elf before 0153: one by one
+    if (!this.link.noGetAll) {
+      const m = /([-\d,]+)\{ret:21\}/.exec(await this.link.call('OSC::GetAll();'));
+      const a = m ? m[1].split(',').map(Number) : [];
+      if (a.length === 21) v.push(...a); else this.link.noGetAll = true;
+    }
+    if (this.link.noGetAll) for (let i = 0; i < 21; i++) v.push(await this.link.ret('OSC::Get(' + i + ');'));
     const old = this.dev;
     this.dev = v;
     if (!old || this.pending.length) return;

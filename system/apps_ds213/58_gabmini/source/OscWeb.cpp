@@ -28,6 +28,9 @@
 //   20 buffer (0 Full, 1 Screen, 2 Peak: only read, Peak comes with
 //   OSC::SetPeak); read only: 21 valid samples, 22 acquisition
 //   number, 23, 24 the zero of CH1, CH2 (pixels), 25 acquisition length
+// OSC::GetAll(): 0..20 in one answer, "v0,v1,...,v20{ret:21}" (the page
+//   reads them once a second; one by one that took a pass of the main loop
+//   for every value, up to 130 ms while the screen is drawn)
 // OSC::Key(key): a key of the device (BIOS::KEY::EKey), OSC::Auto(): F3
 
 #include <library.h>
@@ -78,6 +81,16 @@ namespace OscWeb
 			case 25: return Sampler::Length();
 		}
 		return -1;
+	}
+
+	static int GetAll()
+	{
+		// packets of at most 64 bytes: 7 values of up to 6 characters
+		const int nCount = 21;
+		for ( int i = 0; i < nCount; i += 7 )
+			BIOS::WEB::Print( i + 7 < nCount ? "%d,%d,%d,%d,%d,%d,%d," : "%d,%d,%d,%d,%d,%d,%d",
+				Get(i), Get(i+1), Get(i+2), Get(i+3), Get(i+4), Get(i+5), Get(i+6) );
+		return nCount;
 	}
 
 	static int Set(int id, int v)
@@ -295,6 +308,7 @@ namespace OscWeb
 
 	static const BIOS::WEB::TProc arrProcs[] = {
 		{ "OSC::Get", (uintptr_t)Get }, { "OSC::Set", (uintptr_t)Set },
+		{ "OSC::GetAll", (uintptr_t)GetAll },
 		{ "OSC::Key", (uintptr_t)Key }, { "OSC::Auto", (uintptr_t)Auto },
 		{ "OSC::Enable", (uintptr_t)Enable }, { "OSC::ConfigureInput", (uintptr_t)ConfigureInput },
 		{ "OSC::Timebase", (uintptr_t)Timebase }, { "OSC::ConfigureTrigger", (uintptr_t)ConfigureTrigger },
@@ -318,6 +332,21 @@ namespace OscWeb
 			app.WindowMessage( CWnd::WmBroadcast, ToWord('d', 'g') );
 			app.WindowMessage( CWnd::WmPaint );
 		}
+	}
+
+	// the commands of the page: it sends the next one about 1 ms after the
+	// answer, so they are taken together (Ready, Transfer, Restart; the
+	// settings), not one in every pass of the main loop: a pass that draws
+	// the screen takes 130 ms. Without a command nothing is waited for
+	void Poll()
+	{
+		if ( !BIOS::WEB::Poll() )
+			return;
+		const uint32_t t0 = BIOS::SYS::GetTick();
+		uint32_t t = t0;
+		while ( BIOS::SYS::GetTick() - t < 5 && BIOS::SYS::GetTick() - t0 < 60 )
+			if ( BIOS::WEB::Poll() )
+				t = BIOS::SYS::GetTick();
 	}
 
 	void Start()

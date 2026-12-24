@@ -36,7 +36,7 @@ CMainWnd app;
 
 #ifdef DS203
 // the web page (OscWeb.cpp, the WebUSB module of the OS)
-namespace OscWeb { void Start(); void Tick(); }
+namespace OscWeb { void Start(); void Poll(); void Tick(); }
 extern int g_nWebKey;
 #endif
 
@@ -68,7 +68,7 @@ int _main(void)
     while (app.IsRunning())
     {
 #ifdef DS203
-        BIOS::WEB::Poll();
+        OscWeb::Poll();
 #endif
 	    key = BIOS::KEY::GetKey();
 #ifdef DS203

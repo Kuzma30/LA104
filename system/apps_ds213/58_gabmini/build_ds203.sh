@@ -4,7 +4,7 @@
 mkdir -p build
 cd build
 
-arm-none-eabi-g++ -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wno-psabi -MD -D DS203 -D _ARM -D STM32F10X_HD -c \
+arm-none-eabi-g++ -Os -ffunction-sections -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wno-psabi -MD -D DS203 -D _ARM -D STM32F10X_HD -c \
   ../source/main.cpp \
   ../source/MainWnd.cpp \
   ../source/OscWeb.cpp \
@@ -51,7 +51,8 @@ arm-none-eabi-g++ -Os -Werror -fno-common -mcpu=cortex-m3 -mthumb -msoft-float -
   -I../../../os_library/include/ \
   -I../source/ || exit 1
 
-arm-none-eabi-gcc -Os -fPIC -mcpu=cortex-m3 -mthumb -o output.elf -nostartfiles -T ../source/app_ds203.lds \
+# unused functions are left out: the flash region (144 KB) is nearly full
+arm-none-eabi-gcc -Os -Wl,--gc-sections -fPIC -mcpu=cortex-m3 -mthumb -o output.elf -nostartfiles -T ../source/app_ds203.lds \
   ./main.o \
   ./MainWnd.o \
   ./OscWeb.o \

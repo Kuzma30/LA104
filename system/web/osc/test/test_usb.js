@@ -68,6 +68,11 @@ class FakeDev {
         this.regs.set(0x40020450, +m[1]); this.regs.set(0x40020448, +m[2]); this.regs.set(0x40020444, 0x35b1); text('{ret:0}');
       }
       else if ((m = /OSC::Get\((\d+)\)/.exec(cmd)) && this.get) text('{ret:' + this.get[+m[1]] + '}');
+      else if (/OSC::GetAll/.test(cmd) && this.get) {
+        // as miniosc.elf: 3 packets, then the answer; before 0153: unknown (-2)
+        if (this.old) text('{ret:-2}');
+        else { for (let i = 0; i < 21; i += 7) text(this.get.slice(i, i + 7).join(',') + (i < 14 ? ',' : '')); text('{ret:21}'); }
+      }
       else text('{ret:0}');
     }, 1);
     return { status: 'ok' };
@@ -251,6 +256,14 @@ class FakeDev {
     Scope.devPoll = 0;
     await Scope.pollDevice();
     ok(changed === 1, 'no change: no update');
+    ok(!dev.log.some(c => /OSC::Get\(/.test(c)) && dev.log.filter(c => /GetAll/.test(c)).length === 3, 'one command for all settings');
+    // negative values; miniosc.elf without GetAll: one by one
+    dev.get = dev.get.slice(); dev.get[19] = -5; dev.get[13] = -120;
+    Scope.devPoll = 0; await Scope.pollDevice();
+    ok(changed === 2 && S.trig.time === -5 && Scope.dev[13] === -120, 'negative values');
+    dev.old = true; dev.log = []; dev.get = dev.get.slice(); dev.get[2] = 3;
+    Scope.devPoll = 0; await Scope.pollDevice(); Scope.devPoll = 0; await Scope.pollDevice();
+    ok(changed === 3 && S.ch[0].range === 3 && dev.log.length === 43, 'older miniosc.elf: one by one ' + dev.log.length);
   }
   console.log(fails ? fails + ' failed' : 'all ok');
   process.exit(fails ? 1 : 0);

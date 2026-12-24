@@ -41,7 +41,7 @@ SECTIONS
     _addressLangEnd = ORIGIN(lang) + LENGTH(lang);
     .text : {
       _addressRomBegin = .;
-      *(.entry)
+      KEEP(*(.entry))  /* the root of --gc-sections (build_ds203.sh) */
       *(.text*)        /* Program code */
       *(.rodata*)      /* Read only data */
       _addressRomEnd = .;
@@ -52,6 +52,8 @@ SECTIONS
       *(.data*)        /* Data memory */
       *(.dynamic)
     } >ram
+
+.init_array : { KEEP(*(.init_array*)) } >ram
 
 .bss_hi (NOLOAD) : {
     *(.bss_hi*)
