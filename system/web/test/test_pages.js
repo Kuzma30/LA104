@@ -21,16 +21,25 @@ for (const o of [Fra, Ft, Dmm, Fpt, Route]) ok(o.ver === Ui.ver, 'version ' + o.
 ok(Route.url(1, false) === '../osc/' && Route.url(2, true) === 'la/' && Route.url(0, false) === '../index.html', 'urls');
 ok(Object.keys(Route.pages).length === 7 && Route.url(7, true) === 'cal/' && Route.url(5, true) === 'dmm/' && Route.elf[5] === 'dmm.elf' && Route.url(6, false) === '../fpgatest/', 'seven programs');
 
-// ------------------------------------------------------------ a device not ready at once
+// ------------------------------------------------------------ dead entries in the list, a device not ready at once
 (async () => {
   Route.pause = 1;
-  let fails = 0, opened = 0, closed = 0;
-  const mk = () => ({ known: async () => ({ n: ++opened }), close: async () => { closed++; }, sync: async () => true,
-    open: async () => { if (fails-- > 0) throw new Error("Failed to execute 'open' on 'USBDevice': Access denied."); } });
-  Object.defineProperty(globalThis, 'navigator', { value: { usb: {} }, configurable: true });
-  fails = 3; const l = mk(); ok(await Route.open(l, false) === l && closed === 3 && opened === 4, 'open: again, with the new device ' + closed + ' ' + opened);
-  fails = 99; let e = null; try { await Route.open(mk(), false); } catch (x) { e = x; }
-  ok(e && /udev/.test(Route.explain(e, false)) && /udev/.test(Route.explain(e, true)) && fails === 99 - Route.tries, 'open: gives up');
+  const D = (n, ok) => ({ n, ok, vendorId: 0x1209, productId: 0xdb42 }), denied = "Failed to execute 'open' on 'USBDevice': Access denied.";
+  let list = [], asked = 0, log = [];
+  Object.defineProperty(globalThis, 'navigator', { value: { usb: { getDevices: async () => list } }, configurable: true });
+  const mk = () => ({ cur: null, close: async function () { this.cur = null; }, sync: async function () { return this.cur.ok !== 'mute'; },
+    request: async () => { asked++; return D(99, true); },
+    open: async function (d) { log.push(d.n); this.cur = d; if (typeof d.ok === 'number' ? d.ok-- > 0 : !d.ok) throw new Error(denied); } });
+  const run = async (l, request) => { list = l; log = []; asked = 0; const k = mk(); try { const r = await Route.open(k, request); return r ? r.cur.n : null; } catch (e) { return e; } };
+  // the log of the user: 029 is dead, 031 is the device
+  ok(await run([D(29, false), D(25, false), D(31, true)], false) === 31 && log.join() === '29,25,31', 'open: past the dead entries ' + log);
+  ok(await run([{ vendorId: 1155, productId: 22304, n: 30 }, D(31, true)], true) === 31 && !asked && log.join() === '31', 'open: other devices are not touched');
+  ok(await run([D(29, false), D(31, 2)], false) === 31 && log.length === 6, 'open: again when not ready ' + log);
+  let e = await run([D(29, false)], false);
+  ok(e instanceof Error && log.length === Route.tries && !asked && /udev/.test(Route.explain(e, false)) && /udev/.test(Route.explain(e, true)), 'open: gives up');
+  ok(await run([D(29, false)], true) === 99 && asked === 1, 'open: a click with dead entries only asks');
+  ok(await run([], true) === 99 && asked === 1 && await run([], false) === null, 'open: nothing known');
+  ok(await run([D(31, 'mute')], false) === null, 'open: no answer');
   ok(Route.explain(Object.assign(new Error('No device selected.'), { name: 'NotFoundError' }), true) === 'Пристрій не вибрано', 'nothing selected');
 })();
 

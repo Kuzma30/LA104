@@ -3,7 +3,7 @@
 // page with its program on the DS203 (common/route.js).
 
 const Ui = {
-  ver: '20261225b',
+  ver: '20261225c',
   lang: 'en',
   dict: {},
 
