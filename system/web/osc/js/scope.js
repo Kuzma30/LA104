@@ -1,7 +1,7 @@
 // Settings, the device (configuration, acquisition loop) and the demo signals.
 
 const Scope = {
-  ver: '20261224d',         // the same in all files (see App.init)
+  ver: '20261225a',         // the same in all files (see App.init)
   S: null,            // settings (saved in the browser)
   link: null,         // UsbLink when connected
   demo: false,
@@ -28,6 +28,10 @@ const Scope = {
     this.cmd('OSC::Set(20,' + (this.S.screen && !this.S.peak ? 1 : 0) + ');');
     this.applyTimebase();
     this.clearBuffer();
+  },
+  setAxes(mode) {
+    this.S.xy.mode = mode;
+    if (this.link && !this.link.noAxes) this.cmd('OSC::Set(26,' + mode + ');');
   },
   applyPeak() {
     // the time base and the trigger mode reset the FPGA and TIM1, the
@@ -71,6 +75,8 @@ const Scope = {
       gen: Gen.defaults(),
       pid: { mode: 'off', target: 1, kp: 0.5, ki: 1, kd: 0, period: 100 },
       persist: 0,
+      // the axes: 0 T-Y, 1 X-Y (CH1 across, CH2 up), 2 Y-X, as Disp / Mode
+      xy: { mode: 0, lines: true, persist: 0, area: 'buffer', c: { x1: 96, x2: 160, y1: 96, y2: 160 } },
       lang: (navigator.language || 'en').slice(0, 2) === 'uk' ? 'uk' : 'en',
       panel: 'input',
       sel: 0,
@@ -315,8 +321,18 @@ const Scope = {
       if (a.length === 21) v.push(...a); else this.link.noGetAll = true;
     }
     if (this.link.noGetAll) for (let i = 0; i < 21; i++) v.push(await this.link.ret('OSC::Get(' + i + ');'));
+    // the axes; an older miniosc.elf (-1) does not know them
+    if (!this.link.noAxes) {
+      const a = await this.link.ret('OSC::Get(26);');
+      if (a >= 0 && a <= 2) v.push(a); else this.link.noAxes = true;
+    }
     const old = this.dev;
     this.dev = v;
+    // connected: the axes of the device (as the generator)
+    if (!old && v.length > 21 && v[21] !== this.S.xy.mode && !this.pending.length) {
+      this.S.xy.mode = v[21];
+      if (this.onDevice) this.onDevice();
+    }
     if (!old || this.pending.length) return;
     const ch = (i, k) => v[i] !== old[i];
     const S = this.S;
@@ -347,6 +363,7 @@ const Scope = {
     if (ch(19)) { S.trig.time = v[19]; changed = true; }
     if (ch(17)) { this.state = v[17] === 1 ? 'stop' : 'run'; changed = true; }
     if (ch(20)) { S.peak = v[20] === 2; S.screen = v[20] === 1; changed = true; }
+    if (v.length > 21 && ch(21)) { S.xy.mode = v[21]; changed = true; }
     if (changed && this.onDevice) this.onDevice();
   },
 
@@ -467,6 +484,8 @@ const Scope = {
     const f1 = ((t * 1000 + 0.6) % 1 + 1) % 1;
     if (f1 < 0.003) v1 += 1.2;
     const p2 = (((t * 1000 + 0.75) % 1) + 1) % 1;
+    // X-Y: an ellipse that turns slowly
+    if (this.S.xy.mode) return [v1, 1.2 * Math.sin(ph + (this.demoT || 0) * 0.4)];
     return [v1, p2 < 0.3 ? 3.3 : 0];
   },
   demoRaw(k, v) {

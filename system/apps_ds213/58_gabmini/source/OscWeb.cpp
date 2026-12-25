@@ -31,7 +31,8 @@
 //   source, state (run / stop / wait / unsync), level, time;
 //   20 buffer (0 Full, 1 Screen, 2 Peak: only read, Peak comes with
 //   OSC::SetPeak); read only: 21 valid samples, 22 acquisition
-//   number, 23, 24 the zero of CH1, CH2 (pixels), 25 acquisition length
+//   number, 23, 24 the zero of CH1, CH2 (pixels), 25 acquisition length;
+//   26 (Get and Set) the axes: 0 T-Y, 1 X-Y, 2 Y-X
 // OSC::GetAll(): 0..20 in one answer, "v0,v1,...,v20{ret:21}" (the page
 //   reads them once a second; one by one that took a pass of the main loop
 //   for every value, up to 130 ms while the screen is drawn)
@@ -83,6 +84,7 @@ namespace OscWeb
 				return -f.Zero;
 			}
 			case 25: return Sampler::Length();
+			case 26: return Settings.Disp.Axes;
 		}
 		return -1;
 	}
@@ -117,6 +119,19 @@ namespace OscWeb
 				NewBuffer();
 			}
 			return Get(id);
+		}
+		if ( id == 26 && (unsigned)v <= CSettings::Display::_AxesMax )
+		{
+			Settings.Disp.Axes = (decltype(Settings.Disp.Axes))v;
+			// the background of the graph too (as MenuDisp), the item of the menu
+			if ( app.m_wndGraph.IsVisible() )
+			{
+				app.m_wndGraph.ShowWindow( false );
+				app.m_wndGraph.ShowWindow( true );
+			}
+			if ( app.m_wndMenuDisplay.m_itmAxes.IsVisible() )
+				app.m_wndMenuDisplay.m_itmAxes.Invalidate();
+			return v;
 		}
 		if ( id < 0 || id >= Fields || v < arrMin[id] || v > arrMax[id] )
 			return -1;

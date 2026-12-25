@@ -1,7 +1,7 @@
 // Texts of the page: English keys, Ukrainian translations.
 
 const I18n = {
-  ver: '20261224d',         // the same in all files (see App.init)
+  ver: '20261225a',         // the same in all files (see App.init)
   lang: 'en',
   uk: {
     // tabs
@@ -138,6 +138,13 @@ const I18n = {
     'Auto setup: no periodic signal': 'Автоналаштування: немає періодичного сигналу', 'digital': 'цифр.',
     'WAVE OUT': 'ГЕНЕРАТОР', 'FREQUENCY': 'ЧАСТОТА', 'AMPLITUDE': 'АМПЛІТУДА', 'OUTPUT ON': 'ВИХІД УВІМК.', 'OUTPUT OFF': 'ВИХІД ВИМК.',
     '1-2-5 steps; push: the menu': 'Кроки 1-2-5; натиснути: меню',
+    // X-Y
+    'Axes': 'Осі', 'Drawing': 'Малювання', 'Lines': 'Лінії', 'Dots': 'Точки', 'Persistence': 'Післясвітіння', 'Fading': 'Згасає', 'Keep all': 'Лишати все',
+    'Samples': 'Відліки', 'Turn CH1 and CH2 on': 'Увімкніть CH1 і CH2', 'X-Y needs the buffer Full or Screen': 'Для X-Y потрібен буфер «Повний» або «Екран»',
+    'X-Y: CH1 across, CH2 up. Y-X: the other way round. The mode follows Disp / Mode of the device, both ways.':
+      'X-Y: CH1 по горизонталі, CH2 по вертикалі. Y-X — навпаки. Режим спільний з меню Disp / Mode приладу, в обидва боки.',
+    'Phase: how much Y is later than X, from the fundamental. A straight line: 0° or 180°, a circle: 90° at equal amplitudes.':
+      'Фаза: на скільки Y відстає від X, за основною гармонікою. Пряма — 0° або 180°, коло — 90° за рівних амплітуд.',
     // setup
     'Language': 'Мова', 'Files': 'Файли', 'Save PNG': 'Зберегти PNG', 'Export settings': 'Експорт налаштувань',
     'Import settings': 'Імпорт налаштувань', 'Calibration': 'Калібрування', 'zero': 'нуль', 'gain': 'підсилення',
@@ -145,8 +152,8 @@ const I18n = {
     'Link': 'Зв\'язок', 'Captures/s': 'Кадрів/с', 'Received': 'Отримано',
     'Auto zero: ground the input (or DC coupling without a signal), the mean of the buffer becomes the zero of this V/div. Gain: the correction of the volts of this V/div (v3 values by default).':
       'Автонуль: замкніть вхід на землю (або DC без сигналу) — середнє буфера стане нулем цього В/под. Підсилення: поправка вольтів цього В/под (типово значення v3).',
-    'Keys: Space run/stop, S single, 1-4 channels, ←/→ move, +/− zoom, Ctrl+←/→ time base.':
-      'Клавіші: Пробіл — запуск/стоп, S — одноразово, 1-4 — канали, ←/→ — зсув, +/− — масштаб, Ctrl+←/→ — розгортка.',
+    'Keys: Space run/stop, S single, X X-Y, 1-4 channels, ←/→ move, +/− zoom, Ctrl+←/→ time base.':
+      'Клавіші: Пробіл — запуск/стоп, S — одноразово, X — X-Y, 1-4 — канали, ←/→ — зсув, +/− — масштаб, Ctrl+←/→ — розгортка.',
   },
 };
 

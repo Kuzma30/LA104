@@ -2,7 +2,7 @@
 // trigger markers, decoder band, the buffer overview and the FFT.
 
 const View = {
-  ver: '20261224d',         // the same in all files (see App.init)
+  ver: '20261225a',         // the same in all files (see App.init)
   cv: null, ctx: null, W: 0, H: 0, dpr: 1,
   colors: ['#f4d03f', '#4fc3f7', '#ef6f9c', '#7ee081'],
   mathColor: '#c792ea', refColors: ['#cfcfcf', '#ffab70', '#80cbc4', '#b0a4ff'],
@@ -59,6 +59,7 @@ const View = {
 
   layout() {
     const S = Scope.S;
+    if (S.xy.mode) return this.layoutXy();
     const decOn = S.dec && S.dec.protocol;
     const L = { ov: { x: 34, y: 4, w: this.W - 68, h: 12 } };
     const top = 24, bottom = 18 + (decOn ? 34 : 0);
@@ -87,6 +88,7 @@ const View = {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = '#0b0e13';
     c.fillRect(0, 0, this.W, this.H);
+    if (L.xy) { this.overview(L); this.paintXy(L); return; }
     this.grid(L.g);
     this.overview(L);
     if (f) {
@@ -341,6 +343,7 @@ const View = {
     return (y - S.math.pos) / DS.Div * DS.ranges[S.math.range];
   },
   cursorText() {
+    if (Scope.S.xy.mode) return this.xyCursorText();
     const C = Scope.S.cursors, fs = Scope.frame ? Scope.frame.fs : Scope.fs();
     const dt = (C.x2 - C.x1) / fs, v1 = this.cursorVolts(C.y1), v2 = this.cursorVolts(C.y2);
     const tr = Scope.frame && Scope.frame.trigAt >= 0 ? Scope.frame.trigAt : 0;
@@ -450,6 +453,131 @@ const View = {
     for (let i = 0; i <= 10; i += 2) c.fillText(DS.si(fmax * i / 10, 'Hz', 2), Math.min(r.x + r.w - 20, Math.max(r.x + 20, r.x + r.w * i / 10)), r.y + r.h + 2);
   },
 
+  // ------------------------------------------------------------ X-Y
+  // CH1 across and CH2 up (Y-X swapped) in a square of 8 x 8 divisions, the
+  // values of the screen as in T-Y (positions, V/div, zero): the figure is
+  // the one of the device, with all samples of the capture
+  layoutXy() {
+    const S = Scope.S, L = { ov: { x: 34, y: 4, w: this.W - 68, h: 12 } };
+    const size = Math.max(80, Math.min(this.H - 24 - 40, this.W - 44 - 12));
+    // the readout beside the square when there is room
+    const free = this.W - size - 56, x = free > 190 ? 44 : 44 + Math.max(0, free) / 2;
+    L.g = { x: Math.round(x), y: 24, w: size, h: size };
+    L.xy = { kx: S.xy.mode === 2 ? 1 : 0, ky: S.xy.mode === 2 ? 0 : 1, side: free > 190 };
+    L.start = this.start(); L.span = this.span(); L.pps = this.W / L.span;
+    return L;
+  },
+  xyX(v) { return this.L.g.x + v / 256 * this.L.g.w; },
+  xyV(x) { return (x - this.L.g.x) / this.L.g.w * 256; },
+  // the samples of the figure: all, or the ones on the T-Y screen
+  xyRange(f) {
+    if (Scope.S.xy.area !== 'screen' || !this.L) return [0, f.n];
+    return [Math.max(0, Math.floor(this.L.start)), Math.min(f.n, Math.ceil(this.L.start + this.L.span))];
+  },
+  xyClear() { this.xyKey = null; },
+
+  xyFigure(c, f, L, dx, dy) {
+    const X = f.w.y[L.xy.kx], Y = f.w.y[L.xy.ky], sx = L.g.w / 256, [b, e] = this.xyRange(f);
+    const px = i => dx + Math.max(0, Math.min(255.9, X[i])) * sx, py = i => dy + L.g.h - Math.max(0, Math.min(255.9, Y[i])) * sx;
+    if (Scope.S.xy.lines) {
+      c.lineJoin = 'round'; c.lineWidth = 1.3; c.beginPath();
+      for (let i = b; i < e; i++) if (i === b) c.moveTo(px(i), py(i)); else c.lineTo(px(i), py(i));
+      c.stroke();
+    } else for (let i = b; i < e; i++) c.fillRect(px(i) - 1, py(i) - 1, 2, 2);
+  },
+
+  paintXy(L) {
+    const c = this.ctx, S = Scope.S, f = Scope.frame, g = L.g, { kx, ky } = L.xy, color = '#b4e36b';
+    // the grid 8 x 8
+    c.lineWidth = 1;
+    for (const [st, list] of [['#1f2833', [0, 1, 2, 3, 5, 6, 7, 8]], ['#33414f', [4]]]) {
+      c.strokeStyle = st; c.beginPath();
+      for (const i of list) {
+        const x = Math.round(g.x + g.w * i / 8) + 0.5, y = Math.round(g.y + g.h * i / 8) + 0.5;
+        c.moveTo(x, g.y); c.lineTo(x, g.y + g.h); c.moveTo(g.x, y); c.lineTo(g.x + g.w, y);
+      }
+      c.stroke();
+    }
+    const both = S.ch[0].on && S.ch[1].on, msg = !both ? t('Turn CH1 and CH2 on') : f && f.peak ? t('X-Y needs the buffer Full or Screen') : '';
+    if (msg) {
+      c.fillStyle = '#ff9f43'; c.font = '14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(msg, g.x + g.w / 2, g.y + g.h / 2, g.w - 12);
+    } else if (f) {
+      c.save(); c.beginPath(); c.rect(g.x, g.y, g.w, g.h); c.clip();
+      if (S.xy.persist) {
+        // the last captures in a picture of their own: fading (1) or kept (2)
+        const n = Math.round(g.w * this.dpr);
+        if (!this.xyCv) this.xyCv = document.createElement('canvas');
+        const key = JSON.stringify([n, S.xy.mode, S.xy.lines, S.xy.persist, S.xy.area, S.xy.area === 'screen' ? S.view : 0, S.tb, S.ch.slice(0, 2)]), o = this.xyCv.getContext('2d');
+        if (key !== this.xyKey) { this.xyKey = key; this.xyCv.width = this.xyCv.height = n; this.xyLast = null; }
+        if (this.xyLast !== f) {
+          this.xyLast = f;
+          o.setTransform(1, 0, 0, 1, 0, 0);
+          if (S.xy.persist === 1) { o.globalCompositeOperation = 'destination-out'; o.fillStyle = 'rgba(0,0,0,0.16)'; o.fillRect(0, 0, n, n); }
+          o.globalCompositeOperation = 'source-over';
+          o.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+          o.strokeStyle = o.fillStyle = color;
+          this.xyFigure(o, f, L, 0, 0);
+        }
+        c.drawImage(this.xyCv, g.x, g.y, g.w, g.h);
+      } else { c.strokeStyle = c.fillStyle = color; this.xyFigure(c, f, L, g.x, g.y); }
+      c.restore();
+    }
+    // the zero of both channels
+    const tag = (k, x, y, d) => {
+      c.fillStyle = this.colors[k]; c.beginPath();
+      if (d === 'r') { c.moveTo(x - 26, y - 8); c.lineTo(x - 8, y - 8); c.lineTo(x, y); c.lineTo(x - 8, y + 8); c.lineTo(x - 26, y + 8); }
+      else { c.moveTo(x - 8, y + 24); c.lineTo(x - 8, y + 8); c.lineTo(x, y); c.lineTo(x + 8, y + 8); c.lineTo(x + 8, y + 24); }
+      c.fill();
+      c.fillStyle = '#0b0e13'; c.font = '11px ui-monospace, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(String(k + 1), d === 'r' ? x - 16 : x, d === 'r' ? y + 0.5 : y + 15);
+    };
+    tag(ky, g.x - 2, this.yOf(S.ch[ky].pos), 'r');
+    tag(kx, this.xyX(S.ch[kx].pos), g.y + g.h + 2, 'u');
+    if (S.cursors.on) {
+      const C = S.xy.c;
+      c.save(); c.setLineDash([6, 4]); c.lineWidth = 1; c.font = '10px sans-serif'; c.textBaseline = 'middle';
+      c.strokeStyle = c.fillStyle = this.colors[kx];
+      for (const k of ['x1', 'x2']) { const x = Math.round(this.xyX(C[k])) + 0.5; c.beginPath(); c.moveTo(x, g.y); c.lineTo(x, g.y + g.h); c.stroke(); c.textAlign = 'center'; c.fillText(k.toUpperCase(), x, g.y + 8); }
+      c.strokeStyle = c.fillStyle = this.colors[ky];
+      for (const k of ['y1', 'y2']) { const y = Math.round(this.yOf(C[k])) + 0.5; c.beginPath(); c.moveTo(g.x, y); c.lineTo(g.x + g.w, y); c.stroke(); c.textAlign = 'right'; c.fillText(k.toUpperCase(), g.x + g.w - 4, y - 7); }
+      c.restore();
+    }
+    // the readout beside the square, or in its corner
+    const vd = k => DS.si(DS.ranges[S.ch[k].range] * (S.ch[k].probe || 1), 'V', 3) + '/div';
+    const rows = [['X  CH' + (kx + 1) + '  ' + vd(kx), this.colors[kx]], ['Y  CH' + (ky + 1) + '  ' + vd(ky), this.colors[ky]]];
+    // the panel X-Y or Cursors shows them already: nothing over the figure
+    const more = L.xy.side || S.menuOff || !['xy', 'cursor'].includes(S.panel);
+    if (more && !msg && f) for (const s of this.xyText()) rows.push([s, '#e0e6ed']);
+    if (more && S.cursors.on) for (const s of this.xyCursorText()) rows.push([s, '#aebccb']);
+    c.font = '12px ui-monospace, monospace'; c.textAlign = 'left'; c.textBaseline = 'top';
+    const w = Math.max(...rows.map(r => c.measureText(r[0]).width));
+    const x = L.xy.side ? g.x + g.w + 16 : g.x + 8, y = g.y + 8;
+    if (!L.xy.side) { c.fillStyle = 'rgba(11,14,19,0.75)'; c.fillRect(x - 4, y - 4, w + 8, rows.length * 16 + 6); }
+    rows.forEach((r, i) => { c.fillStyle = r[1]; c.fillText(r[0], x, y + i * 16); });
+  },
+
+  // the frequencies, the phase of Y after X and the ratio of the amplitudes
+  xyText() {
+    const f = Scope.frame, S = Scope.S, L = this.L;
+    if (!f || !L || !L.xy || f.peak) return [];
+    const [b, e] = this.xyRange(f), { kx, ky } = L.xy, key = JSON.stringify([S.xy.mode, b, e, S.ch[0].probe, S.ch[1].probe]);
+    if (this.xyInfoOf !== f || this.xyInfoKey !== key) {
+      this.xyInfoOf = f; this.xyInfoKey = key;
+      const v = k => Float32Array.from(f.w.y[k], y => this.cursorVoltsOf(k, y));
+      this.xyI = DS.xyInfo(v(kx), v(ky), b, e, f.fs);
+    }
+    const I = this.xyI, out = ['fX ' + (I.fx ? DS.si(I.fx, 'Hz') : '—'), 'fY ' + (I.fy ? DS.si(I.fy, 'Hz') : '—')];
+    if (I.phase !== null) out.push(t('m:Phase') + ' ' + I.phase.toFixed(1) + '°', 'Y/X ' + I.ratio.toFixed(3) + '  ' + (20 * Math.log10(I.ratio)).toFixed(1) + ' dB');
+    else if (I.p) out.push('fX : fY = ' + I.p + ' : ' + I.q);
+    return out;
+  },
+  xyCursorText() {
+    const S = Scope.S, C = S.xy.c, kx = S.xy.mode === 2 ? 1 : 0, ky = 1 - kx, v = (k, y) => this.cursorVoltsOf(k, y);
+    return ['X1 ' + DS.si(v(kx, C.x1), 'V'), 'X2 ' + DS.si(v(kx, C.x2), 'V'), 'ΔX ' + DS.si(v(kx, C.x2) - v(kx, C.x1), 'V'),
+      'Y1 ' + DS.si(v(ky, C.y1), 'V'), 'Y2 ' + DS.si(v(ky, C.y2), 'V'), 'ΔY ' + DS.si(v(ky, C.y2) - v(ky, C.y1), 'V')];
+  },
+
   labels(L) {
     const c = this.ctx, S = Scope.S, g = L.g, f = Scope.frame;
     c.font = '10px ui-monospace, monospace'; c.fillStyle = '#8899aa'; c.textBaseline = 'top'; c.textAlign = 'center';
@@ -471,6 +599,16 @@ const View = {
   hit(p) {
     const S = Scope.S, L = this.L, g = L.g;
     if (p.y >= L.ov.y - 2 && p.y <= L.ov.y + L.ov.h + 4 && p.x >= L.ov.x && p.x <= L.ov.x + L.ov.w) return { what: 'ov' };
+    if (L.xy) {
+      if (S.cursors.on && p.x >= g.x && p.x <= g.x + g.w && p.y >= g.y && p.y <= g.y + g.h) {
+        for (const k of ['x1', 'x2']) if (Math.abs(this.xyX(S.xy.c[k]) - p.x) < 7) return { what: 'xycur', k };
+        for (const k of ['y1', 'y2']) if (Math.abs(this.yOf(S.xy.c[k]) - p.y) < 7) return { what: 'xycur', k };
+      }
+      // the zero of the vertical channel on the left, of the other one below
+      if (p.x < g.x && p.x > g.x - 34 && Math.abs(this.yOf(S.ch[L.xy.ky].pos) - p.y) < 14) return { what: 'ch', k: L.xy.ky };
+      if (p.y > g.y + g.h && p.y < g.y + g.h + 34 && Math.abs(this.xyX(S.ch[L.xy.kx].pos) - p.x) < 14) return { what: 'chx', k: L.xy.kx };
+      return null;
+    }
     if (p.x < g.x) {
       let best = null, bd = 12;
       for (let k = 0; k < 4; k++) if (S.ch[k].on) {
@@ -506,7 +644,7 @@ const View = {
     const p = this.pos(e), S = Scope.S, d = this.drag;
     if (!d) {
       const h = this.L ? this.hit(p) : null;
-      this.cv.style.cursor = !h ? 'default' : h.what === 'pan' ? 'grab' : h.what === 'cur' ? (h.k[0] === 'x' ? 'ew-resize' : 'ns-resize') : 'ns-resize';
+      this.cv.style.cursor = !h ? 'default' : h.what === 'pan' ? 'grab' : h.what === 'chx' ? 'ew-resize' : h.what === 'cur' || h.what === 'xycur' ? (h.k[0] === 'x' ? 'ew-resize' : 'ns-resize') : 'ns-resize';
       if (h && h.what === 'ov') this.cv.style.cursor = 'pointer';
       return;
     }
@@ -521,9 +659,10 @@ const View = {
         this.cv.style.cursor = 'grabbing';
         S.view.center = d.center0 - (p.x - d.x0) / this.L.pps;
         break;
-      case 'ch': {
+      case 'xycur': S.xy.c[d.k] = clampY(d.k[0] === 'x' ? this.xyV(p.x) : this.vOf(p.y)); break;
+      case 'chx': case 'ch': {
         const k = d.k;
-        let v = clampY(this.vOf(p.y) - (k < 2 ? 0 : 12));
+        let v = d.what === 'chx' ? clampY(this.xyV(p.x)) : clampY(this.vOf(p.y) - (k < 2 ? 0 : 12));
         if (k < 2) v = Math.max(DS.posMin(k), Math.min(DS.posMax(k), v));
         else v = Math.max(0, Math.min(230, v));
         if (k < 2 && S.trig.src === k) S.trig.level = clampY(S.trig.level + v - S.ch[k].pos);
@@ -555,7 +694,7 @@ const View = {
 
   wheel(e) {
     e.preventDefault();
-    if (!this.L) return;
+    if (!this.L || this.L.xy) return;
     const S = Scope.S, p = this.pos(e);
     if (e.shiftKey) {
       S.view.center += (e.deltaY || e.deltaX) / this.L.pps * 0.5;
@@ -574,6 +713,7 @@ const View = {
 
   dbl(e) {
     const S = Scope.S;
+    if (this.L && this.L.xy && e) return;
     S.view.zoom = 1;
     S.view.center = DS.TrigIndex - DS.Begin + this.span() / 2 - this.span() * 0.4;
     App.refresh(true);

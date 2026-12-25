@@ -71,7 +71,7 @@ class FakeDev {
       else if ((m = /GEN::SetMode\(2,(\d+),(\d+)\)/.exec(cmd))) {
         this.regs.set(0x40020450, +m[1]); this.regs.set(0x40020448, +m[2]); this.regs.set(0x40020444, 0x35b1); text('{ret:0}');
       }
-      else if ((m = /OSC::Get\((\d+)\)/.exec(cmd)) && this.get) text('{ret:' + this.get[+m[1]] + '}');
+      else if ((m = /OSC::Get\((\d+)\)/.exec(cmd)) && this.get) text('{ret:' + (this.get[+m[1]] ?? -1) + '}');
       else if (/OSC::GetAll/.test(cmd) && this.get) {
         // as miniosc.elf: 3 packets, then the answer; before 0153: unknown (-2)
         if (this.old) text('{ret:-2}');
@@ -262,7 +262,7 @@ class FakeDev {
     Scope.devPoll = 0;
     await Scope.pollDevice();
     ok(changed === 1, 'no change: no update');
-    ok(!dev.log.some(c => /OSC::Get\(/.test(c)) && dev.log.filter(c => /GetAll/.test(c)).length === 3, 'one command for all settings');
+    ok(!dev.log.some(c => /OSC::Get\((?!26)/.test(c)) && dev.log.filter(c => /GetAll/.test(c)).length === 3, 'one command for all settings');
     // negative values; miniosc.elf without GetAll: one by one
     dev.get = dev.get.slice(); dev.get[19] = -5; dev.get[13] = -120;
     Scope.devPoll = 0; await Scope.pollDevice();
@@ -270,6 +270,21 @@ class FakeDev {
     dev.old = true; dev.log = []; dev.get = dev.get.slice(); dev.get[2] = 3;
     Scope.devPoll = 0; await Scope.pollDevice(); Scope.devPoll = 0; await Scope.pollDevice();
     ok(changed === 3 && S.ch[0].range === 3 && dev.log.length === 43, 'older miniosc.elf: one by one ' + dev.log.length);
+  }
+  // the axes (T-Y, X-Y, Y-X), both ways
+  {
+    const link = new UsbLink(), dev = new FakeDev('split');
+    link.device = dev; link.readLoop();
+    Scope.S = Scope.defaults(); Scope.link = link; Scope.pending = []; Scope.dev = null;
+    dev.get = [1, 1, 4, 0, 128, 1, 1, 4, 0, 64, 1, 1, 9, 0, 0, 1, 0, 0, 150, 30, 0]; dev.get[26] = 1;
+    let changed = 0; Scope.onDevice = () => changed++;
+    Scope.devPoll = 0; await Scope.pollDevice();
+    ok(changed === 1 && Scope.S.xy.mode === 1, 'connected: the axes of the device');
+    dev.get[26] = 2; Scope.devPoll = 0; await Scope.pollDevice();
+    ok(changed === 2 && Scope.S.xy.mode === 2, 'a key of the device: Y-X');
+    Scope.devPoll = 0; await Scope.pollDevice(); ok(changed === 2, 'axes: no change');
+    Scope.setAxes(0); ok(Scope.pending.join() === 'OSC::Set(26,0);' && Scope.S.xy.mode === 0, 'axes to the device');
+    link.noAxes = true; Scope.pending = []; Scope.setAxes(1); ok(!Scope.pending.length && Scope.S.xy.mode === 1, 'older miniosc.elf: only the page');
   }
   // the settings of the generator of miniosc.elf, both ways
   {

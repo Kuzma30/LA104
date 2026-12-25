@@ -113,5 +113,17 @@ ok(up.n === 4 && up.p0 === 1 && Math.abs(up.w.ylo[0][2] - DS.screen(0, 102, { po
   DS.mcal = null;
 }
 
+// X-Y: phase, ratio of the amplitudes, figures of small integers
+{
+  const fs = 100e3, n = 4050, sig = (f, a, ph, dc) => Float32Array.from({ length: n }, (_, i) => dc + a * Math.sin(2 * Math.PI * f * i / fs + ph * Math.PI / 180) + 0.004 * Math.sin(i * 12.9898));
+  for (const ph of [-150, -90, -30, 0, 45, 90, 179]) {
+    const r = DS.xyInfo(sig(1234, 1, 20, 0.3), sig(1234, 0.5, 20 - ph, -1), 0, n, fs);
+    near(r.fx, 1234, 1, 'xy fx'); near(r.phase, ph, 0.6, 'xy phase ' + ph); near(r.ratio, 0.5, 0.005, 'xy ratio');
+  }
+  const r = DS.xyInfo(sig(2000, 1, 0, 0), sig(3000, 1, 10, 0), 0, n, fs);
+  ok(r.p === 2 && r.q === 3 && r.phase === null, 'xy 2 : 3 ' + r.p + ':' + r.q);
+  ok(DS.xyInfo(new Float32Array(n), sig(1000, 1, 0, 0), 0, n, fs).phase === null, 'xy without a signal');
+}
+
 console.log(fails ? fails + ' failed' : 'all ok');
 process.exit(fails ? 1 : 0);

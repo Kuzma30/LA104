@@ -2,7 +2,7 @@
 // measurements, FFT, math with FIR, mask test. Pure functions (node tests).
 
 const DS = {
-  ver: '20261224d',         // the same in all files (see App.init)
+  ver: '20261225a',         // the same in all files (see App.init)
   // time bases of the device (OSC::ConfigureTimebase) and their sample rates
   // (os_host ds203 adc.cpp: 72 MHz / (PSC+1) / (ARR+1))
   timebases: [100e-9, 200e-9, 500e-9, 1e-6, 2e-6, 5e-6, 10e-6, 20e-6, 50e-6, 100e-6, 200e-6, 500e-6,
@@ -344,6 +344,37 @@ const DS = {
       case 'Count': { const E = this.edges(a, b, e); return E ? E.rises.length : 0; }
     }
     return null;
+  },
+
+  // two channels against each other (X-Y): the frequencies, their ratio as
+  // small integers, for equal ones the phase of y after x and the ratio of
+  // the amplitudes of the fundamental (whole periods)
+  xyInfo(x, y, b, e, fs) {
+    const r = { fx: this.measure('Freq', x, b, e, fs), fy: this.measure('Freq', y, b, e, fs), p: 0, q: 0, phase: null, ratio: null };
+    if (!r.fx || !r.fy) return r;
+    // figures of nx : ny loops
+    let best = 0.01;
+    for (let q = 1; q <= 9; q++) for (let p = 1; p <= 9; p++) {
+      const d = Math.abs(r.fx / r.fy / (p / q) - 1);
+      if (d < best - 1e-4) { best = d; r.p = p; r.q = q; }
+    }
+    if (r.p !== 1 || r.q !== 1) return r;
+    const per = fs / r.fx, n = Math.floor(Math.floor((e - b) / per + 1e-6) * per);
+    if (n < 4) return r;
+    let mx = 0, my = 0;
+    for (let i = 0; i < n; i++) { mx += x[b + i]; my += y[b + i]; }
+    mx /= n; my /= n;
+    let xc = 0, xs = 0, yc = 0, ys = 0;
+    for (let i = 0; i < n; i++) {
+      const a = 2 * Math.PI * i / per, c = Math.cos(a), s = Math.sin(a);
+      xc += (x[b + i] - mx) * c; xs += (x[b + i] - mx) * s; yc += (y[b + i] - my) * c; ys += (y[b + i] - my) * s;
+    }
+    const ax = Math.hypot(xc, xs), ay = Math.hypot(yc, ys);
+    if (!(ax > 0) || !(ay > 0)) return r;
+    let ph = (Math.atan2(xs, xc) - Math.atan2(ys, yc)) * -180 / Math.PI;     // > 0: y later
+    ph = ((ph + 180) % 360 + 360) % 360 - 180;
+    r.phase = ph; r.ratio = ay / ax;
+    return r;
   },
 
   measUnit(type) {

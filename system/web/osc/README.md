@@ -68,6 +68,11 @@ generator with `GEN::*` and `MEM::*`); miniosc.elf
   F(A) = FIR filter from a `FILTER.TXT` of the device format.
 - References R1..R4 (stored in the browser, CSV out and in).
 - Mask test: Reset, Collect, Expand, Blur, pass / fail counters, beep / stop.
+- X-Y and Y-X (menu X-Y, key X; the mode is one with Disp / Mode of the device,
+  both ways): all samples of the capture or those of the T-Y screen, lines or
+  dots, fading or kept persistence, cursors in volts on both axes, the
+  frequencies, the phase of Y after X and the ratio of the amplitudes. The
+  zeros are dragged on the left and below.
 - FFT (Hann, rectangle, Blackman, flat top) with the fundamental, H2..H9 in dBc
   and THD.
 - Generator (Wave Out): one with that of the device, both ways (its keys show

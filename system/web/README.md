@@ -65,8 +65,11 @@ second) and the other way round.
   again.
 - The OS gives https://kuzma30.github.io/LA104/ as the WebUSB landing page
   (OS of 2026-12-15; built with `-D WEBUSB_LOCAL`: http://localhost:8203/).
-  Chrome no longer shows the notification of the landing page: open the
-  page by hand or keep a bookmark.
+  Chrome shows a notification with it when the device is plugged in while
+  Chrome runs and the page is not in the active tab. No notification on
+  Linux: usually the udev rule above is missing (Chrome cannot read the
+  address); see also `chrome://device-log`. The page can always be opened by
+  hand.
 
 ## Protocol
 

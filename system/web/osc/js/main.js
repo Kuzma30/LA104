@@ -16,10 +16,10 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261224d',
+  ver: '20261225a',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
-    ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['gen', 'Gen.'], ['setup', 'Setup'],
+    ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['xy', 'X-Y'], ['gen', 'Gen.'], ['setup', 'Setup'],
   ],
   live: {},           // updated in place: id -> function
   dirty: false,
@@ -112,6 +112,7 @@ const App = {
       h('span', { class: 'tbx' }, h('i', null, 'H'), ' ', DS.tdivText(DS.timebases[S.tb]) + '/div'),
       h('span', { class: 'tbx dim' }, DS.si(Scope.fs(), 'Sa/s'), ' · ', f ? (f.n >= 1000 ? (f.n / 1000).toFixed(2) + 'k' : f.n) + ' pts' : '—'),
       Scope.peakNow ? h('span', { class: 'tag peak' }, t('Peak')) : null,
+      S.xy.mode ? h('span', { class: 'tag peak' }, ['', 'X-Y', 'Y-X'][S.xy.mode]) : null,
       h('span', { class: 'msg ' + (this.statusKind || '') }, this.statusText || ''),
       h('span', { class: 'trigx', style: '--c:' + View.colors[src] },
         h('i', null, 'T'), ' ', T.mode === 'none' ? t('Free run') : h('b', null, this.trigSymbol(T.type) + ' CH' + (src + 1)), ' ', T.mode === 'none' ? '' : lv,
@@ -202,7 +203,7 @@ const App = {
       h('div', { class: 'fsec menus' },
         menuKey('meas', 'Measure'), menuKey('cursor', 'Cursors'), menuKey('decode', 'Decoder'),
         menuKey('math', 'Math'), menuKey('refs', 'References'), menuKey('mask', 'Mask'),
-        menuKey('fft', 'FFT'), menuKey('gen', 'Gen.'), menuKey('setup', 'Setup'),
+        menuKey('fft', 'FFT'), menuKey('xy', 'X-Y'), menuKey('gen', 'Gen.'), menuKey('setup', 'Setup'),
         reg('menuoff', this.fkey(t('Menu'), () => { S.menuOff = !S.menuOff; Scope.save(); this.renderTabs(); }, 'menukey', t('Menu on / off')))),
       h('div', { class: 'fsec runrow' },
         reg('run', this.fkey('RUN / STOP', () => this.runStop(), 'runkey')),
@@ -467,6 +468,7 @@ const App = {
     if (e.key === ' ') { e.preventDefault(); this.runStop(); }
     else if (e.key === 's' || e.key === 'S') this.single();
     else if (e.key === 'a' || e.key === 'A') this.autoset();
+    else if (e.key === 'x' || e.key === 'X') this.setAxes(Scope.S.xy.mode ? 0 : 1);
     else if (e.key >= '1' && e.key <= '4') this.toggleCh(+e.key - 1);
     else if (e.key === 'ArrowLeft' && e.ctrlKey) this.setTb(Scope.S.tb - 1);
     else if (e.key === 'ArrowRight' && e.ctrlKey) this.setTb(Scope.S.tb + 1);
@@ -623,6 +625,7 @@ const App = {
 
   panel_cursor(p) {
     const S = Scope.S, C = S.cursors;
+    if (S.xy.mode) return this.xyCursors(p);
     p.append(this.row(t('Cursors'), this.seg([[false, t('Off')], [true, t('On')]], C.on, v => { C.on = v; this.changed(); })));
     p.append(this.row(t('Y of'), this.seg([[0, 'CH1'], [1, 'CH2'], [4, t('Math')]], C.src, v => { C.src = v; this.changed(); })));
     p.append(this.row('', this.btn(t('To the screen'), () => {
@@ -1331,6 +1334,30 @@ const App = {
     }, Math.max(20, P.period));
   },
 
+  xyCursors(p) {
+    const S = Scope.S;
+    p.append(this.row(t('Cursors'), this.seg([[false, t('Off')], [true, t('On')]], S.cursors.on, v => { S.cursors.on = v; this.changed(); })));
+    p.append(this.row('', this.btn(t('To the screen'), () => { S.xy.c = { x1: 96, x2: 160, y1: 96, y2: 160 }; S.cursors.on = true; this.changed(); })));
+    p.append(this.liveEl('cur', h('pre', { class: 'readout' }), e => { e.textContent = View.cursorText().join('\n'); }));
+    p.append(h('p', { class: 'hint' }, t('Drag the dashed lines in the plot.')));
+  },
+
+  setAxes(m) { Scope.setAxes(m); this.changed(); },
+  panel_xy(p) {
+    const S = Scope.S, X = S.xy;
+    p.append(this.row(t('Axes'), this.seg(['T-Y', 'X-Y', 'Y-X'], X.mode, v => this.setAxes(v))));
+    p.append(h('p', { class: 'hint' }, t('X-Y: CH1 across, CH2 up. Y-X: the other way round. The mode follows Disp / Mode of the device, both ways.')));
+    p.append(this.row(t('Drawing'), this.seg([[true, t('Lines')], [false, t('Dots')]], X.lines, v => { X.lines = v; this.changed(); })));
+    p.append(this.row(t('Persistence'), this.seg([[0, t('Off')], [1, t('Fading')], [2, t('Keep all')]], X.persist, v => { X.persist = v; View.xyClear(); this.changed(); }),
+      X.persist ? this.btn(t('Clear'), () => { View.xyClear(); this.refresh(); }, 'small') : null));
+    p.append(this.row(t('Samples'), this.seg([['buffer', t('Buffer')], ['screen', t('Screen')]], X.area, v => { X.area = v; this.changed(); })));
+    if (!X.mode) return;
+    p.append(this.liveEl('xy', h('pre', { class: 'readout' }), e => { e.textContent = View.xyText().join('\n'); }));
+    p.append(h('p', { class: 'hint' }, t('Phase: how much Y is later than X, from the fundamental. A straight line: 0° or 180°, a circle: 90° at equal amplitudes.')));
+    if (!S.cursors.on) p.append(h('div', { class: 'rowbtn' }, this.btn(t('Cursors'), () => { S.cursors.on = true; this.changed(); })));
+    else this.xyCursors(p);
+  },
+
   panel_setup(p) {
     const S = Scope.S;
     p.append(this.row(t('Language'), this.seg([['uk', 'Українська'], ['en', 'English']], S.lang, v => { S.lang = v; I18n.lang = v; Scope.save(); this.renderAll(); })));
@@ -1373,7 +1400,7 @@ const App = {
     p.append(h('div', { class: 'rowbtn' }, this.btn(t('USB speed test'), () => this.speedTest(), Scope.link ? '' : 'ghost')));
     const sp = h('pre', { class: 'readout' });
     p.append(this.liveEl('speed', sp, e => { e.textContent = this.speedText || ''; e.style.display = this.speedText ? '' : 'none'; }));
-    p.append(h('p', { class: 'hint' }, t('Keys: Space run/stop, S single, 1-4 channels, ←/→ move, +/− zoom, Ctrl+←/→ time base.')));
+    p.append(h('p', { class: 'hint' }, t('Keys: Space run/stop, S single, X X-Y, 1-4 channels, ←/→ move, +/− zoom, Ctrl+←/→ time base.')));
   },
 
   // the time of an answer and the rate of OSC::Transfer (FIFO read + USB,
