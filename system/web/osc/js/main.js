@@ -16,7 +16,7 @@ function h(tag, attrs, ...kids) {
 }
 
 const App = {
-  ver: '20261225a',
+  ver: '20261225b',
   tabs: [
     ['input', 'Inputs'], ['trig', 'Trigger'], ['cursor', 'Cursors'], ['meas', 'Measure'], ['decode', 'Decoder'],
     ['math', 'Math'], ['refs', 'References'], ['mask', 'Mask'], ['fft', 'FFT'], ['xy', 'X-Y'], ['gen', 'Gen.'], ['setup', 'Setup'],

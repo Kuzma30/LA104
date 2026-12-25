@@ -3,7 +3,7 @@
 // the generator (runs uploaded, played by DMA on Wave Out).
 
 const Dev = {
-  ver: '20261224b',
+  ver: '20261225b',
   link: null,
   version: 0,              // LAFPGA.BIN in the FPGA: 901 / 902
   calText: '',

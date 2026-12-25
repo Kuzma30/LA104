@@ -6,7 +6,7 @@
 // and the timer registers (MEM::Write32), as CCoreGenerator does it.
 
 const Gen = {
-  ver: '20261225a',         // the same in all files (see App.init)
+  ver: '20261225b',         // the same in all files (see App.init)
   CPU: 72e6, MinTicks: 40, SqMax: 12e6, FreqMin: 0.1, MaxSamples: 1024, PeriodSamples: 512,
   FullScaleV: 2.75,         // Wave Out at DAC 0xfff without a calibration (common/daccal.h)
   // volts of a DAC code and the code of volts: the DAC calibration of

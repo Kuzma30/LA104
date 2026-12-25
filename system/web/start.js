@@ -72,7 +72,7 @@ const Start = {
         location.href = Route.url(app, true);
       } else this.state(T('no program with a web page runs'), 'err');
     } catch (e) {
-      if (request) this.state(e.message || String(e), 'err');
+      if (request) this.state(Route.explain(e, Ui.lang === 'uk'), 'err');
     } finally { this.busy = false; }
   },
 };

@@ -3,7 +3,7 @@
 // page with its program on the DS203 (common/route.js).
 
 const Ui = {
-  ver: '20261224a',
+  ver: '20261225b',
   lang: 'en',
   dict: {},
 
@@ -96,7 +96,7 @@ class DevicePage {
     if (!UsbLink.supported()) { this.onState(T('WebUSB is not supported (use Chrome or Edge)'), 'err'); return; }
     const link = new UsbLink();
     let ok = null;
-    try { ok = await Route.open(link, request); } catch (e) { this.onState(e.message || String(e), 'err'); return; }
+    try { ok = await Route.open(link, request); } catch (e) { this.onState(Route.explain(e, Ui.lang === 'uk'), 'err'); return; }
     if (!ok) { if (request) this.onState(T('The device does not answer'), 'err'); return; }
     if (!(await Route.check(link, this.app))) return;
     link.onClose = () => { this.link = null; this.onState(T('Disconnected'), 'err'); if (!this.leaving) Route.lost(); };

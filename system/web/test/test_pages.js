@@ -21,6 +21,19 @@ for (const o of [Fra, Ft, Dmm, Fpt, Route]) ok(o.ver === Ui.ver, 'version ' + o.
 ok(Route.url(1, false) === '../osc/' && Route.url(2, true) === 'la/' && Route.url(0, false) === '../index.html', 'urls');
 ok(Object.keys(Route.pages).length === 7 && Route.url(7, true) === 'cal/' && Route.url(5, true) === 'dmm/' && Route.elf[5] === 'dmm.elf' && Route.url(6, false) === '../fpgatest/', 'seven programs');
 
+// ------------------------------------------------------------ a device not ready at once
+(async () => {
+  Route.pause = 1;
+  let fails = 0, opened = 0, closed = 0;
+  const mk = () => ({ known: async () => ({ n: ++opened }), close: async () => { closed++; }, sync: async () => true,
+    open: async () => { if (fails-- > 0) throw new Error("Failed to execute 'open' on 'USBDevice': Access denied."); } });
+  Object.defineProperty(globalThis, 'navigator', { value: { usb: {} }, configurable: true });
+  fails = 3; const l = mk(); ok(await Route.open(l, false) === l && closed === 3 && opened === 4, 'open: again, with the new device ' + closed + ' ' + opened);
+  fails = 99; let e = null; try { await Route.open(mk(), false); } catch (x) { e = x; }
+  ok(e && /udev/.test(Route.explain(e, false)) && /udev/.test(Route.explain(e, true)) && fails === 99 - Route.tries, 'open: gives up');
+  ok(Route.explain(Object.assign(new Error('No device selected.'), { name: 'NotFoundError' }), true) === 'Пристрій не вибрано', 'nothing selected');
+})();
+
 // ------------------------------------------------------------ fra
 {
   const pts = [[10, 1, 0, 1, 1, 1], [100, 0, -0.5, 0.5, 1, 1], [1000, 0.01, 0, 0.01, 1, 0]];

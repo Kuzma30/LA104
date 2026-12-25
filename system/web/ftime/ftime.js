@@ -3,7 +3,7 @@
 // of point k: capture (k + 0.5) * step, log k * step of the log.
 
 const Ft = {
-  ver: '20261224a',
+  ver: '20261225b',
   // FT::Get ids: 0 mode, 1 source, 2 AC, 3 V/div (-1 auto), 4 span, 5 step,
   // 6 method; 7 run, 8 points, 9 range, 10 capture step, 11 span, 12 log step
   // (float bits), 13 log age ms

@@ -1,7 +1,7 @@
 // Settings, the device (configuration, acquisition loop) and the demo signals.
 
 const Scope = {
-  ver: '20261225a',         // the same in all files (see App.init)
+  ver: '20261225b',         // the same in all files (see App.init)
   S: null,            // settings (saved in the browser)
   link: null,         // UsbLink when connected
   demo: false,
@@ -176,7 +176,14 @@ const Scope = {
 
   status(text, kind) { if (this.onStatus) this.onStatus(text, kind); },
 
+  // one attempt at a time: the start of the page and the event of a device
+  // that appears may come together
   async connect(ask) {
+    if (this.link || this.connecting) return;
+    this.connecting = true;
+    try { await this.connectNow(ask); } finally { this.connecting = false; }
+  },
+  async connectNow(ask) {
     if (!UsbLink.supported()) { this.status(t('WebUSB is not supported (use Chrome or Edge)'), 'err'); return; }
     this.stopDemo();
     const link = new UsbLink();
@@ -187,7 +194,7 @@ const Scope = {
         return;
       }
     } catch (e) {
-      this.status(ask ? t('No device selected') : t('Cannot open the device') + ': ' + e.message, 'err');
+      this.status(Route.explain(e, I18n.lang === 'uk'), 'err');
       return;
     }
     // another program runs: its page

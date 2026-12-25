@@ -3,7 +3,7 @@
 // commands of minical.elf and the measurements. No DOM.
 
 const Cal = {
-  ver: '20261224a',
+  ver: '20261225b',
   Ranges: 8, Points: 3, KOne: 2048, KMin: 1024, KMax: 4096,
   Length: 384,                          // of the file: head 12, 16 curves of 22, DAC 20
   rangeMv: [50, 100, 200, 500, 1000, 2000, 5000, 10000],
